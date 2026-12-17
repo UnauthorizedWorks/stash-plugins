@@ -1,0 +1,14 @@
+name: Tier Maker
+description: Rank scenes and performers in custom tiers and preview changes to Stash ratings. Requires Python 3.10+ on Linux or macOS (x86-64 or ARM64).
+version: 0.1.0
+exec:
+  - sh
+  - "{pluginDir}/backend/launch.sh"
+  - "{pluginDir}"
+interface: raw
+errLog: info
+ui:
+  javascript:
+    - ui/tier-maker.js
+  css:
+    - ui/tier-maker.css

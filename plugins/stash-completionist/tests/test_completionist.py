@@ -1,0 +1,545 @@
+import json
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend'))
+from store import Store, encode, source_key
+from main import dispatch, run
+from jobs import tick, activity, progress_rate
+from clients import HTTPFailure
+
+URL = 'https://stashdb.org/graphql'
+SOURCE = source_key(URL)
+
+
+def scene(ident, performers=('p1',), tags=('t1',), studio='child', updated='2026-11-09T12:00:00Z'):
+    return {'id': ident, 'title': 'Scene '+ident, 'release_date': '2020-01-01', 'updated': updated,
+            'performers': [{'performer': {'id': p, 'name': p, 'gender': 'MALE' if p == 'p2' else 'FEMALE'}} for p in performers],
+            'tags': [{'id': t, 'name': t} for t in tags], 'images': [], 'urls': [],
+            'studio': {'id': studio, 'name': studio, 'parent': {'id': 'parent', 'name': 'Parent', 'parent': None}}}
+
+
+class FakeStash:
+    def __init__(self):
+        self.queued = []
+        self.pages = {}
+    def enqueue(self, job):
+        self.queued.append(dict(job))
+        return str(len(self.queued))
+    def boxes(self):
+        return [{'name': 'StashDB', 'endpoint': URL, 'api_key': 'not-returned'}]
+    def library_page(self, page):
+        result = self.pages[page]
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+
+class CompletionistTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.s = Store(self.root)
+        self.stash = FakeStash()
+        self.s.db.execute('INSERT INTO sources VALUES (?,?,?,?)', (SOURCE, URL, 'StashDB', encode({'fields':['id','updated'],'inputs':['performers','parentStudio'],'sorts':['UPDATED_AT'],'gender':True})))
+        self.s.db.execute('INSERT INTO trackers(id,source,kind,remote_id,local_id,name) VALUES (?,?,?,?,?,?)', ('tracker', SOURCE, 'performer', 'p1', '1', 'Performer'))
+        self.s.db.commit()
+        self.tracker = self.s.tracker('tracker')
+    def tearDown(self):
+        self.s.db.close()
+        self.tmp.cleanup()
+    def seed(self, records=None):
+        with self.s.db:
+            self.s.ingest(self.tracker, 'seed', records or [scene('a'), scene('b', ('p1','p2')), scene('c', tags=('t1','t2'))])
+    def own(self, ident, local='42'):
+        with self.s.db:
+            self.s.db.execute('INSERT OR IGNORE INTO availability VALUES (?,?,?)', (SOURCE, ident, local))
+    def counts(self):
+        return self.s.counters('tracker')
+    def test_status_combinations_override_legacy_filters_and_owned_preferences(self):
+        self.seed([scene('a'),scene('b'),scene('c'),scene('d')])
+        with self.s.db:
+            self.s.db.execute("UPDATE scenes SET preference='wishlisted' WHERE id IN ('a','b')")
+            self.s.db.execute("UPDATE scenes SET preference='ignored' WHERE id='c'")
+        self.own('a')
+        def ids(statuses):
+            return {r['id'] for r in self.s.list_scenes('tracker', {'statuses':statuses,'hide_ignored':True,'status':'available'})['scenes']}
+        self.assertEqual(ids(['wishlisted','ignored']), {'b','c'})
+        self.assertEqual(ids(['available']), {'a'})
+        self.assertEqual(ids(['unreviewed']), {'d'})
+        self.assertEqual(ids([]), set())
+        self.assertEqual(ids(['wishlisted','ignored','unreviewed']), {'b','c','d'})
+        self.assertEqual(self.s.filters({'statuses':['ignored']})['statuses'], ['ignored'])
+
+    def test_cached_rankings_sort_and_unknown_last(self):
+        self.seed()
+        with self.s.db:
+            self.s.set_meta('rankings:tracker', {'ranks':{'popularity':{'b':0,'a':-1}},'updated':1})
+        self.assertEqual([r['id'] for r in self.s.list_scenes('tracker',sort='popularity')['scenes']], ['b','a','c'])
+        self.assertEqual([r['id'] for r in self.s.list_scenes('tracker',sort='popularity',direction='asc')['scenes']], ['a','b','c'])
+        with self.assertRaises(ValueError):
+            self.s.list_scenes('@wishlist',sort='popularity')
+
+    def test_rankings_publish_only_after_both_passes(self):
+        from jobs import rankings
+        self.seed()
+        job=self.s.new_job('rankings','tracker',SOURCE)
+        class RankingBox:
+            def capabilities(inner):
+                return {'sorts':['POPULARITY','TRENDING']}
+            def page(inner, tracker, page, capabilities, ranking=None):
+                return {'count':3,'scenes':[{'id':i} for i in (['b','a','c'] if ranking=='POPULARITY' else ['c','b','a'])]}
+        with patch('jobs.box_for', return_value=RankingBox()), patch('jobs.pace'):
+            for step in range(3):
+                with self.s.db:
+                    self.s.db.execute("UPDATE jobs SET status='running' WHERE id=?",(job['id'],))
+                job=self.s.one('SELECT * FROM jobs WHERE id=?',(job['id'],))
+                done=rankings(self.s,self.stash,job)
+                if step<2:
+                    self.assertFalse(done)
+                    self.assertIsNone(self.s.meta('rankings:tracker'))
+            self.assertTrue(done)
+            snapshot=self.s.meta('rankings:tracker')
+            self.assertEqual(snapshot['ranks']['popularity']['b'],0)
+            self.assertEqual(snapshot['ranks']['trending']['c'],0)
+
+    def test_initial_catalog_transitions_to_rankings_only_once(self):
+        from jobs import reconcile
+        self.seed()
+        job=self.s.new_job('full','tracker',SOURCE)
+        with self.s.db:
+            self.s.db.execute("UPDATE jobs SET status='running' WHERE id=?",(job['id'],))
+            self.s.db.execute('UPDATE memberships SET seen=?',(job['id'],))
+        self.assertFalse(reconcile(self.s,self.stash,job,self.tracker,None,{'sorts':['POPULARITY']}))
+        updated=self.s.one('SELECT * FROM jobs WHERE id=?',(job['id'],))
+        self.assertEqual(updated['kind'],'rankings')
+        self.assertTrue(self.s.tracker('tracker')['complete'])
+
+    def test_cancelled_ranking_request_cannot_publish(self):
+        from jobs import rankings
+        job=self.s.new_job('rankings','tracker',SOURCE)
+        extra={'modes':['POPULARITY'],'index':0,'ranks':{},'caps':{}}
+        with self.s.db:
+            self.s.db.execute("UPDATE jobs SET status='running',extra=? WHERE id=?",(encode(extra),job['id']))
+        job=self.s.one('SELECT * FROM jobs WHERE id=?',(job['id'],))
+        class CancelBox:
+            def page(inner,*args,**kwargs):
+                with self.s.db:
+                    self.s.db.execute("UPDATE jobs SET status='cancelled',token='cancelled' WHERE id=?",(job['id'],))
+                return {'count':1,'scenes':[{'id':'a'}]}
+        with patch('jobs.box_for',return_value=CancelBox()),patch('jobs.pace'):
+            self.assertTrue(rankings(self.s,self.stash,job))
+        self.assertIsNone(self.s.meta('rankings:tracker'))
+
+    def test_folder_lifecycle_preserves_views_and_rejects_invalid_moves(self):
+        view=dispatch(self.s,None,{'op':'save_view','tracker':'tracker','name':'View','filters':{}})['id']
+        folder=dispatch(self.s,None,{'op':'create_folder','name':'Favorites'})['id']
+        dispatch(self.s,None,{'op':'move_view','id':view,'folder':folder})
+        dashboard=dispatch(self.s,None,{'op':'dashboard'})
+        self.assertEqual(dashboard['views'][0]['folder'],folder)
+        dispatch(self.s,None,{'op':'save_view','id':view,'tracker':'tracker','name':'Renamed view','filters':{}})
+        self.assertEqual(self.s.meta('view_locations')[view],folder)
+        with self.assertRaises(ValueError):
+            dispatch(self.s,None,{'op':'move_view','id':view,'folder':'missing'})
+        self.assertEqual(self.s.meta('view_locations')[view],folder)
+        dispatch(self.s,None,{'op':'rename_folder','id':folder,'name':'Collection'})
+        self.assertEqual(self.s.meta('view_folders')[0]['name'],'Collection')
+        dispatch(self.s,None,{'op':'move_view','id':view,'folder':''})
+        self.assertNotIn(view,self.s.meta('view_locations'))
+        dispatch(self.s,None,{'op':'move_view','id':view,'folder':folder})
+        dispatch(self.s,None,{'op':'delete_folder','id':folder})
+        self.assertIsNotNone(self.s.one('SELECT * FROM views WHERE id=?',(view,)))
+        self.assertEqual(self.s.meta('view_locations'),{})
+
+    def test_cached_sort_fields_and_directions(self):
+        a = dict(scene('a'), title='Alpha', duration=90, created='2024-01-01T00:00:00Z', updated='2025-02-01T00:00:00Z', release_date='2022-01-01')
+        b = dict(scene('b'), title='Beta', duration=120, created='2023-01-01T00:00:00Z', updated='2025-01-01T00:00:00Z', release_date='2023-01-01')
+        c = dict(scene('c'), title='Gamma', duration=None, created=None, updated=None, release_date=None)
+        self.seed([a,b,c])
+        for field, ascending in [('title',['a','b','c']), ('duration',['a','b','c']), ('created',['b','a','c']), ('updated',['b','a','c']), ('date',['a','b','c'])]:
+            with self.subTest(field=field):
+                rows = self.s.list_scenes('tracker', sort=field, direction='asc')['scenes']
+                self.assertEqual([r['id'] for r in rows], ascending)
+                descending = list(reversed(ascending)) if field == 'title' else [*reversed(ascending[:2]), 'c']
+                rows = self.s.list_scenes('tracker', sort=field, direction='desc')['scenes']
+                self.assertEqual([r['id'] for r in rows], descending)
+        with self.assertRaises(ValueError):
+            self.s.list_scenes('tracker', direction='invalid')
+
+    def test_page_size_keeps_pages_disjoint_and_caps_requests(self):
+        self.seed([scene(f'{i:03}') for i in range(1010)])
+        first = self.s.list_scenes('tracker', page_size=48)
+        second = self.s.list_scenes('tracker', page=2, page_size=48)
+        self.assertEqual(len(first['scenes']), 48)
+        self.assertFalse({s['id'] for s in first['scenes']} & {s['id'] for s in second['scenes']})
+        self.assertEqual(first['total'], 1010)
+        self.assertEqual(len(self.s.list_scenes('tracker', page_size=9999)['scenes']), 1000)
+    def test_studio_facets_expose_cached_parent(self):
+        self.seed()
+        studios = {f['id']:f for f in self.s.facets('tracker') if f['kind']=='studio'}
+        self.assertEqual(studios['child']['parent_id'], 'parent')
+        self.assertIsNone(studios['parent']['parent_id'])
+    def test_hide_ignored_keeps_owned_and_completion_denominator(self):
+        self.seed()
+        self.s.review('tracker', {}, ['a','b'], 'ignored')
+        self.own('b')
+        result = self.s.list_scenes('tracker', {'hide_ignored':True})
+        self.assertEqual({r['id'] for r in result['scenes']}, {'b','c'})
+        self.assertEqual(result['counters'], self.s.counters('tracker'))
+        self.assertTrue(self.s.filters({'hide_ignored':True})['hide_ignored'])
+    def test_job_activity_and_eta_are_cached_and_pause_hides_eta(self):
+        job = self.s.new_job('full', 'tracker', SOURCE)
+        with self.s.db:
+            self.s.db.execute("UPDATE jobs SET status='running',total=100,processed=25 WHERE id=?", (job['id'],))
+        activity(self.s, job, 'Requesting catalog page 2')
+        with self.s.db:
+            self.s.set_meta('activity:'+job['id'], {'message':'Requesting catalog page 2','seconds_per_item':2})
+        result = dispatch(self.s, None, {'op':'jobs'})[0]
+        self.assertEqual(result['activity'], 'Requesting catalog page 2')
+        self.assertEqual(result['eta_seconds'], 150)
+        with self.s.db:
+            self.s.db.execute("UPDATE jobs SET status='paused' WHERE id=?", (job['id'],))
+        self.assertIsNone(dispatch(self.s, None, {'op':'jobs'})[0]['eta_seconds'])
+    def test_cached_dashboard_never_reads_stash_configuration(self):
+        self.seed()
+        result = dispatch(self.s, None, {'op':'dashboard'})
+        self.assertEqual(result['trackers'][0]['counters']['n'], 3)
+    def test_sidebar_can_open_without_scanning_scenes_or_entities(self):
+        self.seed()
+        dispatch(self.s,None,{'op':'save_view','name':'Example','tracker':'tracker','filters':{'tag':['t2']}})
+        statements = []
+        self.s.db.set_trace_callback(statements.append)
+        try:
+            result = dispatch(self.s,None,{'op':'dashboard','include_counts':False})
+        finally:
+            self.s.db.set_trace_callback(None)
+        self.assertNotRegex(' '.join(statements).lower(), r'\b(scenes|entities|memberships|availability)\b')
+        self.assertTrue(result['counts_pending'])
+        self.assertEqual(result['trackers'][0]['id'],'tracker')
+        self.assertEqual(result['views'][0]['filters']['tag'],['t2'])
+        self.assertNotIn('counters',result['views'][0])
+        full = dispatch(self.s,None,{'op':'dashboard'})
+        self.assertNotIn('counts_pending',full)
+        self.assertEqual(full['views'][0]['counters']['n'],1)
+    def test_source_discovery_is_independent_of_dashboard(self):
+        other = 'https://other.example/graphql'
+        self.stash.boxes = lambda: [{'endpoint':other, 'name':'Other', 'api_key':'secret'}]
+        with patch.object(self.s, 'counters', side_effect=AssertionError('Unnecessary dashboard read')):
+            sources = dispatch(self.s, self.stash, {'op':'sources'})
+        self.assertEqual(sources, [{'id':source_key(other),'name':'Other','endpoint':other}])
+        dashboard = dispatch(self.s, None, {'op':'dashboard'})
+        self.assertEqual([s['endpoint'] for s in dashboard['sources']], [URL,other])
+    def test_dashboard_and_job_poll_omit_private_worker_state(self):
+        job = self.s.new_job('rankings', 'tracker', SOURCE)
+        with self.s.db:
+            self.s.db.execute("UPDATE jobs SET extra=? WHERE id=?", (encode({'ranks':{'example':1}}), job['id']))
+        for op in ('jobs','dashboard','bootstrap'):
+            result = dispatch(self.s, self.stash, {'op':op})
+            row = (result if op == 'jobs' else result['jobs'])[0]
+            self.assertEqual(row['id'], job['id'])
+            self.assertEqual(row['status'], 'queued')
+            self.assertNotIn('token', row)
+            self.assertNotIn('extra', row)
+    def test_browse_bundles_facets_only_when_requested(self):
+        self.seed()
+        result=dispatch(self.s,None,{'op':'browse','tracker':'tracker','include_facets':True})
+        self.assertEqual(len(result['scenes']),3)
+        self.assertEqual(result['facets'],self.s.facets('tracker'))
+        with patch.object(self.s,'facets',side_effect=AssertionError('Unnecessary facet query')):
+            result=dispatch(self.s,None,{'op':'browse','tracker':'tracker','page':2})
+        self.assertNotIn('facets',result)
+    def test_global_wishlist_deduplicates_trackers_and_keeps_orphan_history(self):
+        self.seed()
+        self.s.review('tracker',{},['a','b','c'],'wishlisted')
+        self.own('b')
+        with self.s.db:
+            self.s.db.execute("INSERT INTO trackers(id,source,kind,remote_id,local_id,name) VALUES ('other',?,'performer','p2','2','Other')",(SOURCE,))
+            self.s.db.execute("INSERT INTO memberships VALUES ('other',?,'a','test')",(SOURCE,))
+            self.s.db.execute("DELETE FROM memberships WHERE scene='c'")
+        result=dispatch(self.s,None,{'op':'browse','tracker':'@wishlist','include_facets':True})
+        self.assertEqual({r['id'] for r in result['scenes']},{'a','c'})
+        self.assertEqual(result['total'],2)
+        self.assertNotIn('facets',result)
+        dispatch(self.s,None,{'op':'review_wishlist','items':[{'source':SOURCE,'id':'a'}],'preference':'unreviewed'})
+        self.assertEqual(self.s.list_scenes('@wishlist')['total'],1)
+
+    def test_global_wishlist_review_uses_source_and_excludes_owned(self):
+        self.seed()
+        with self.s.db:
+            self.s.db.execute("INSERT INTO sources VALUES ('other','https://other.example/graphql','Other',NULL)")
+            self.s.db.execute("INSERT INTO scenes(source,id,title,metadata,preference) VALUES ('other','a','Other scene','{}','wishlisted')")
+        self.s.review('tracker',{},['a','b'],'wishlisted')
+        self.own('b')
+        dispatch(self.s,None,{'op':'review_wishlist','items':[{'source':SOURCE,'id':'a'},{'source':SOURCE,'id':'b'}],'preference':'ignored'})
+        result=self.s.list_scenes('@wishlist')
+        self.assertEqual([(r['source'],r['id']) for r in result['scenes']],[('other','a')])
+        self.assertEqual(self.s.one("SELECT preference FROM scenes WHERE source=? AND id='b'",(SOURCE,))['preference'],'wishlisted')
+
+    def test_rename_saved_view_preserves_filters_and_save_updates_in_place(self):
+        view=dispatch(self.s,None,{'op':'save_view','tracker':'tracker','name':'Original','filters':{'tag':['t1']}})
+        dispatch(self.s,None,{'op':'rename_view','id':view['id'],'name':'Renamed'})
+        row=self.s.one('SELECT * FROM views WHERE id=?',(view['id'],))
+        self.assertEqual(row['name'],'Renamed')
+        self.assertEqual(json.loads(row['filters'])['tag'],['t1'])
+        dispatch(self.s,None,{'op':'save_view','id':view['id'],'tracker':'tracker','name':'Renamed','filters':{'tag':['t2']}})
+        self.assertEqual(self.s.one('SELECT COUNT(*) n FROM views')['n'],1)
+        self.assertEqual(json.loads(self.s.one('SELECT filters FROM views WHERE id=?',(view['id'],))['filters'])['tag'],['t2'])
+
+    def test_blank_slate(self):
+        self.assertEqual(self.counts(), {'k':0,'m':0,'n':0,'total':0})
+    def test_unreviewed_counts_in_denominator(self):
+        self.seed()
+        self.assertEqual(self.counts()['n'], 3)
+        self.assertEqual(self.counts()['m'], 0)
+    def test_formula(self):
+        self.seed(); self.own('a')
+        self.s.review('tracker', {}, ['b'], 'wishlisted')
+        self.s.review('tracker', {}, ['c'], 'ignored')
+        self.assertEqual(self.counts(), {'k':1,'m':1,'n':2,'total':3})
+    def test_available_cannot_be_ignored(self):
+        self.seed(); self.own('a')
+        self.assertEqual(self.s.review('tracker', {}, ['a'], 'ignored'), 0)
+    def test_available_overrides_and_restores_preference(self):
+        self.seed(); self.s.review('tracker', {}, ['a'], 'ignored'); self.own('a')
+        self.assertEqual(self.counts()['n'], 3)
+        with self.s.db: self.s.db.execute('DELETE FROM availability')
+        self.assertEqual(self.counts()['n'], 2)
+    def test_duplicate_copies_count_once(self):
+        self.seed(); self.own('a'); self.own('a','43')
+        self.assertEqual(self.counts()['k'], 1)
+    def test_source_isolation(self):
+        self.seed()
+        with self.s.db: self.s.db.execute('INSERT INTO availability VALUES (?,?,?)', ('other', 'a', '5'))
+        self.assertEqual(self.counts()['k'],0)
+    def test_filters_combined_and_any_all(self):
+        self.seed()
+        self.assertEqual(self.s.list_scenes('tracker', {'performer':['p2'],'tag':['t1']})['total'],1)
+        self.assertEqual(self.s.list_scenes('tracker', {'tag':['t1','t2'],'tag_mode':'all'})['total'],1)
+        self.assertEqual(self.s.list_scenes('tracker', {'tag':['t1','t2'],'tag_mode':'any'})['total'],3)
+    def test_studio_descendants(self):
+        self.seed()
+        self.assertEqual(self.s.list_scenes('tracker', {'studio':['parent']})['total'],3)
+        self.assertEqual(self.s.list_scenes('tracker', {'studio':['parent'],'studio_descendants':False})['total'],0)
+        parent=next(f for f in self.s.facets('tracker') if f['kind']=='studio' and f['id']=='parent')
+        self.assertEqual(parent['n'],3)
+    def test_literal_search_escaping(self):
+        self.seed()
+        self.assertEqual(self.s.list_scenes('tracker', {'search':'%'})['total'],0)
+    def test_shared_status_and_metadata_upsert(self):
+        self.seed(); self.s.review('tracker', {}, ['a'], 'wishlisted')
+        with self.s.db:
+            self.s.db.execute("INSERT INTO trackers(id,source,kind,remote_id,local_id,name) VALUES ('other',?,'studio','child','2','Studio')", (SOURCE,))
+            self.s.ingest(self.s.tracker('other'), 'another', [scene('a')])
+        self.assertEqual(self.s.counters('other')['m'],1)
+    def test_facets_use_same_count_rules(self):
+        self.seed(); self.own('b'); self.s.review('tracker', {}, ['a'], 'ignored')
+        f = next(f for f in self.s.facets('tracker') if f['id']=='p1' and f['kind']=='performer')
+        self.assertEqual((f['k'],f['n']),(1,2))
+    def test_bulk_skips_owned(self):
+        self.seed(); self.own('b')
+        self.assertEqual(self.s.review('tracker', {}, None, 'wishlisted'),2)
+    def test_bulk_rechecks_confirmation_count(self):
+        self.seed()
+        self.assertEqual(self.s.review_count('tracker',{}),3)
+        self.own('b')
+        with self.assertRaises(ValueError):self.s.review('tracker',{},None,'ignored',expected_count=3)
+        self.assertEqual(self.counts()['n'],3)
+    def test_changed_thumbnail_url_preserves_cached_image_until_replaced(self):
+        self.seed()
+        with self.s.db:
+            self.s.db.execute("UPDATE scenes SET thumbnail='old.jpg',image_url='https://images.example/old.jpg' WHERE id='a'")
+            replacement=scene('a');replacement['images']=[{'url':'https://images.example/new.jpg'}]
+            self.s.ingest(self.tracker,'refresh',[replacement])
+        row=self.s.one("SELECT thumbnail,image_error FROM scenes WHERE id='a'")
+        self.assertEqual(row,{'thumbnail':'old.jpg','image_error':'outdated'})
+    @patch('jobs.pace')
+    @patch('jobs.download_thumbnail',side_effect=HTTPFailure(404))
+    def test_bad_thumbnail_does_not_stop_remaining_images(self, download, pace):
+        self.seed()
+        with self.s.db:self.s.db.execute("UPDATE scenes SET image_url='https://images.example/a.jpg' WHERE id='a'")
+        job=self.s.new_job('thumbnails','tracker',SOURCE)
+        tick(self.s,self.stash,job['id'],job['token'])
+        self.assertEqual(self.s.one('SELECT status FROM jobs WHERE id=?',(job['id'],))['status'],'done')
+        self.assertIn('404',self.s.one("SELECT image_error FROM scenes WHERE id='a'")['image_error'])
+    def seed_thumbnails(self, count):
+        self.seed([scene(str(i)) for i in range(count)])
+        with self.s.db:
+            self.s.db.execute("UPDATE scenes SET image_url='https://images.example/a.jpg'")
+        return self.s.new_job('thumbnails','tracker',SOURCE)
+
+    @patch('jobs.pace')
+    @patch('jobs.download_thumbnail', return_value='cached.jpg')
+    def test_thumbnail_batch_checkpoints_25_and_resumes_remaining(self, download, pace):
+        job = self.seed_thumbnails(28)
+        tick(self.s,self.stash,job['id'],job['token'])
+        self.assertEqual(download.call_count,25)
+        self.assertEqual(pace.call_count,25)
+        self.assertTrue(all(call.args[1:] == ('images',0.25) for call in pace.call_args_list))
+        row=self.s.one('SELECT processed,status FROM jobs WHERE id=?',(job['id'],))
+        self.assertEqual(row,{'processed':25,'status':'queued'})
+        self.assertEqual(len(self.stash.queued),1)
+        tick(self.s,self.stash,job['id'],job['token'])
+        self.assertEqual(download.call_count,28)
+        self.assertEqual(self.s.one('SELECT processed,status FROM jobs WHERE id=?',(job['id'],)),{'processed':28,'status':'done'})
+
+    @patch('jobs.pace')
+    def test_thumbnail_batch_stops_when_paused_between_downloads(self, pace):
+        job=self.seed_thumbnails(28)
+        def download(store, scene):
+            if scene['id']=='1':
+                dispatch(self.s,self.stash,{'op':'control_job','id':job['id'],'action':'pause'})
+            return 'cached.jpg'
+        with patch('jobs.download_thumbnail',side_effect=download) as mocked:
+            tick(self.s,self.stash,job['id'],job['token'])
+        self.assertLessEqual(mocked.call_count,2)
+        self.assertEqual(self.s.one('SELECT status FROM jobs WHERE id=?',(job['id'],))['status'],'paused')
+        self.assertEqual(self.stash.queued,[])
+
+    @patch('jobs.pace')
+    def test_thumbnail_rate_limit_preserves_completed_images(self, pace):
+        job=self.seed_thumbnails(28)
+        with patch('jobs.download_thumbnail',side_effect=['cached.jpg',HTTPFailure(429,'60')]):
+            tick(self.s,self.stash,job['id'],job['token'])
+        self.assertEqual(self.s.one('SELECT processed,status FROM jobs WHERE id=?',(job['id'],)),{'processed':1,'status':'paused'})
+        self.assertEqual(self.s.one('SELECT COUNT(*) n FROM scenes WHERE thumbnail IS NOT NULL')['n'],1)
+
+    def test_cancel_thumbnail_jobs_invalidates_continuations_and_keeps_cache(self):
+        job=self.seed_thumbnails(3)
+        with self.s.db:
+            self.s.db.execute("UPDATE scenes SET thumbnail='kept.jpg' WHERE id='0'")
+        result=dispatch(self.s,None,{'op':'cancel_thumbnail_jobs'})
+        self.assertEqual(result['cancelled'],1)
+        self.assertEqual(tick(self.s,self.stash,job['id'],job['token']),{'skipped':True})
+        self.assertEqual(self.s.one("SELECT thumbnail FROM scenes WHERE id='0'")['thumbnail'],'kept.jpg')
+
+    def test_saved_view_cascades_and_history_retained(self):
+        self.seed()
+        dispatch(self.s,self.stash,{'op':'save_view','tracker':'tracker','name':'Pairing','filters':{'performer':['p2']}})
+        dispatch(self.s,self.stash,{'op':'remove_tracker','id':'tracker','confirmed':True})
+        self.assertEqual(self.s.rows('SELECT * FROM views'),[])
+        self.assertEqual(self.s.one('SELECT COUNT(*) n FROM scenes')['n'],3)
+    def test_cleanup_preserves_shared_data(self):
+        self.seed()
+        with self.s.db: self.s.db.execute("DELETE FROM memberships WHERE scene='a'")
+        result=dispatch(self.s,self.stash,{'op':'cleanup','confirmed':True})
+        self.assertEqual(result['removed'],1)
+        self.assertEqual(self.s.one('SELECT COUNT(*) n FROM scenes')['n'],2)
+    def test_bootstrap_redacts_credentials(self):
+        result=dispatch(self.s,self.stash,{'op':'bootstrap'})
+        self.assertNotIn('not-returned',encode(result))
+        self.assertNotIn('api_key',encode(result))
+    def test_offline_cached_operations(self):
+        self.seed()
+        class NoNetwork:
+            def __getattr__(self,key): raise AssertionError('Network called: '+key)
+        for op in ('scenes','facets'):
+            dispatch(self.s,NoNetwork(),{'op':op,'tracker':'tracker'})
+    def test_sync_atomic_on_failure(self):
+        self.own('old')
+        self.stash.pages={1:{'count':501,'scenes':[{'id':'7','files':[{'id':'f'}],'stash_ids':[{'endpoint':URL,'stash_id':'new'}]}]},2:RuntimeError('offline')}
+        job=self.s.new_job('sync')
+        tick(self.s,self.stash,job['id'],job['token'])
+        self.assertEqual(self.s.rows('SELECT scene FROM availability'),[{'scene':'old'}])
+        tick(self.s,self.stash,job['id'],job['token'])
+        self.assertEqual(self.s.rows('SELECT scene FROM availability'),[{'scene':'old'}])
+    def test_sync_replaces_and_ignores_fileless(self):
+        self.own('old')
+        self.stash.pages={1:{'count':2,'scenes':[{'id':'7','files':[{'id':'f'}],'stash_ids':[{'endpoint':URL,'stash_id':'new'}]},{'id':'8','files':[],'stash_ids':[{'endpoint':URL,'stash_id':'fileless'}]}]}}
+        job=self.s.new_job('sync'); tick(self.s,self.stash,job['id'],job['token'])
+        self.assertEqual(self.s.rows('SELECT scene FROM availability'),[{'scene':'new'}])
+    def test_duplicate_tick_is_noop_after_completion(self):
+        self.stash.pages={1:{'count':0,'scenes':[]}}
+        job=self.s.new_job('sync'); tick(self.s,self.stash,job['id'],job['token'])
+        self.assertTrue(tick(self.s,self.stash,job['id'],job['token'])['skipped'])
+    def test_cancel_invalidates_queued_token(self):
+        job=self.s.new_job('sync')
+        dispatch(self.s,self.stash,{'op':'control_job','id':job['id'],'action':'cancel'})
+        self.assertTrue(tick(self.s,self.stash,job['id'],job['token'])['skipped'])
+    def test_quiesce_prevents_new_work(self):
+        dispatch(self.s,self.stash,{'op':'quiesce','confirmed':True})
+        with self.assertRaises(ValueError):dispatch(self.s,self.stash,{'op':'start_job','kind':'sync'})
+    def test_reset_stale_job_cannot_recreate_data(self):
+        job=self.s.new_job('sync')
+        run({'args':{'op':'reset','confirmed':True}},self.root)
+        self.assertFalse((self.root/'data').exists())
+        self.assertTrue(run({'args':{'op':'tick','job':job['id'],'token':job['token']}},self.root)['skipped'])
+        self.assertFalse((self.root/'data').exists())
+    def test_clear_images_preserves_choices(self):
+        self.seed(); self.s.review('tracker',{},['a'],'ignored')
+        path=self.root/'data/thumbnails/image.jpg'; path.write_bytes(b'image')
+        dispatch(self.s,self.stash,{'op':'clear_thumbnails','confirmed':True})
+        self.assertFalse(path.exists())
+        self.assertEqual(self.counts()['n'],2)
+        self.assertTrue(self.s.meta('images_cleared'))
+    @patch('jobs.pace')
+    @patch('jobs.box_for')
+    def test_full_refresh_reconciles_only_at_end(self, box, pace):
+        self.seed()
+        box.return_value.page.side_effect=[{'count':26,'scenes':[scene('a')]},{'count':26,'scenes':[scene('b')]}]
+        job=self.s.new_job('full','tracker',SOURCE)
+        tick(self.s,self.stash,job['id'],job['token'])
+        self.assertEqual(self.counts()['total'],3)
+        tick(self.s,self.stash,job['id'],job['token'])
+        self.assertEqual(self.counts()['total'],3)
+        box.return_value.by_ids.return_value=[None]
+        tick(self.s,self.stash,job['id'],job['token'])
+        self.assertEqual(self.counts()['total'],3)
+        tick(self.s,self.stash,job['id'],job['token'])
+        self.assertEqual(self.counts()['total'],2)
+        self.assertTrue(self.s.tracker('tracker')['complete'])
+    @patch('jobs.pace')
+    @patch('jobs.box_for')
+    def test_rate_limit_keeps_watermark_and_pauses(self, box, pace):
+        box.return_value.page.side_effect=HTTPFailure(429,'120')
+        job=self.s.new_job('full','tracker',SOURCE)
+        tick(self.s,self.stash,job['id'],job['token'])
+        j=self.s.one('SELECT * FROM jobs WHERE id=?',(job['id'],))
+        self.assertEqual(j['status'],'paused')
+        self.assertIsNone(self.s.tracker('tracker')['watermark'])
+        self.assertGreater(json.loads(j['extra'])['retry_at'],time.time()+100)
+    @patch('jobs.pace')
+    @patch('jobs.box_for')
+    def test_new_scan_overlap_stops_without_pruning(self, box, pace):
+        self.seed()
+        with self.s.db:self.s.db.execute("UPDATE trackers SET complete=1,watermark='2026-11-10T12:00:00Z'")
+        box.return_value.page.return_value={'count':100,'scenes':[scene('new',updated='2026-11-09T12:00:00Z')]}
+        job=self.s.new_job('new','tracker',SOURCE)
+        tick(self.s,self.stash,job['id'],job['token'])
+        self.assertEqual(self.counts()['total'],4)
+        self.assertEqual(self.s.one('SELECT status FROM jobs WHERE id=?',(job['id'],))['status'],'done')
+        self.assertEqual(self.s.tracker('tracker')['watermark'],'2026-11-10T12:00:00Z')
+    @patch('jobs.pace')
+    @patch('jobs.box_for')
+    def test_catalog_completion_never_automatically_downloads_images(self, box, pace):
+        box.return_value.page.return_value={'count':1,'scenes':[scene('a')]}
+        job=self.s.new_job('full','tracker',SOURCE)
+        tick(self.s,self.stash,job['id'],job['token'])
+        tick(self.s,self.stash,job['id'],job['token'])
+        self.assertEqual(self.s.rows("SELECT * FROM jobs WHERE kind='thumbnails'"),[])
+
+    @patch('jobs.pace')
+    @patch('jobs.box_for')
+    def test_reconciliation_preserves_scene_moved_between_pages(self, box, pace):
+        self.seed()
+        box.return_value.page.return_value={'count':2,'scenes':[scene('a'),scene('b')]}
+        box.return_value.by_ids.return_value=[scene('c')]
+        job=self.s.new_job('full','tracker',SOURCE)
+        for _ in range(3):tick(self.s,self.stash,job['id'],job['token'])
+        self.assertEqual(self.counts()['total'],3)
+        self.assertTrue(self.s.tracker('tracker')['complete'])
+
+    def test_sync_restarts_when_library_size_changes(self):
+        self.own('old')
+        self.stash.pages={1:{'count':501,'scenes':[]},2:{'count':502,'scenes':[]}}
+        job=self.s.new_job('sync')
+        with self.s.db:self.s.db.execute('UPDATE jobs SET page=2,total=501 WHERE id=?',(job['id'],))
+        tick(self.s,self.stash,job['id'],job['token'])
+        self.assertEqual(self.s.one('SELECT page FROM jobs WHERE id=?',(job['id'],))['page'],1)
+        self.assertEqual(self.s.rows('SELECT scene FROM availability'),[{'scene':'old'}])
+
+
+if __name__ == '__main__': unittest.main()

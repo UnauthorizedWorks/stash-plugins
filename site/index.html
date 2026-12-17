@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Install Completionist and Tier Maker from one Stash plugin source.">
+  <title>Stash plugins · UnauthorizedWorks</title>
+  <style>
+    :root { color-scheme: dark; --ink:#f0f4fa; --dim:#b2bdcc; --edge:#35404e; --accent:#8ae6c8 }
+    * { box-sizing:border-box }
+    body { margin:0; overflow-wrap:anywhere; background:#10151c; color:var(--ink); font:1rem/1.55 system-ui,sans-serif }
+    main { max-width:51rem; margin:auto; padding:clamp(1.3rem,5vw,3rem) 1.4rem }
+    header,footer,.source { display:flex; align-items:center; justify-content:space-between; gap:1rem; flex-wrap:wrap }
+    header,footer { font-size:.875rem; color:var(--dim) }
+    header strong { color:var(--accent); font-weight:600 }
+    a { color:inherit; text-underline-offset:.24em }
+    a:hover { color:var(--accent) }
+    h1 { font-size:clamp(2.7rem,7vw,4.4rem); line-height:1.05; letter-spacing:-.055em; margin:clamp(2.6rem,8vw,4.8rem) 0 1.4rem }
+    h2 { margin:0; letter-spacing:-.025em; font-size:1.35rem }
+    .source { background:#1b2530; padding:.6rem; gap:.7rem; border:1px solid var(--edge); border-radius:.85rem }
+    .source a { flex:1; min-width:min(100%,18rem); padding:.4rem .55rem; font: .925rem/1.5 ui-monospace,monospace; overflow-wrap:anywhere; text-decoration:none; user-select:all }
+    button { flex:auto; background:var(--accent); color:#0f2a22; font:inherit; font-weight:700; border:none; border-radius:.5rem; padding:.66rem 1rem; cursor:pointer }
+    button:hover { background:#bcf4e3 }
+    :focus-visible { outline:3px solid #ffdca5; outline-offset:3px }
+    ol { margin:1.5rem 0 2.7rem; padding-left:1.45rem; color:var(--dim) }
+    li { padding-left:.4rem; margin:.5rem 0 }
+    li::marker { color:var(--accent); font-weight:600 }
+    b,code { color:var(--ink) }
+    article { border-top:1px solid var(--edge); padding:1.5rem 0; display:grid; grid-template-columns:1fr 2fr; gap:1.2rem }
+    p { color:var(--dim); margin:0 }
+    article a { text-decoration:none }
+    article a span { color:var(--accent); font-weight:400; font-size:.95em }
+    footer { padding-top:1.5rem; border-top:1px solid var(--edge) }
+    @media(max-width:38rem) { article { grid-template-columns:1fr; gap:.45rem } }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <strong>UnauthorizedWorks</strong>
+      <a href="https://github.com/UnauthorizedWorks/stash-plugins">View on GitHub ↗</a>
+    </header>
+    <h1>Stash plugins</h1>
+    <div class="source">
+      <a id="url" href="index.yml">https://unauthorizedworks.github.io/stash-plugins/index.yml</a>
+      <button type="button" aria-live="polite" hidden>Copy URL</button>
+    </div>
+    <ol>
+      <li>In Stash, go to <b>Settings → Plugins → Available Plugins → Add Source</b>.</li>
+      <li>Paste the URL above. Use <code>UnauthorizedWorks</code> as the name and <code>unauthorizedworks</code> as the local path. Save the source.</li>
+      <li>Install either plugin or both. Reload plugins and refresh your browser.</li>
+    </ol>
+    <article>
+      <h2><a href="https://github.com/UnauthorizedWorks/stash-plugins/tree/main/plugins/stash-completionist">Completionist <span aria-hidden="true">↗</span></a></h2>
+      <p>Compare your library with a StashBox catalog. Track performers and studios, review missing scenes and save a wishlist.</p>
+    </article>
+    <article>
+      <h2><a href="https://github.com/UnauthorizedWorks/stash-plugins/tree/main/plugins/stash-tier-maker">Tier Maker <span aria-hidden="true">↗</span></a></h2>
+      <p>Drag scenes and performers into custom tiers. Preview how your rankings translate into Stash ratings before applying changes.</p>
+    </article>
+    <footer>
+      <p>Server requirements include Python 3.10+ and Linux or macOS 13+ on x86-64 or ARM64.</p>
+      <a href="https://github.com/UnauthorizedWorks/stash-plugins#server-requirements">Setup and update guide ↗</a>
+    </footer>
+  </main>
+  <script>
+    const url = document.querySelector('#url');
+    const button = document.querySelector('button');
+    let timer;
+    button.hidden = false;
+    button.addEventListener('click', async () => {
+      clearTimeout(timer);
+      try {
+        await navigator.clipboard.writeText(url.textContent.trim());
+        button.textContent = 'Copied!';
+      } catch {
+        const range = document.createRange();
+        range.selectNodeContents(url);
+        window.getSelection().removeAllRanges();
+        window.getSelection().addRange(range);
+        button.textContent = 'URL selected · Copy manually';
+      }
+      timer = setTimeout(() => { button.textContent = 'Copy URL'; }, 3000);
+    });
+  </script>
+</body>
+</html>

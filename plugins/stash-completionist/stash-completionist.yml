@@ -1,0 +1,16 @@
+name: Completionist
+description: Track performer and studio collections against StashBox catalogs and review missing scenes. Requires Python 3.10+ on Linux or macOS (x86-64 or ARM64).
+version: 0.2.0
+exec:
+  - sh
+  - "{pluginDir}/backend/launch.sh"
+  - "{pluginDir}"
+interface: raw
+errLog: info
+ui:
+  javascript:
+    - ui/completionist.js
+  css:
+    - ui/completionist.css
+  assets:
+    /thumbnails: data/thumbnails

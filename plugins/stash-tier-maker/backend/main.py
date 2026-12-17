@@ -1,0 +1,394 @@
+"""Tier Maker persistence. Stash owns library records. The browser queries its GraphQL API."""
+import json
+import random
+import re
+import sqlite3
+import threading
+import uuid
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+BATCH = 25
+GAP = 1 << 32
+COMMON_SORTS = {"o_counter", "play_count", "play_duration", "rating", "created_at"}
+SORTS = {
+    "scenes": COMMON_SORTS | {"title", "date", "last_played_at"},
+    "performers": COMMON_SORTS | {"name", "scenes_count"},
+}
+DEFAULTS = [
+    dict(id=name, name=name, color=color, low=low)
+    for name, color, low in zip("SABCDF",
+        ("#ff8282", "#ffb77a", "#ffe083", "#bdea8a", "#75d9a1", "#83c6fa"),
+        (90, 80, 70, 60, 50, 1))
+]
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS boards(kind TEXT PRIMARY KEY, rev INTEGER, tiers TEXT, history TEXT);
+CREATE TABLE IF NOT EXISTS placements(
+ kind TEXT, item TEXT, tier TEXT, pos INTEGER, PRIMARY KEY(kind,item));
+CREATE INDEX IF NOT EXISTS ordering ON placements(kind,tier,pos);
+CREATE TABLE IF NOT EXISTS folders(id TEXT PRIMARY KEY, kind TEXT, name TEXT);
+CREATE TABLE IF NOT EXISTS views(id TEXT PRIMARY KEY, kind TEXT, name TEXT, filters TEXT, folder TEXT);
+CREATE TABLE IF NOT EXISTS sessions(
+ kind TEXT, view TEXT, signature TEXT, generation INTEGER, hand TEXT, bag TEXT, deferred TEXT,
+ PRIMARY KEY(kind,view));
+CREATE TABLE IF NOT EXISTS candidate_orders(
+ kind TEXT, view TEXT, ordering TEXT, PRIMARY KEY(kind,view));
+CREATE TABLE IF NOT EXISTS skip_history(
+ kind TEXT, view TEXT, steps TEXT, PRIMARY KEY(kind,view));
+PRAGMA user_version=1;
+"""
+
+
+def encode(obj):
+    return json.dumps(obj, separators=(",", ":"), ensure_ascii=False)
+
+
+def need(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def name(value):
+    need(isinstance(value, str) and 0 < len(value.strip()) <= 120, "Use a name of 1–120 characters.")
+    return value.strip()
+
+
+def item(value):
+    value = str(value)
+    need(re.fullmatch(r"[1-9][0-9]{0,18}", value), "Invalid library ID.")
+    return value
+
+
+def validate_tiers(rows):
+    need(isinstance(rows, list) and 1 <= len(rows) <= 100, "Use between 1 and 100 tiers.")
+    result, seen, ceiling = [], set(), 101
+    for row in rows:
+        key, color, low = row["id"], row["color"], row["low"]
+        need(re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", key) and key not in seen, "Invalid tier ID.")
+        need(re.fullmatch(r"#[a-fA-F0-9]{6}", color), "Invalid tier color.")
+        need(type(low) is int and 0 < low < ceiling, "Score cutoffs must decrease from top to bottom.")
+        seen.add(key)
+        ceiling = low
+        result.append(dict(id=key, color=color, low=low, name=name(row["name"])))
+    need(ceiling == 1, "The lowest tier must start at 0.1.")
+    return result
+
+
+class Store:
+    def __init__(self, path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.db = sqlite3.connect(path, timeout=12, check_same_thread=False)
+        self.db.row_factory = sqlite3.Row
+        self.db.execute("PRAGMA journal_mode=WAL")
+        self.db.execute("PRAGMA synchronous=FULL")
+        need(self.db.execute("PRAGMA user_version").fetchone()[0] in (0, 1), "Unsupported database version.")
+        self.db.executescript(SCHEMA)
+        with self.db:
+            for kind in ("scenes", "performers"):
+                self.db.execute("INSERT OR IGNORE INTO boards VALUES (?,0,?,'[]')", (kind, encode(DEFAULTS)))
+        self.lock = threading.Lock()
+
+    def query(self, sql, *params):
+        return self.db.execute(sql, params)
+
+    def one(self, sql, *params):
+        return self.query(sql, *params).fetchone()
+
+    def library(self, a, kind):
+        op = a["op"]
+        ident = a.get("id")
+        if op != "library":
+            folder = op.endswith("Folder")
+            table = "folders" if folder else "views"
+            if ident or op not in ("saveView", "saveFolder"):
+                need(self.one(f"SELECT 1 FROM {table} WHERE kind=? AND id=?", kind, ident),
+                     "This entry no longer exists. Reload the sidebar.")
+            if op == "renameView":
+                self.query("UPDATE views SET name=? WHERE kind=? AND id=?", name(a["name"]), kind, ident)
+            elif op == "moveView":
+                self.query("UPDATE views SET folder=? WHERE kind=? AND id=?", self.folder(a, kind), kind, ident)
+            elif op.startswith("delete"):
+                self.query(f"DELETE FROM {table} WHERE id=?", ident)
+                if folder:
+                    self.query("UPDATE views SET folder=NULL WHERE folder=?", ident)
+                else:
+                    self.query("DELETE FROM sessions WHERE view=?", ident)
+                    self.query("DELETE FROM candidate_orders WHERE view=?", ident)
+                    self.query("DELETE FROM skip_history WHERE view=?", ident)
+            elif folder:
+                ident = ident or uuid.uuid4().hex
+                self.query("INSERT OR REPLACE INTO folders VALUES(?,?,?)", ident, kind, name(a["name"]))
+            else:
+                target = self.folder(a, kind)
+                filters = a["filters"]
+                need(isinstance(filters, dict) and len(encode(filters)) <= 200000, "Invalid filters.")
+                ident = ident or uuid.uuid4().hex
+                self.query("INSERT OR REPLACE INTO views VALUES(?,?,?,?,?)",
+                           ident, kind, name(a["name"]), encode(filters), target)
+                source = a.get("fromView")
+                if source and source != ident:
+                    if not a.get("id"):
+                        self.query("INSERT INTO candidate_orders SELECT kind,?,ordering FROM candidate_orders "
+                                   "WHERE kind=? AND view=?", ident, kind, source)
+                    old = self.one("SELECT * FROM sessions WHERE kind=? AND view=?", kind, source)
+                    if (old and old["signature"] == a.get("signature")
+                            and self.order(kind, source) == self.order(kind, ident)):
+                        current = self.one("SELECT generation FROM sessions WHERE kind=? AND view=?", kind, ident)
+                        self.query("INSERT OR REPLACE INTO sessions VALUES(?,?,?,?,?,?,?)", kind, ident,
+                                   old["signature"], (current[0] if current else 0)+1,
+                                   old["hand"], old["bag"], old["deferred"])
+                        self.query("DELETE FROM skip_history WHERE kind=? AND view=?", kind, ident)
+                        self.query("INSERT INTO skip_history SELECT kind,?,steps FROM skip_history "
+                                   "WHERE kind=? AND view=?", ident, kind, source)
+        views = [dict(r) for r in self.query("SELECT * FROM views ORDER BY name COLLATE NOCASE")]
+        for row in views:
+            row["filters"] = json.loads(row["filters"])
+        return dict(id=ident, views=views,
+                    orders=dict(self.query("SELECT view,ordering FROM candidate_orders WHERE kind=?", kind)),
+                    folders=[dict(r) for r in self.query("SELECT * FROM folders ORDER BY name COLLATE NOCASE")])
+
+    def order(self, kind, view):
+        stored = self.one("SELECT ordering FROM candidate_orders WHERE kind=? AND view=?", kind, view)
+        return stored[0] if stored else ""
+
+    def skip_steps(self, kind, view, deferred):
+        # A slot restores one skipped card in place. A null slot restores a whole hand.
+        # Older sessions only have the flat deferred list, so recover those in batches.
+        if not deferred:
+            return []
+        stored = self.one("SELECT steps FROM skip_history WHERE kind=? AND view=?", kind, view)
+        valid = set(deferred)
+        steps = []
+        for slot, ids in (json.loads(stored[0]) if stored else []):
+            remaining = [k for k in ids if k in valid]
+            if remaining:
+                steps.append([slot, remaining])
+        if [k for _, group in steps for k in group] != deferred:
+            return [[None, deferred[i:i+BATCH]] for i in range(0, len(deferred), BATCH)]
+        return steps
+
+    def folder(self, a, kind):
+        target = a.get("folder") or None
+        if target:
+            need(self.one("SELECT 1 FROM folders WHERE id=? AND kind=?", target, kind), "Unknown folder.")
+        return target
+
+    def ordered(self, kind, tier):
+        return [r[0] for r in self.query("SELECT item FROM placements WHERE kind=? AND tier=? ORDER BY pos", kind, tier)]
+
+    def position(self, kind, tier, anchor=None, after=False):
+        if not anchor:
+            last = self.one("SELECT max(pos) FROM placements WHERE kind=? AND tier=?", kind, tier)[0]
+            return (last or 0) + GAP
+        for attempt in range(2):
+            row = self.one("SELECT pos FROM placements WHERE kind=? AND tier=? AND item=?", kind, tier, anchor)
+            need(row, "That placement has changed. Reload the board.")
+            pos = row[0]
+            if after:
+                right = self.one("SELECT min(pos) FROM placements WHERE kind=? AND tier=? AND pos>?",
+                                 kind, tier, pos)[0]
+                left, right = pos, right if right is not None else pos + GAP * 2
+            else:
+                left = self.one("SELECT max(pos) FROM placements WHERE kind=? AND tier=? AND pos<?",
+                                kind, tier, pos)[0]
+                left, right = left if left is not None else pos - GAP * 2, pos
+            if right - left > 1:
+                return (left + right) // 2
+            # Repeated drops in the very same gap exhausted its integer space.
+            self.db.executemany("UPDATE placements SET pos=? WHERE kind=? AND item=?",
+                                [(i * GAP, kind, key) for i, key in enumerate(self.ordered(kind, tier), 1)])
+        raise ValueError("Could not allocate a rank.")
+
+    def previous(self, kind, key):
+        row = self.one("SELECT tier,pos FROM placements WHERE kind=? AND item=?", kind, key)
+        if not row:
+            return dict(item=key, tier=None)
+        nxt = self.one("SELECT item FROM placements WHERE kind=? AND tier=? AND pos>? ORDER BY pos LIMIT 1",
+                       kind, row["tier"], row["pos"])
+        return dict(item=key, tier=row["tier"], anchor=nxt[0] if nxt else None, after=False)
+
+    def apply_move(self, kind, move, tiers):
+        key, tier = move["item"], move["tier"]
+        self.query("DELETE FROM placements WHERE kind=? AND item=?", kind, key)
+        if tier:
+            need(tier in {r["id"] for r in tiers}, "Unknown tier.")
+            pos = self.position(kind, tier, move.get("anchor"), move.get("after", False))
+            self.query("INSERT INTO placements VALUES(?,?,?,?)", kind, key, tier, pos)
+
+    def configure(self, kind, old, a):
+        new = validate_tiers(a["tiers"])
+        keep = {t["id"] for t in new}
+        for row in old:
+            if row["id"] in keep:
+                continue
+            keys = self.ordered(kind, row["id"])
+            if keys:
+                dest = a.get("destinations", {}).get(row["id"])
+                need(dest in keep, "Select a destination for every populated tier you remove.")
+                start = self.position(kind, dest)
+                self.db.executemany("UPDATE placements SET tier=?,pos=? WHERE kind=? AND item=?",
+                                    [(dest, start+i*GAP, kind, k) for i,k in enumerate(keys)])
+        return new
+
+    def request(self, a):
+        with self.lock, self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            return self.dispatch(a)
+
+    def dispatch(self, a):
+        kind, op = a["kind"], a["op"]
+        need(kind in ("scenes", "performers"), "Unknown board.")
+        if op in ("library", "saveView", "deleteView", "saveFolder", "deleteFolder", "moveView", "renameView"):
+            return self.library(a, kind)
+        view = a.get("view", "all")
+        if view not in ("all", "draft"):
+            need(self.one("SELECT 1 FROM views WHERE kind=? AND id=?", kind, view), "View was removed.")
+        board = self.one("SELECT * FROM boards WHERE kind=?", kind)
+        rev, tiers, history = board["rev"], json.loads(board["tiers"]), json.loads(board["history"])
+        if op == "revision":
+            return {"rev":rev}
+        session = self.one("SELECT * FROM sessions WHERE kind=? AND view=?", kind, view)
+        generation = session["generation"] if session else 0
+        if op != "open":
+            need(session and rev == a.get("rev") and generation == a.get("generation"),
+                 "This board changed in another tab. Reload before continuing.")
+        signature = session["signature"] if session else ""
+        hand = json.loads(session["hand"]) if session else []
+        deferred = json.loads(session["deferred"]) if session else []
+        move = None
+        if op in ("open", "next", "sort", "unskip"):
+            order = a.get("order", "")
+            need(isinstance(order, str) and (not order or order.removeprefix("-") in SORTS[kind]),
+                 "Invalid candidate order.")
+            if op == "sort":
+                self.query("INSERT OR REPLACE INTO candidate_orders VALUES(?,?,?)", kind, view, order)
+            else:
+                need(order == self.order(kind, view), "Candidate order changed. Reload this view.")
+            ids = list(dict.fromkeys(item(k) for k in a["ids"]))
+            ranked = {r[0] for r in self.query("SELECT item FROM placements WHERE kind=?", kind)}
+            eligible = set(ids) - ranked
+            restart = not session or signature != a["signature"]
+            signature = a["signature"]
+            need(isinstance(signature, str) and len(signature) <= 200000, "Invalid view.")
+            if restart:
+                hand, bag, deferred = [], [], []
+            else:
+                # The current hand remains stable between pages even if metadata changes.
+                hand = [k for k in hand if k in eligible or (op == "open" and not order and k not in ranked)]
+                deferred = [k for k in deferred if k in eligible]
+                bag = [] if order else [k for k in json.loads(session["bag"]) if k in eligible]
+            steps = self.skip_steps(kind, view, deferred)
+            if op == "sort":
+                # Redraw from the whole unplaced pool, without revisiting skipped items.
+                hand, bag = [], []
+            if order:
+                # The browser supplies IDs in Stash order and displays the current hand in
+                # that order. Keep the stored hand and skip list stable across tab reloads.
+                waiting = eligible.difference(hand, deferred)
+                bag = [k for k in ids if k in waiting]
+            else:
+                fresh = list(eligible.difference(hand, bag, deferred))
+                random.shuffle(fresh)
+                bag.extend(fresh)
+            revisit = op == "next" and not hand and not bag
+            if op == "next" and hand:
+                steps.append([None, hand])
+                deferred.extend(hand)
+                hand = []
+            if op == "unskip" and steps:
+                slot, restored = steps.pop()
+                deferred = deferred[:-len(restored)]
+                if slot is None:
+                    # Preserve the displaced hand ahead of the remaining random queue.
+                    bag = hand + bag
+                    hand = restored
+                else:
+                    hand.insert(min(slot, BATCH - 1), restored[0])
+                    if len(hand) > BATCH:
+                        bag.insert(0, hand.pop())
+                if order:
+                    active = set(hand)
+                    hand = [k for k in ids if k in active]
+                    waiting = eligible.difference(hand, deferred)
+                    bag = [k for k in ids if k in waiting]
+            if revisit:
+                # All eligible items are now deferred. Replay in skip order for random batches.
+                bag = [k for k in ids if k in eligible] if order else deferred
+                deferred = []
+                steps = []
+            if not hand and (restart or op in ("next", "sort") or (bag and session["bag"] == "[]")):
+                hand, bag = bag[:BATCH], bag[BATCH:]
+            contents = (signature, encode(hand), encode(bag), encode(deferred))
+            if op == "sort" or not session or contents != tuple(session[k] for k in ("signature", "hand", "bag", "deferred")):
+                generation += 1
+                self.query("INSERT OR REPLACE INTO sessions VALUES(?,?,?,?,?,?,?)",
+                           kind, view, signature, generation, *contents[1:])
+        elif op == "skip":
+            key = item(a["item"])
+            need(key in hand, "Candidate no longer available.")
+            steps = self.skip_steps(kind, view, deferred)
+            steps.append([hand.index(key), [key]])
+            hand.remove(key)
+            deferred.append(key)
+        elif op in ("move", "undo"):
+            if op == "undo":
+                need(history, "Nothing to undo.")
+                move = history.pop()
+            else:
+                key = item(a["item"])
+                previous = self.previous(kind, key)
+                need(previous["tier"] or key in hand, "This candidate is no longer available.")
+                move = dict(item=key, tier=a.get("tier"), anchor=a.get("anchor"), after=bool(a.get("after")))
+                need(move["tier"] or previous["tier"], "Already unplaced.")
+                history = history[-59:] + [previous]
+            self.apply_move(kind, move, tiers)
+            key = move["item"]
+            hand = [k for k in hand if k != key]
+            deferred = [k for k in deferred if k != key]
+            if not move["tier"] and (op != "undo" or a.get("visible", True)):
+                hand.insert(0, key)
+        elif op == "configure":
+            tiers = self.configure(kind, tiers, a)
+            history = []
+        else:
+            raise ValueError("Unknown Tier Maker operation.")
+        if op in ("move", "undo", "configure"):
+            rev += 1
+            self.query("UPDATE boards SET rev=?,tiers=?,history=? WHERE kind=?", rev, encode(tiers), encode(history), kind)
+        if op in ("skip", "move", "undo"):
+            generation += 1
+            self.query("UPDATE sessions SET generation=?,hand=?,deferred=? WHERE kind=? AND view=?",
+                       generation, encode(hand), encode(deferred), kind, view)
+        result = dict(rev=rev, generation=generation, hand=hand, skipped=len(deferred),
+                      undo=history[-1] if history else None, move=move)
+        if op in ("open", "next", "sort", "unskip", "skip"):
+            if steps:
+                self.query("INSERT INTO skip_history VALUES(?,?,?) ON CONFLICT(kind,view) "
+                           "DO UPDATE SET steps=excluded.steps WHERE steps != excluded.steps",
+                           kind, view, encode(steps))
+            else:
+                self.query("DELETE FROM skip_history WHERE kind=? AND view=?", kind, view)
+            result["back"] = ("batch" if steps[-1][0] is None else "single") if steps else None
+        if op in ("open", "next", "sort", "unskip", "configure"):
+            result.update(tiers=tiers, rows={t["id"]:self.ordered(kind,t["id"]) for t in tiers})
+            if op != "configure":
+                result["remaining"] = len(bag)
+                result["order"] = order
+        return result
+
+
+_instance = None
+_start = threading.Lock()
+
+
+def run(fragment):
+    global _instance
+    with _start:
+        if _instance is None:
+            _instance = Store(ROOT / "data/tier-maker.sqlite3")
+    return _instance.request(fragment["args"])
+
+
+def shutdown():
+    if _instance is not None:
+        _instance.db.close()
