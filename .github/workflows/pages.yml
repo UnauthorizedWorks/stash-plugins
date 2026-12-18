@@ -26,6 +26,7 @@ jobs:
         with:
           node-version: "24"
       - run: |
+          npm ci --ignore-scripts
           python -m pip install --only-binary=:all: -r requirements-build.txt
       - run: python scripts/build.py
       - run: sh scripts/test.sh

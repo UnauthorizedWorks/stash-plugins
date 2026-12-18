@@ -13,8 +13,8 @@ function describe(kind: Kind, filters: any) {
 // A history traversal can happen while a drag is being saved. Let it finish before
 // opening the next board, keeping each board's optimistic state local to its route.
 let pendingWrites = Promise.resolve();
-function orderedRequest(args: any) {
-  const result = pendingWrites.then(() => rpc(args));
+function orderedRequest(task: () => Promise<any>) {
+  const result = pendingWrites.then(task);
   pendingWrites = result.then(() => {}, () => {});
   return result;
 }
@@ -46,120 +46,153 @@ function EditableTitle({ title, locked, rename }: any) {
     },
   });
 }
-const viewDragType = 'application/x-tier-maker-view';
+function tierEntries(library: any, kind: Kind, view: string): LibraryEntry[] {
+  if (!library) return [];
+  const folders = (library.folders || []).map((f: any) => ({...f, group:f.kind, directory:true}));
+  return folders.concat(library.views.map((v: any) => {
+    const subjects: ArtSubject[] = [];
+    for (const entity of ['performer','studio','tag'] as const) {
+      const field = entity + 's', criterion = v.filters.base?.[field];
+      for (const item of v.filters[field] || []) subjects.push({kind:entity,id:String(item.id),name:item.name});
+      // Only explicit positive criteria from imported Stash searches can feature in the cover.
+      if (['INCLUDES','INCLUDES_ALL'].includes(criterion?.modifier) && Array.isArray(criterion.value)) {
+        const excluded = new Set((criterion.excludes || []).map(String));
+        for (const id of criterion.value.map(String)) {
+          if (!excluded.has(id)) subjects.push({kind:entity,id});
+        }
+      }
+    }
+    return {id:v.id, name:v.name, group:v.kind, parent:v.folder, active:v.kind===kind && v.id===view,
+      subjects:uniqueSubjects(subjects), search:describe(v.kind,v.filters)};
+  }));
+}
 function App() {
   const { useHistory, useLocation, Redirect } = api.libraries.ReactRouterDOM;
   const history = useHistory(), location = useLocation();
   const [library, setLibrary] = useState(null);
-  const [collapsed, setCollapsed] = useState(sidebarCollapsed);
-  const [folded, setFolded] = useState(foldedFolders);
-  function collapse(value: boolean) {
-    setCollapsed(value);
-    try { localStorage.setItem('tm-sidebar-collapsed', String(value)); } catch {}
-  }
-  function fold(id: string, value: boolean) {
-    setFolded((current: Set<string>) => {
-      const next = new Set(current);
-      if (value) next.add(id);
-      else next.delete(id);
-      return next;
-    });
-  }
-  useLayoutEffect(() => {
-    try { localStorage.setItem('tm-sidebar-folders', JSON.stringify([...folded])); } catch {}
-  }, [folded]);
   const selection = useMemo(() => readView(location), [location]);
-  if (!selection) {
-    const path = location.pathname.replace(/\/$/, '');
-    const to = path === PATH ? landingPath(location.search)
-      : viewPath(path.startsWith(PATH + '/performers/') ? 'performers' : 'scenes');
-    return h(Redirect, { to });
-  }
+  const path = location.pathname.replace(/\/$/, '');
+  const home = path === PATH;
+  if (home && new URLSearchParams(location.search).has('selection')) return h(Redirect, {to:importedPath()});
+  if (!selection && !home)
+    return h(Redirect, {to:viewPath(path.startsWith(PATH + '/performers/') ? 'performers' : 'scenes')});
   return h(Workspace, {
     key: location.pathname + location.hash,
-    history, selection, library, setLibrary, collapsed, collapse, folded, fold,
+    history, home, selection:selection || {kind:'scenes',view:'',filters:{}}, library, setLibrary,
   });
 }
-function Workspace({
-  history, selection, library, setLibrary, collapsed, collapse, folded, fold,
-}: any) {
+function Workspace({history, home = false, selection, library, setLibrary}: any) {
   const { kind, view, filters } = selection;
   const [board, setBoard] = useState(null),
     [matches, setMatches] = useState({ ids: new Set<string>(), playTimes: null });
   const eligible = matches.ids;
   const [dialog, setDialog] = useState(''),
     [error, setError] = useState(''),
-    [busy, setBusy] = useState(true);
+    [opening, setOpening] = useState(true),
+    [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [attempt, retry] = useState(0);
   const confirmed = useRef(null),
-    draggedView = useRef(null),
     sequence = useRef(0),
     epoch = useRef(0);
-  const locked = busy || saving;
+  const locked = opening || busy || saving;
+  // A failed library check must keep the provisional board read-only even
+  // when a drag that was already saving subsequently succeeds.
+  const readOnly = busy || !confirmed.current || (!opening && board?.remaining == null);
   const saved = library?.views.find((v: any) => v.kind === kind && v.id === view);
   const editing = saved || library?.views.find((v: any) => v.kind === kind && v.id === selection.edited);
   const activeFilters = saved?.filters || filters;
-  const signature = filterKey(activeFilters);
+  const signature = useMemo(() => filterKey(activeFilters), [activeFilters]);
   const close = () => setDialog('');
   const report = (e: any) => setError(errorText(e));
+  function stopWrites(e: any) {
+    epoch.current++;
+    setBoard(confirmed.current);
+    confirmed.current = null;
+    setSaving(false);
+    setBusy(false);
+    close();
+    report(e);
+  }
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    setBusy(true);
+    const run = epoch.current;
+    setOpening(true);
     setError('');
     setBoard(null);
+    confirmed.current = null;
     (async () => {
       await pendingWrites;
       if (signal.aborted) return;
-      const lib = await rpc({ op: 'library', kind });
+      const { snapshot, ...lib } = await rpc({ op: 'library', kind, view, snapshot: view === 'all' }, signal);
       if (signal.aborted) return;
       setLibrary(lib);
+      if (home) return;
       const found = lib.views.find((v: any) => v.kind === kind && v.id === view);
       if (view !== 'all' && view !== 'draft' && !found) {
         history.replace(viewPath(kind));
         return;
       }
-      try {
-        sessionStorage.setItem('tm-active', JSON.stringify(selection));
-      } catch {}
+
       const query = found?.filters || filters;
       const order = lib.orders?.[view] || '';
+      if (snapshot) {
+        const ids = new Set<string>(snapshot.hand);
+        for (const tier of snapshot.tiers)
+          for (const id of snapshot.rows[tier.id]) ids.add(id);
+        setMatches({ ids, playTimes: null });
+        if (snapshot.generation != null) confirmed.current = snapshot;
+        setBoard(snapshot);
+      }
       const pool = await matching(kind, query, signal, order);
       if (signal.aborted) return;
-      const data = await orderedRequest({ op: 'open', kind, view, order, ids: [...pool.ids], signature: filterKey(query) });
-      if (signal.aborted) return;
-      setMatches(pool);
-      confirmed.current = data;
-      setBoard(data);
+      // Only the final reconciliation shares the write queue. Drags can save
+      // against the server snapshot while Stash is still finding matches.
+      await orderedRequest(async () => {
+        if (signal.aborted || run !== epoch.current) return;
+        const base = confirmed.current, ticket = sequence.current;
+        const data = await rpc({
+          op: 'open', kind, view, order, ids: [...pool.ids], signature: filterKey(query),
+          ...(base && { resume: true, rev: base.rev, generation: base.generation, include_rows: false }),
+        }).catch(stopWrites);
+        if (!data) return;
+        confirmed.current = { ...base, ...data };
+        if (signal.aborted) return;
+        setMatches(pool);
+        // A newer drag already updated the displayed rows and will save next.
+        if (ticket === sequence.current) setBoard(confirmed.current);
+      });
     })()
       .catch((e) => {
-        if (!signal.aborted) report(e);
+        if (!signal.aborted && run === epoch.current) report(e);
       })
       .finally(() => {
-        if (!signal.aborted) setBusy(false);
+        if (!signal.aborted) setOpening(false);
       });
     return () => controller.abort();
   }, [attempt]);
-  useEffect(() => {
-    const warn = (e: any) => {
-      e.preventDefault();
-      e.returnValue = '';
-    };
-    if (saving) window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [saving]);
+  useUnloadWarning(saving);
   function optimistic(b: any, m: Move) {
     const hand = b.hand.filter((id: string) => id !== m.item);
     if (!m.tier) hand.unshift(m.item);
     return { ...b, hand, rows: moveRows(b.rows, m) };
   }
   function commit(op: string, args: any) {
-    if (busy || !confirmed.current || (saving && op !== 'move')) return;
+    const advance = op === 'next' && board.upcoming?.length;
+    if (readOnly || !confirmed.current || (op !== 'move' && (opening || (saving && !advance)))) return;
     const ticket = ++sequence.current,
       run = epoch.current;
     setError('');
-    if (op === 'move') {
+    if (advance) {
+      // Show the prefetched hand now. The normal draw still rechecks Stash
+      // and serializes any new drags behind its revision check.
+      setSaving(true);
+      setBoard((b: any) => ({
+        ...b, hand: b.upcoming, upcoming: [], remaining: b.remaining - b.upcoming.length,
+        skipped: b.skipped + b.hand.length, back: b.hand.length ? 'batch' : b.back,
+      }));
+    } else if (op === 'move') {
       setSaving(true);
       setBoard((b: any) => optimistic(b, args));
     } else setBusy(true);
@@ -173,30 +206,30 @@ function Workspace({
           request.order = op === 'sort' ? args.order : base.order || '';
           pool = await matching(kind, activeFilters, undefined, request.order);
           request.signature = signature;
+          request.include_rows = false;
           request.ids = [...pool.ids];
         }
         if (op === 'undo') request.visible = eligible.has(base.undo.item);
         const data = await rpc(request);
-        if (data.move) data.rows = moveRows(base.rows, data.move);
+        // A resumed hand already excludes items placed in another view.
+        // The stored session catches up when the full matches arrive.
+        if (data.move && base.remaining == null) {
+          const moved = optimistic(base, data.move);
+          data.rows = moved.rows;
+          data.hand = moved.hand;
+        } else if (data.move) data.rows = moveRows(base.rows, data.move);
         const result = { ...base, ...data };
         confirmed.current = result;
+        if (pool) setMatches(pool);
         if (ticket === sequence.current) {
-          if (pool) setMatches(pool);
-          setBoard(result);
+          // The server confirmed our last optimistic move. Keep the rendered rows.
+          setBoard((current: any) => op === 'move' ? { ...result, rows: current.rows } : result);
           setDialog('');
           setBusy(false);
           setSaving(false);
         }
       })
-      .catch((e: any) => {
-        epoch.current++;
-        setBoard(confirmed.current);
-        setSaving(false);
-        setBusy(false);
-        close();
-        report(e);
-        confirmed.current = null;
-      });
+      .catch(stopWrites);
   }
   async function manage(op: string, args: any) {
     if (locked) return;
@@ -205,29 +238,27 @@ function Workspace({
       !confirm('Delete this view and its candidate progress? All placements will remain.')
     )
       return;
-    if (op === 'deleteFolder' && !confirm('Remove this folder? Saved views will move to the top level.'))
-      return;
+
     setError('');
     setBusy(true);
     const source = history.location;
     try {
-      const data = await orderedRequest({
+      const data = await orderedRequest(() => rpc({
         ...args,
         op,
         kind: args.kind || kind,
-        fromView: view,
+        fromView: home || (args.kind && args.kind !== kind) ? undefined : view,
         signature: op === 'saveView' ? filterKey(args.filters) : signature,
-      });
+      }));
       if (source !== history.location) return;
       setLibrary(data);
       close();
       if (op === 'saveView') {
-        if (data.id !== view) history.push(viewPath(kind, data.id));
+        if (data.id !== view) history.push(viewPath(args.kind || kind, data.id), {libraryPath:path});
         else if (filterKey(args.filters) !== signature) retry((n: number) => n + 1);
       }
       if (op === 'deleteView') history.replace(viewPath(kind));
-      if (op === 'moveView' && args.folder) fold(args.folder, false);
-      if (op === 'deleteFolder') fold(args.id, false);
+
     } catch (e) {
       close();
       report(e);
@@ -235,129 +266,81 @@ function Workspace({
       setBusy(false);
     }
   }
-  function folder(row?: any, section = kind) {
-    const name = prompt(row ? 'Rename folder' : 'New folder for ' + section, row?.name || '');
-    if (name?.trim()) manage('saveFolder', { kind: section, id: row?.id, name });
-  }
-  function section(k: Kind) {
-    const views = library.views.filter((v: any) => v.kind === k);
-    function dropTarget(folder: string | null) {
-      const accepts = () => !locked && draggedView.current?.kind === k && draggedView.current.folder !== folder;
-      return {
-        onDragOver: (e: any) => {
-          if (!accepts()) return;
-          e.preventDefault();
-          e.dataTransfer.dropEffect = 'move';
-          e.currentTarget.classList.add('tm-drop-target');
-        },
-        onDragLeave: (e: any) => {
-          if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.classList.remove('tm-drop-target');
-        },
-        onDrop: (e: any) => {
-          e.currentTarget.classList.remove('tm-drop-target');
-          if (!accepts() || e.dataTransfer.getData(viewDragType) !== draggedView.current.id) return;
-          e.preventDefault();
-          const { id } = draggedView.current;
-          draggedView.current = null;
-          manage('moveView', { kind: k, id, folder });
-        },
-      };
-    }
-    const link = (v: any) => {
-      const active = kind === k && view === v.id;
-      return h(
-        api.libraries.ReactRouterDOM.Link,
-        {
-          key: v.id,
-          to: viewPath(k, v.id),
-          className: 'tm-btn tm-link' + (active ? ' tm-active' : ''),
-          'aria-current': active ? 'page' : undefined,
-          draggable: v.id !== 'all' && !locked,
-          onDragStart: (e: any) => {
-            if (v.id === 'all' || locked) return e.preventDefault();
-            draggedView.current = v;
-            e.dataTransfer.effectAllowed = 'move';
-            e.dataTransfer.setData(viewDragType, v.id);
-          },
-          onDragEnd: (e: any) => {
-            draggedView.current = null;
-            e.currentTarget.closest('aside')?.querySelectorAll('.tm-drop-target')
-              .forEach((el: Element) => el.classList.remove('tm-drop-target'));
-          },
-          onClick: (e: any) => {
-            if (active && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) e.preventDefault();
-          },
-        },
-        icon(v.id !== 'all' ? 'Bookmark' : k === 'scenes' ? 'Film' : 'User'),
-        v.name,
-      );
-    };
-    return h(
-      'section',
-      { key: k },
-      h('div', { className: 'tm-top-level', ...dropTarget(null) },
-        h(
-          'div',
-          { className: 'tm-heading' },
-          label(k) + 's',
-          btn('New ' + k + ' folder', () => folder(null, k), 'FolderPlus', '', locked, true),
-        ),
-        link({ id: 'all', name: 'All ' + k }),
-        ...views.filter((v: any) => !v.folder).map(link),
-      ),
-      ...library.folders
-        .filter((f: any) => f.kind === k)
-        .map((f: any) =>
-          h(
-            'div',
-            { key: f.id, ...dropTarget(f.id) },
-            h(
-              'div',
-              { className: 'tm-folder' },
-              btn(
-                f.name,
-                () => fold(f.id, !folded.has(f.id)),
-                folded.has(f.id) ? 'Folder' : 'FolderOpen',
-                'tm-link',
-                false, false, { 'aria-expanded': !folded.has(f.id) },
-              ),
-              btn('Rename ' + f.name, () => folder(f, k), 'Pen', '', locked, true),
-              btn('Delete ' + f.name, () => manage('deleteFolder', f), 'Times', '', locked, true),
-            ),
-            !folded.has(f.id) &&
-              h(
-                'div',
-                { className: 'tm-folder-views' },
-                ...views.filter((v: any) => v.folder === f.id).map(link),
-              ),
-          ),
-        ),
-    );
-  }
+  const path: LibraryPath = home ? readLibraryPath(history.location.search)
+    : history.location.state?.libraryPath || (saved?.folder ? {[kind]:saved.folder} : {});
+  const entries = useMemo(() => tierEntries(library,kind,view),[library,kind,view]);
+  const newKind = dialog === 'new-performers' ? 'performers' : dialog === 'new-scenes' ? 'scenes' : kind;
+  const creating = dialog.startsWith('new');
+  const browser = useLibraryBrowser({
+    title:'Tier Maker', home, path, entries, ready:!!library, locked,
+    groups: (['scenes','performers'] as Kind[]).map(k=>({
+      id:k,label:label(k)+'s',glyph:k==='scenes'?'scene':'performer',
+      fixed:{id:'all',group:k,name:'All '+k,active:kind===k&&view==='all'},
+      createView:()=>setDialog('new-'+k),
+    })),
+    navigate(next, replace) {
+      if(replace&&!home) {
+        history.replace({...history.location,state:{...history.location.state,libraryPath:next}});
+        return;
+      }
+      const query = libraryQuery(next);
+      const target = PATH + (query ? '?' + query : '');
+      if (target !== history.location.pathname + history.location.search)
+        history[replace?'replace':'push'](target);
+    },
+    open(x) {
+      const libraryPath=x.id==='all'?path:{...path,[x.group]:x.parent||''};
+      history.push(viewPath(x.group as Kind,x.id), {libraryPath});
+    },
+    async change(action,args) {
+      const op = action==='move' ? 'moveItems' : action==='remove' ? 'deleteFolder'
+        : action==='rename' && !entries.find(x=>x.id===args.id)?.directory ? 'renameView' : 'saveFolder';
+      const lib = await orderedRequest(()=>rpc({...args,op}));
+      setLibrary(lib);
+    },
+  });
+  const sidebar = librarySidebar(browser, !home && h('div',{className:'lb-footer'},
+    btn('New view',()=>setDialog('new'),'Plus','tm-new',locked)));
+  const editor = (dialog === 'view' || creating) && library && h(ViewEditor, {
+    kind:newKind, view:creating ? undefined : editing,
+    draft:dialog==='view' && view==='draft' ? history.location.state?.tierMaker : undefined,
+    folders:library.folders, defaultFolder:browser.here(newKind),
+    filters:creating ? {} : activeFilters, locked,
+    apply:(f:any, draft:any)=>{
+      const source = creating ? undefined : editing;
+      const unchanged = (source?.name || '') === draft.name && (source?.folder || '') === draft.folder;
+      const target = unchanged && source && filterKey(source.filters) === filterKey(f)
+        ? viewPath(newKind,source.id)
+        : unchanged && describe(newKind,f) === 'All '+newKind && !source
+          ? viewPath(newKind) : viewPath(newKind,'draft',f,source?.id);
+      close();
+      const state = {tierMaker:draft,libraryPath:path};
+      if (target !== history.location.pathname + history.location.hash) history.push(target,state);
+      else if (view === 'draft') history.replace(target,state);
+    },
+    save:(a:any)=>manage('saveView',{...a,kind:newKind}),manage,close,
+  });
+  if (home) return h('div',{className:'tm-root'},sidebar,
+    h('main',null,error && h('div',{className:'tm-error',role:'alert'},error,
+      btn('Retry',()=>retry(attempt+1),'Sync','',locked)),
+      (!error || library) && h(LibraryPane,{browser})),
+    libraryDialogs(browser),editor);
   const title = saved?.name || describe(kind, filters);
-  const disabled = locked || !board || !confirmed.current;
+  const disabled = locked || readOnly;
   const hasFilters = describe(kind, activeFilters) !== 'All ' + kind;
   return h(
     'div',
-    { className: 'tm-root' + (collapsed ? ' tm-collapsed' : '') },
-    !collapsed &&
-      h(
-        Sidebar,
-        { ready: !!library },
-        h('h2', null, icon('LayerGroup'), 'Tier Maker'),
-        library && section('scenes'),
-        library && section('performers'),
-        btn('New view', () => setDialog('new'), 'Plus', 'tm-link tm-new', locked),
-      ),
+    { className: 'tm-root' },
+    sidebar, libraryDialogs(browser),
     h(
       'main',
       null,
       h(
         'header',
         { className: 'tm-head' },
-        btn(collapsed ? 'Show sidebar' : 'Hide sidebar', () => collapse(!collapsed), 'Bars', '', false, true,
-          { 'aria-expanded': !collapsed }),
-        h('div', { className: 'tm-title' }, h('small', null, kind),
+        browser.expand,
+        browser.hidden && lbButton('Library home',()=>browser.navigate(path),'home'),
+        h('div', { className: 'tm-title' }, saved?.folder ? libraryBread(browser,browser.config.groups.find(g=>g.id===kind)!,saved.folder) : h('small', null, kind),
           h('h1', { title }, saved ? h(EditableTitle, {
             title, locked, rename: (name: string) => manage('renameView', { id: saved.id, name }),
           }) : title)),
@@ -390,7 +373,8 @@ function Workspace({
             board,
             visible: eligible,
             playTimes: matches.playTimes,
-            busy: busy || !confirmed.current,
+            busy: readOnly,
+            opening,
             saving,
             act: commit,
             showFilters: () => setDialog('view'),
@@ -403,30 +387,7 @@ function Workspace({
               'Loading ' + kind + '…',
             ),
     ),
-    (dialog === 'view' || dialog === 'new') && library &&
-      h(ViewEditor, {
-        kind,
-        view: dialog === 'new' ? undefined : editing,
-        draft: dialog === 'view' && view === 'draft' ? history.location.state?.tierMaker : undefined,
-        folders: library.folders,
-        filters: dialog === 'new' ? {} : activeFilters,
-        locked,
-        apply: (f: any, draft: any) => {
-          const source = dialog === 'new' ? undefined : editing;
-          const unchanged = (source?.name || '') === draft.name && (source?.folder || '') === draft.folder;
-          const target = unchanged && source && filterKey(source.filters) === filterKey(f)
-            ? viewPath(kind, source.id)
-            : unchanged && describe(kind, f) === 'All ' + kind && !source
-              ? viewPath(kind)
-              : viewPath(kind, 'draft', f, source?.id);
-          close();
-          if (target !== history.location.pathname + history.location.hash) history.push(target, { tierMaker: draft });
-          else if (view === 'draft') history.replace(target, { tierMaker: draft });
-        },
-        save: (a: any) => manage('saveView', a),
-        manage,
-        close,
-      }),
+    editor,
     dialog === 'tiers' && board && h(Editor, { board, close, save: (a: any) => commit('configure', a) }),
     dialog === 'ratings' && board && h(Ratings, { kind, board, eligible, close }),
   );
@@ -438,36 +399,7 @@ function OpenInTierMaker({ kind, filter }: any) {
     history.push(viewPath(kind, 'draft', filters));
   }, 'LayerGroup');
 }
-function NavItem() {
-  const { Nav, Button } = api.libraries.Bootstrap,
-    Link = api.libraries.ReactRouterDOM.NavLink;
-  return h(
-    Nav.Link,
-    { as: 'div', eventKey: PATH, className: 'col-4 col-sm-3 col-md-2 col-lg-auto' },
-    h(
-      Button,
-      {
-        as: Link,
-        to: PATH,
-        className:
-          'minimal p-4 p-xl-2 d-flex d-xl-inline-block flex-column justify-content-between align-items-center',
-      },
-      icon('LayerGroup', 'fa-icon nav-menu-icon d-block d-xl-inline mb-2 mb-xl-0'),
-      h('span', null, 'Tier Maker'),
-    ),
-  );
-}
-api.register.route(PATH, App);
-api.patch.before('MainNavBar.MenuItems', (...args: any[]) => {
-  const props = args[0];
-  if (props) {
-    const children = React.Children.toArray(props.children);
-    if (!children.some((x: any) => x.type === NavItem))
-      children.push(h(NavItem, { key: 'stash-tier-maker' }));
-    args[0] = { ...props, children };
-  }
-  return args;
-});
+register('Tier Maker', 'faLayerGroup');
 for (const kind of ['scenes', 'performers'] as Kind[]) {
   api.patch.after(label(kind) + 'List', (props: any, ...rest: any[]) => {
     const list = rest.at(-1),

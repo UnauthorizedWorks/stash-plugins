@@ -5,7 +5,7 @@ import { runInNewContext } from 'node:vm';
 const source = readFileSync(new URL('../ui/tier-maker.js', import.meta.url), 'utf8');
 function app(fetch, react = {}, globals = {}) {
   const api = {
-    React: { Component: class {}, ...react },
+    React: { Component: class {}, memo: fn => fn, ...react },
     libraries: {},
     components: {},
     register: { route() {} },
@@ -15,13 +15,140 @@ function app(fetch, react = {}, globals = {}) {
   runInNewContext(
     source.replace(
       /api\.register\.route\(PATH,\s*App\);/,
-      'globalThis.t={Board,stashCard,candidateValue,withPerformerPlays,criteria,filterKey,layout,previewPosition,moveRows,insertion,proposals,rating,addTier,writeRatings,matching,describe,toggleGender,editableGenderFilters,matchFilters,viewPath,readView,suggestedTitle,Sidebar,sidebarCollapsed,foldedFolders,window};',
+      'globalThis.t={Workspace,Board,useItems,pickerPage,loadStudios,searchStudios,StudioOptions,FacetDropdown,stashCard,candidateValue,withPerformerPlays,criteria,filterKey,layout,previewPosition,moveRows,insertion,proposals,rating,addTier,writeRatings,matching,describe,toggleGender,editableGenderFilters,matchFilters,viewPath,readView,suggestedTitle,Sidebar,sidebarCollapsed,foldedFolders,window};',
     ),
     ctx,
   );
   return ctx.t;
 }
 const t = app();
+
+test('the home route reads the library without matching candidates or opening a board', async () => {
+  const calls = [];
+  let effect, saved;
+  const ui = app(async (_, opts) => {
+    const {variables: {args}} = JSON.parse(opts.body);
+    calls.push(args);
+    return {ok:true, json:async()=>({data:{runPluginOperation:{views:[],folders:[]}}})};
+  }, {
+    useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}],
+    useMemo: fn => fn(), useRef: current => ({current}),
+    useEffect(fn) {effect ??= fn;},
+    createElement(type,props,...children) {return {type,props,children};},
+  }, {AbortController});
+  const tree=ui.Workspace({home:true, selection:{kind:'scenes',view:'',filters:{}},
+    history:{location:{search:'?performers=a'}}, setLibrary:lib=>{saved=lib;}});
+  const pane=tree.children[1].children.find(node=>node?.type?.name==='LibraryPane');
+  const browser=pane.props.browser;
+  assert.equal(browser.config.path.performers,'a');
+  assert.deepEqual(Array.from(browser.config.groups,g=>g.fixed.name),['All scenes','All performers']);
+  const cleanup=effect();
+  await new Promise(setImmediate);
+  cleanup();
+  assert.ok(saved);
+  assert.deepEqual(calls, [{op:'library',kind:'scenes',view:'',snapshot:false}]);
+});
+test('All scenes renders a resumable board and saves a drag before matching finishes', async () => {
+  const rows = { S: ['1'] }, snapshot = { tiers: [{id: 'S'}], rows, hand: ['2'], rev: 3, generation: 5 };
+  const pool = Promise.withResolvers(), next = Promise.withResolvers(), requests = [], slots = [];
+  let index, effect, rendered;
+  const ui = app(async (_, opts) => {
+    const {variables: {args}} = JSON.parse(opts.body);
+    if (!args) return pool.promise;
+    requests.push(args);
+    if (args.op === 'next') return next.promise;
+    const data = args.op === 'library' ? { views: [], orders: {}, snapshot }
+      : args.op === 'move' ? { move: args, rev: 4, generation: 6, hand: [] }
+      : { rev: 4, generation: 7, hand: [], remaining: 1, upcoming: ['3'], skipped: 0 };
+    return {ok: true, json: async () => ({data: {runPluginOperation: data}})};
+  }, {
+    useState(initial) {
+      const i = index++;
+      if (!(i in slots)) slots[i] = initial;
+      return [slots[i], v => { slots[i] = typeof v === 'function' ? v(slots[i]) : v; }];
+    },
+    useMemo: fn => fn(),
+    useRef(value) { return slots[index++] ??= {current: value}; },
+    useEffect(fn) { effect ??= fn; },
+    createElement(type, props) { if (type === ui.Board) rendered = props; },
+  }, {AbortController});
+  const render = async () => {
+    await new Promise(setImmediate);
+    index = 0;
+    ui.Workspace({selection: {kind: 'scenes', view: 'all', filters: {}},
+      history: {location: {}}, collapsed: true, setLibrary() {}});
+    return rendered;
+  };
+  await render();
+  const cleanup = effect();
+  const early = await render();
+  assert.equal(early.opening, true);
+  assert.equal(early.busy, false);
+  assert.deepEqual([...early.visible], ['2', '1']);
+  early.act('move', {item: '2', tier: 'S'});
+  const saved = await render();
+  assert.deepEqual([...saved.board.rows.S], ['1', '2']);
+  assert.deepEqual(requests.map(a => a.op), ['library', 'move']);
+  pool.resolve({ok: true, json: async () => ({data: {findScenes: {count: 3, scenes: ['1','2','3'].map(id => ({id}))}}})});
+  const done = await render();
+  assert.equal(done.opening, false);
+  assert.equal(requests[2].generation, 6);
+  assert.equal(requests[2].include_rows, false);
+  assert.deepEqual([...done.board.rows.S], ['1', '2']);
+  assert.equal(done.board.remaining, 1);
+  done.act('next', {});
+  const preview = await render();
+  assert.deepEqual([...preview.board.hand], ['3']);
+  assert.equal(preview.board.remaining, 0);
+  assert.equal(preview.saving, true);
+  assert.equal(preview.busy, false);
+  next.resolve({ok: true, json: async () => ({data: {runPluginOperation: {error: 'Newer revision'}}})});
+  const rollback = await render();
+  assert.equal(rollback.board.hand.length, 0);
+  assert.equal(rollback.board.remaining, 1);
+  assert.equal(rollback.busy, true);
+  cleanup();
+});
+test('preloads only after visible cards, warms images and retries a failed preload on demand', async () => {
+  const calls = [], warmed = [], state = [], map = new Map();
+  let index, previous, cleanup;
+  const ui = app(async (_, opts) => {
+    const {variables: {ids}} = JSON.parse(opts.body);
+    calls.push(ids);
+    if (calls.length === 3) throw Error('Speculative request failed');
+    const scenes = ids.map(id => ({id, paths: {screenshot: 'thumb-' + id}}));
+    return {ok: true, json: async () => ({data: {findScenes: {scenes}}})};
+  }, {
+    useMemo: () => map,
+    useState(initial) {
+      const i = index++;
+      return [state[i] ??= initial, v => { state[i] = typeof v === 'function' ? v(state[i]) : v; }];
+    },
+    useEffect(fn, deps) {
+      if (previous && deps.every((v, i) => previous[i] === v)) return;
+      previous = deps;
+      cleanup?.();
+      cleanup = fn();
+    },
+  }, {AbortController, Image: class { set src(url) { warmed.push([url, this.fetchPriority]); } }});
+  const render = async (now, upcoming) => {
+    index = 0;
+    const items = ui.useItems('scenes', [now], true, '', [upcoming]);
+    assert.equal(items.error, '');
+    await new Promise(setImmediate);
+  };
+  await render('1','2');
+  assert.deepEqual(calls, [['1']]);
+  await render('1','2');
+  assert.deepEqual(warmed, [['thumb-2', 'low']]);
+  await render('2','3');
+  await render('2','3');
+  assert.deepEqual(calls, [['1'], ['2'], ['3']]);
+  await render('3','4');
+  assert.equal(map.get('3').id, '3');
+  assert.deepEqual(calls.at(-1), ['3']);
+  cleanup?.();
+});
 test('sidebar choices override the screen default, with safe fallback for missing or blocked storage', () => {
   const values = new Map();
   const localStorage = { getItem: key => values.get(key) ?? null };
@@ -109,7 +236,7 @@ test('Stash sizes the navigation SVG directly in both compact and desktop menus'
   const element = (type, props, ...children) => ({ type, props, children });
   const svg = Symbol('FontAwesomeIcon');
   const api = {
-    React: { Component: class {}, createElement: element, Children: { toArray: (v) => v || [] } },
+    React: { Component: class {}, memo: fn => fn, createElement: element, Children: { toArray: (v) => v || [] } },
     libraries: {
       Bootstrap: { Nav: { Link: 'link' }, Button: 'button' },
       ReactRouterDOM: { NavLink: 'navlink' },
@@ -230,6 +357,113 @@ test('native criteria remain scoped with independent quick filters', () => {
   assert.equal(f.o_counter.modifier, 'GREATER_THAN');
   assert.equal(f.play_count.modifier, 'EQUALS');
   assert.equal(t.filterKey({ q: 'same', o: 'yes' }), t.filterKey({ o: 'yes', q: 'same' }));
+});
+test('picker match modes round-trip without changing old views or imported criteria', () => {
+  const pair = [{id:'1', name:'Lou'}, {id:'2', name:'Sam'}];
+  const filters = {performers:pair, tags:pair, studios:pair};
+  const every = {...filters, performer_mode:'all', tag_mode:'all'};
+  const where = t.criteria({...every, base:{tags:{modifier:'EXCLUDES', value:['3']}}});
+  assert.equal(t.criteria(filters).performers.modifier, 'INCLUDES');
+  assert.equal(where.performers.modifier, 'INCLUDES_ALL');
+  assert.equal(where.tags.modifier, 'INCLUDES_ALL');
+  assert.equal(where.studios.modifier, 'INCLUDES');
+  assert.equal(where.AND.tags.modifier, 'EXCLUDES');
+  assert.equal(t.suggestedTitle('scenes',every), 'All scenes with Lou and Sam from Lou or Sam tagged Lou and Sam');
+  const route = new URL(t.viewPath('scenes','draft',every), 'https://example.test');
+  assert.equal(t.filterKey(t.readView(route).filters),t.filterKey(every));
+  assert.equal(t.readView(new URL(t.viewPath('scenes','draft',{tag_mode:'bad'}), route)), null);
+});
+test('studios join across pages, search with context, and save exact branches without tree metadata', async () => {
+  const pages = [
+    [{id:'3',name:'West',parent_studio:{id:'1'}},{id:'4',name:'Vault',parent_studio:{id:'3'}}],
+    [{id:'1',name:'North'},{id:'2',name:'East',parent_studio:{id:'1'}}],
+    [{id:'5',name:'South',parent_studio:{id:'99'}}],
+  ];
+  let requests = 0;
+  const ui = app(async (_, opts) => {
+    const {query,variables:{filter}}=JSON.parse(opts.body);
+    assert.match(query,/parent_studio\{id\}/);
+    assert.doesNotMatch(query,/scene_count|performer_count/);
+    assert.equal(filter.page, ++requests);
+    return {ok:true,json:async()=>({data:{findStudios:{count:5,studios:pages[filter.page-1]}}})};
+  }, {createElement: (type,props,...children) => ({type,props,children}),
+    useState: v=>[v,()=>{}], useMemo: fn=>fn(), useEffect(){}});
+  const saved = [{id:'1',name:'Old name'},{id:'6',name:'Unavailable'}];
+  const {tree,totals}=await ui.loadStudios(saved);
+  assert.equal(requests,3);
+  assert.deepEqual(Array.from(tree.rows,r=>[r.name,r.depth]),[
+    ['North',0],['East',1],['West',1],['Vault',2],['South',0],['Unavailable',0],
+  ]);
+  const search = term => Array.from(ui.searchStudios(tree.rows,term),r=>r.id);
+  assert.deepEqual(search('VAult'),['1','3','4']);
+  assert.deepEqual(search('north'),['1','2','3','4']);
+  assert.deepEqual(search('absent'),[]);
+  let values = saved;
+  const checkbox = (id,query='') => {
+    const panel=ui.StudioOptions({tree,totals,query,kind:'scenes',selected:new Set(values.map(v=>v.id)),onChange:v=>values=v});
+    assert.equal(panel.props['data-kind'],'studio');
+    return panel.children.find(row=>row.props?.key===id).children[0].props;
+  };
+  assert.equal(checkbox('1')['aria-checked'],'mixed');
+  assert.equal(checkbox('3').checked,false);
+  assert.equal(values,saved);
+  checkbox('1','Vault').onChange();
+  assert.ok(checkbox('1').checked && checkbox('2').checked && checkbox('4').checked);
+  checkbox('3').onChange();
+  assert.equal(checkbox('1')['aria-checked'],'mixed');
+  assert.equal(checkbox('4').checked,false);
+  assert.deepEqual(JSON.parse(JSON.stringify(values)),[
+    {id:'1',name:'North'},{id:'6',name:'Unavailable'},{id:'2',name:'East'},
+  ]);
+  const path = ui.viewPath('scenes','draft',{studios:values});
+  const reopened = ui.readView(new URL(path,'https://example.test'));
+  assert.deepEqual(Array.from(ui.criteria(reopened.filters).studios.value),['1','6','2']);
+});
+test('studio cycles and duplicate names produce one result per ID', async () => {
+  const studios=[{id:'1',name:'A',parent_studio:{id:'2'}},{id:'2',name:'A',parent_studio:{id:'1'}},
+    {id:'3',name:'A',parent_studio:{id:'3'}}];
+  const ui=app(async()=>({ok:true,json:async()=>({data:{findStudios:{count:3,studios}}})}));
+  const {tree}=await ui.loadStudios([]);
+  assert.deepEqual(Array.from(tree.rows,r=>r.id),['1','2','3']);
+  assert.deepEqual(Array.from(tree.branch('1')),['1','2']);
+  assert.deepEqual(Array.from(tree.branch('3')),['3']);
+});
+test('picker searches page Stash, scope gender to suggestions and request the right counts', async () => {
+  const calls = [];
+  const ui = app(async (_, opts) => {
+    const body = JSON.parse(opts.body);
+    calls.push(body);
+    const key = body.query.match(/find(Studios|Performers|Tags)/)[0];
+    return {ok:true, json:async () => ({data:{[key]:{count:1,items:[{id:'4',name:'A'}]}}})};
+  });
+  for (const entity of ['tag','performer']) {
+    const result = await ui.pickerPage(entity,'scenes','test',[],2);
+    assert.equal(result.items[0].id,'4');
+    assert.deepEqual(calls.at(-1).variables, {filter:{q:'test',sort:'name',page:2,per_page:25}});
+    assert.match(calls.at(-1).query,/total:scene_count/);
+  }
+  await ui.pickerPage('performer','performers','',['MALE'],1);
+  const {query,variables:{where}} = calls.at(-1);
+  assert.match(query,/total:performer_count/);
+  assert.equal(where.OR.gender.modifier,'IS_NULL');
+  assert.ok(!where.gender.value_list.includes('MALE'));
+  const genders = [...where.gender.value_list, 'MALE', 'UNKNOWN'];
+  assert.equal((await ui.pickerPage('performer','scenes','',genders,1)).count,0);
+  assert.equal(calls.length,3);
+});
+test('Escape closes the active inline filter and restores focus without dismissing the modal', () => {
+  const {FacetDropdown} = app(null, {createElement: (type,props,...children) => ({type,props,children})});
+  let term, focused, stopped;
+  const props = {kind:'tag',count:2,trigger:'Tags',onSearch:value=>term=value,children:input=>input};
+  const trigger = FacetDropdown(props).children[0];
+  assert.equal(trigger.props['aria-description'], '2 tags selected');
+  trigger.props.onClick();
+  assert.equal(term,'');
+  const box=FacetDropdown({...props,search:term});
+  box.props.onKeyDown({key:'Escape',stopPropagation:()=>stopped=true,
+    currentTarget:{firstElementChild:{focus:()=>focused=true}}});
+  assert.ok(stopped && focused);
+  assert.equal(term,undefined);
 });
 test('performer gender selections have stable signatures, clear to Any and never affect scene queries', () => {
   const choose = t.toggleGender;
@@ -454,4 +688,37 @@ test('cancellation and board revision checks stop safely at batch boundaries', a
     assert.equal(result.stopped, firstWritten ? 23 : 43);
     assert.equal(result.saved, firstWritten ? 20 : 0);
   }
+});
+
+
+test('50k lightweight IDs take three ordered reads, with a partial final page handled too',async()=>{
+  const calls=[];
+  const ui=app(async (_,args)=>{
+    const {variables:{f}}=JSON.parse(args.body);
+    calls.push(f.page);
+    const count=49999, start=(f.page-1)*f.per_page;
+    const scenes=Array.from({length:Math.min(f.per_page,count-start)},(_,i)=>({id:String(count-start-i)}));
+    return {ok:true,json:async()=>({data:{findScenes:{count,scenes}}})};
+  });
+  const {ids}=await ui.matching('scenes',{},undefined,'-date');
+  assert.deepEqual(calls,[1,2,3]);
+  assert.equal(ids.size,49999);
+  assert.equal([...ids].at(-1),'1');
+});
+
+test('a dragged tile stays mounted when the viewport leaves its tier',()=>{
+  const rows={S:['1'],A:Array.from({length:10000},(_,i)=>String(i+2))};
+  const grid=t.layout(tiers,rows,900,700,8000,60,{tier:'S',i:0});
+  assert.equal(grid[0].shown[0].id,'1');
+  assert.ok(grid[1].shown.length<300);
+});
+
+test('moving in one tier leaves other rows reusable, including self-adjacent inserts',()=>{
+  const rows={S:['1','2','3'],A:['4']};
+  const result=t.moveRows(rows,t.insertion(rows.S,3,'1','S'));
+  assert.equal(result.A,rows.A);
+  assert.deepEqual([...result.S],['2','3','1']);
+  assert.deepEqual(rows.S,['1','2','3']);
+  assert.equal(t.insertion(rows.S,1,'2','S').anchor,'3');
+  assert.equal(t.insertion(rows.S,3,'3','S').anchor,'2');
 });

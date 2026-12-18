@@ -284,47 +284,39 @@ def download_thumbnail(store, scene):
 
 
 def thumbnails(store, stash, job):
-    # A task yields after 25 images; each image keeps its durable checkpoint.
-    for index in range(25):
-        current = store.one('SELECT * FROM jobs WHERE id=? AND token=?', (job['id'], job['token']))
-        if not current or current['status'] != 'running':
-            return True
-        if thumbnail(store, stash, current, index + 1):
-            return True
-    return False
-
-
-def thumbnail(store, stash, job, batch_index):
-    row = store.one('''SELECT s.* FROM scenes s JOIN memberships m ON m.source=s.source AND m.scene=s.id
-        WHERE m.tracker=? AND (s.thumbnail IS NULL OR s.image_error='outdated') AND s.image_url IS NOT NULL AND (s.image_error IS NULL OR s.image_error='outdated') LIMIT 1''', (job['tracker'],))
-    if not row:
-        with store.db:
-            checkpoint(store, job, status='done', error=None)
-        return True
-    remaining = store.one("SELECT COUNT(*) n FROM scenes s JOIN memberships m ON m.source=s.source AND m.scene=s.id WHERE m.tracker=? AND (s.thumbnail IS NULL OR s.image_error='outdated') AND s.image_url IS NOT NULL AND (s.image_error IS NULL OR s.image_error='outdated')", (job['tracker'],))['n']
+    # The source lock protects this batch. Count the queue once, but still
+    # respect pauses between images and checkpoint every completed download.
+    rows = store.rows("""SELECT s.source,s.id,s.thumbnail,s.image_url,COUNT(*) OVER () remaining
+        FROM memberships m JOIN scenes s ON m.source=s.source AND m.scene=s.id
+        WHERE m.tracker=? AND s.image_url IS NOT NULL AND
+          (s.image_error='outdated' OR (s.thumbnail IS NULL AND s.image_error IS NULL)) LIMIT 25""",
+        (job['tracker'],))
+    remaining = rows[0]['remaining'] if rows else 0
     with store.db:
-        checkpoint(store, job, total=job['processed']+remaining)
-    activity(store, job, 'Waiting for thumbnail pacing')
-    pace(store, 'images', 0.25)
-    current = store.one('SELECT token,status FROM jobs WHERE id=?', (job['id'],))
-    if not current or current['token'] != job['token'] or current['status'] != 'running':
-        return True
-    try:
-        activity(store, job, f'Downloading thumbnail {batch_index}/25 in this batch')
-        relative = download_thumbnail(store, row)
+        checkpoint(store, job, total=job['processed'] + remaining)
+    for index, row in enumerate(rows, 1):
+        activity(store, job, 'Waiting for thumbnail pacing')
+        pace(store, 'images', 0.25)
+        if not store.one("SELECT 1 FROM jobs WHERE id=? AND token=? AND status='running'", (job['id'], job['token'])):
+            return True
+        activity(store, job, f'Downloading thumbnail {index}/25 in this batch')
+        relative, error = row['thumbnail'], None
+        try:
+            relative = download_thumbnail(store, row)
+        except Exception as exc:
+            if isinstance(exc, HTTPFailure) and (exc.status in (0, 429) or exc.status >= 500):
+                raise
+            error = str(exc)[:300]
         with store.db:
-            store.db.execute('UPDATE scenes SET thumbnail=?,image_error=NULL WHERE source=? AND id=?', (relative, row['source'], row['id']))
-    except HTTPFailure as exc:
-        if exc.status in (0, 429) or exc.status >= 500:
-            raise
+            store.db.execute('UPDATE scenes SET thumbnail=?,image_error=? WHERE source=? AND id=?',
+                             (relative, error, row['source'], row['id']))
         with store.db:
-            store.db.execute('UPDATE scenes SET image_error=? WHERE source=? AND id=?', (str(exc), row['source'], row['id']))
-    except Exception as exc:
-        with store.db:
-            store.db.execute('UPDATE scenes SET image_error=? WHERE source=? AND id=?', (str(exc)[:300], row['source'], row['id']))
+            checkpoint(store, job, processed=job['processed'] + index)
+    if remaining > len(rows):
+        return False
     with store.db:
-        checkpoint(store, job, processed=job['processed']+1)
-    return False
+        checkpoint(store, job, status='done', error=None)
+    return True
 
 
 def tick(store, stash, ident, token):

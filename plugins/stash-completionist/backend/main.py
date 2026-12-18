@@ -31,24 +31,42 @@ def source_list(store, stash, refresh):
 def bootstrap(store, stash, refresh_sources=True, include_counts=True):
     sources = source_list(store, stash, refresh_sources)
     trackers = store.rows('SELECT * FROM trackers ORDER BY name COLLATE NOCASE')
+    totals = {}
     for tracker in trackers:
         if include_counts:
-            tracker['counters'] = store.counters(tracker['id'])
-        snapshot = store.meta('rankings:'+tracker['id'], {})
+            tracker['counters'] = totals[tracker['id']] = store.counters(tracker['id'])
+        key = 'rankings:' + tracker['id']
+        snapshot = store.meta('summary:' + key) or store.meta(key, {})
         tracker['rankings_updated'] = snapshot.get('updated')
         tracker['ranking_modes'] = list(snapshot.get('ranks', {}))
     views = store.rows('SELECT * FROM views ORDER BY name COLLATE NOCASE')
     folders = store.meta('view_folders', [])
     locations = store.meta('view_locations', {})
+    labels = {}
+    tracker_sources = {t['id']: t['source'] for t in trackers}
     for view in views:
         view['folder'] = locations.get(view['id'])
         view['filters'] = json.loads(view['filters'])
         if include_counts:
-            view['counters'] = store.counters(view['tracker'], view['filters'])
+            # Enrich search and placeholders on the deferred read only. Each
+            # distinct ID is a single indexed lookup, never a tracker facet scan.
+            source = tracker_sources.get(view['tracker'])
+            for kind in ('performer', 'studio', 'tag'):
+                for entity in view['filters'].get(kind, []):
+                    key = (source, kind, entity)
+                    if key not in labels:
+                        row = store.one('SELECT name FROM entities WHERE source=? AND kind=? AND id=? LIMIT 1',
+                                        (source, 'studio_tree' if kind == 'studio' else kind, entity))
+                        labels[key] = row['name'] if row else ''
+            # Status-only views have exactly the tracker's completion denominator.
+            filtered = any(view['filters'].get(k) for k in ('search', 'performer', 'studio', 'tag'))
+            total = totals.get(view['tracker'])
+            view['counters'] = store.counters(view['tracker'], view['filters']) if filtered or total is None else total
     result = {'sources': sources, 'trackers': trackers, 'views': views, 'folders': folders,
               'jobs': job_status(store), 'library_synced': store.meta('library_synced'),
               'quiesced': store.meta('quiesced', False), 'request_interval': store.meta('request_interval', 1)}
     if include_counts:
+        result['filter_names'] = [[*key, value] for key, value in labels.items() if value]
         result['image_errors'] = store.one("SELECT COUNT(*) n FROM scenes WHERE image_error IS NOT NULL AND image_error!='outdated'")['n']
     else:
         result['counts_pending'] = True
@@ -57,15 +75,22 @@ def bootstrap(store, stash, refresh_sources=True, include_counts=True):
 
 def job_status(store):
     # Worker tokens and checkpoints (including entire ranking maps) stay in SQLite.
-    rows = store.rows('''SELECT id,kind,tracker,status,processed,total,started,touched,error
-                         FROM jobs ORDER BY started DESC LIMIT 100''')
+    rows = store.rows('''SELECT id,kind,tracker,status,processed,total,started,touched,error,value
+                         FROM jobs LEFT JOIN meta ON key='activity:' || jobs.id ORDER BY started DESC LIMIT 100''')
     for job in rows:
-        activity = store.meta('activity:' + job['id'], {})
+        activity = json.loads(job.pop('value') or '{}')
         job['activity'] = activity.get('message') if job['status'] == 'running' else {'queued':'Waiting for Stash task queue', 'paused':'Paused', 'done':'Complete', 'cancelled':'Cancelled', 'error':'Needs attention'}.get(job['status'])
         rate = activity.get('seconds_per_item')
         job['eta_seconds'] = round((job['total']-job['processed'])*rate) if rate and job['total'] > job['processed'] and job['status'] in ('queued','running') else None
         job['activity_at'] = activity.get('at', job['touched'])
     return rows
+
+
+def set_location(locations, ident, target):
+    if target:
+        locations[ident] = target
+    else:
+        locations.pop(ident, None)
 
 
 def dispatch(store, stash, args):
@@ -104,13 +129,11 @@ def dispatch(store, stash, args):
         job = store.new_job('full', ident, source['id'])
         schedule(store, stash, job)
         return {'id': ident}
-    if op == 'browse':
+    if op in ('browse', 'scenes'):
         result = store.list_scenes(args['tracker'], args.get('filters'), args.get('page', 1), args.get('sort', 'date'), args.get('page_size', 25), args.get('direction'))
-        if args.get('include_facets', False) and args['tracker'] != '@wishlist':
+        if op == 'browse' and args.get('include_facets') and args['tracker'] != '@wishlist':
             result['facets'] = store.facets(args['tracker'])
         return result
-    if op == 'scenes':
-        return store.list_scenes(args['tracker'], args.get('filters'), args.get('page', 1), args.get('sort', 'date'), args.get('page_size', 25), args.get('direction'))
     if op == 'facets':
         return store.facets(args['tracker'], args.get('filters'))
     if op == 'review_preview':
@@ -121,43 +144,58 @@ def dispatch(store, stash, args):
         if args.get('ids') is None and not args.get('confirmed'):
             raise ValueError('Confirm apply-to-all first')
         return {'changed': store.review(args['tracker'], args.get('filters'), args.get('ids'), args['preference'], args.get('expected_count'))}
-    if op in ('create_folder', 'rename_folder', 'delete_folder', 'move_view'):
+    if op in ('create_folder', 'rename_folder', 'delete_folder', 'move_view', 'move_items'):
         with store.db:
             store.db.execute('BEGIN IMMEDIATE')
             folders = store.meta('view_folders', [])
             locations = store.meta('view_locations', {})
             ident = args.get('id')
-            if op == 'move_view':
-                if not store.one('SELECT id FROM views WHERE id=?', (ident,)):
-                    raise ValueError('Saved view no longer exists')
-                target = args.get('folder') or None
-                if target and not any(f['id'] == target for f in folders):
+            by_id = {f['id']: f for f in folders}
+            target = args.get('folder') or None
+            if target and target not in by_id:
+                raise ValueError('Folder no longer exists')
+            if op in ('move_view', 'move_items'):
+                views = [ident] if op == 'move_view' else args.get('views', [])
+                moving = args.get('folders', [])
+                if not isinstance(views, list) or not isinstance(moving, list) or not (views or moving):
+                    raise ValueError('Empty selection')
+                if not set(moving).issubset(by_id):
                     raise ValueError('Folder no longer exists')
-                if target:
-                    locations[ident] = target
-                else:
-                    locations.pop(ident, None)
-            elif op == 'create_folder':
+                ancestor = target
+                while ancestor:
+                    if ancestor in moving:
+                        raise ValueError('Cannot move a folder inside itself')
+                    ancestor = by_id[ancestor].get('parent')
+                for entry in moving:
+                    by_id[entry]['parent'] = target
+                for entry in views:
+                    if not store.one('SELECT id FROM views WHERE id=?', (entry,)):
+                        raise ValueError('Saved view no longer exists')
+                    set_location(locations, entry, target)
+            elif op in ('create_folder', 'rename_folder'):
                 name = str(args.get('name', '')).strip()[:120]
                 if not name:
                     raise ValueError('Folder needs a name')
-                ident = str(uuid.uuid4())
-                folders.append({'id':ident,'name':name})
-            else:
-                folder = next((f for f in folders if f['id'] == ident), None)
+                if op == 'create_folder':
+                    ident = str(uuid.uuid4())
+                    folders.append({'id':ident,'name':name,'parent':target})
+            if op in ('rename_folder', 'delete_folder'):
+                folder = by_id.get(ident)
                 if not folder:
                     raise ValueError('Folder no longer exists')
                 if op == 'rename_folder':
-                    name = str(args.get('name', '')).strip()[:120]
-                    if not name:
-                        raise ValueError('Folder needs a name')
                     folder['name'] = name
                 else:
-                    folders = [f for f in folders if f['id'] != ident]
-                    locations = {v:f for v,f in locations.items() if f != ident}
+                    folders.remove(folder)
+                    for child in folders:
+                        if child.get('parent') == ident:
+                            child['parent'] = folder.get('parent')
+                    for key in list(locations):
+                        if locations[key] == ident:
+                            set_location(locations, key, folder.get('parent'))
             store.set_meta('view_folders', folders)
             store.set_meta('view_locations', locations)
-        return {'id':ident}
+        return {'id':ident, 'folders':folders, 'locations':locations}
     if op == 'save_view':
         store.tracker(args['tracker'])
         name = str(args.get('name', '')).strip()[:120]
@@ -165,34 +203,44 @@ def dispatch(store, stash, args):
             raise ValueError('A view needs a name')
         ident = args.get('id') or str(uuid.uuid4())
         with store.db:
+            store.db.execute('BEGIN IMMEDIATE')
+            if 'folder' in args:
+                target = args['folder'] or None
+                if target and not any(f['id'] == target for f in store.meta('view_folders', [])):
+                    raise ValueError('Folder no longer exists')
+                locations = store.meta('view_locations', {})
+                set_location(locations, ident, target)
+                store.set_meta('view_locations', locations)
             store.db.execute('INSERT INTO views VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,filters=excluded.filters', (ident, args['tracker'], name, encode(store.filters(args.get('filters')))))
         return {'id': ident}
-    if op == 'rename_view':
-        name=str(args.get('name','')).strip()[:120]
-        if not name:
-            raise ValueError('A view needs a name')
-        with store.db:
-            changed=store.db.execute('UPDATE views SET name=? WHERE id=?',(name,args['id'])).rowcount
-        if not changed:
-            raise ValueError('Saved view no longer exists')
-        return {'ok':True}
-    if op == 'delete_view':
-        with store.db:
-            store.db.execute('DELETE FROM views WHERE id=?', (args['id'],))
-        return {'ok': True}
-    if op == 'rename_tracker':
+    if op in ('rename_view', 'rename_tracker'):
         name = str(args.get('name', '')).strip()[:120]
         if not name:
             raise ValueError('Name cannot be empty')
+        table = 'views' if op == 'rename_view' else 'trackers'
         with store.db:
-            store.db.execute('UPDATE trackers SET name=? WHERE id=?', (name, args['id']))
+            changed = store.db.execute(f'UPDATE {table} SET name=? WHERE id=?', (name, args['id'])).rowcount
+        if not changed and op == 'rename_view':
+            raise ValueError('Saved view no longer exists')
+        return {'ok': True}
+    if op == 'delete_view':
+        with store.db:
+            store.db.execute('DELETE FROM views WHERE id=?', (args['id'],))
+            locations = store.meta('view_locations', {})
+            locations.pop(args['id'], None)
+            store.set_meta('view_locations', locations)
         return {'ok': True}
     if op == 'remove_tracker':
         if not args.get('confirmed'):
             raise ValueError('Confirm tracker and dependent view removal')
         with store.db:
             store.db.execute("UPDATE jobs SET status='cancelled',token=? WHERE tracker=? AND status!='done'", (str(uuid.uuid4()), args['id']))
+            locations = store.meta('view_locations', {})
+            for row in store.rows('SELECT id FROM views WHERE tracker=?', (args['id'],)):
+                locations.pop(row['id'], None)
+            store.set_meta('view_locations', locations)
             store.db.execute('DELETE FROM trackers WHERE id=?', (args['id'],))
+            store.db.execute("DELETE FROM meta WHERE key IN ('rankings:' || ?, 'summary:rankings:' || ?)", (args['id'], args['id']))
         return {'ok': True}
     if op == 'start_job':
         if store.meta('quiesced', False):

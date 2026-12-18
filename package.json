@@ -1,0 +1,7 @@
+{
+  "name": "stash-plugins",
+  "private": true,
+  "devDependencies": {
+    "esbuild-wasm": "0.25.12"
+  }
+}

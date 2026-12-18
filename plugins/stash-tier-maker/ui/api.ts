@@ -1,10 +1,3 @@
-// Stash supplies React and the native card components.
-const api = (window as any).PluginApi;
-if (!api?.React || !api?.register) return;
-const React = api.React,
-  h = React.createElement;
-const { useState, useEffect, useRef, useMemo, useLayoutEffect } = React;
-const PATH = '/plugins/stash-tier-maker';
 type Kind = 'scenes' | 'performers';
 type Tier = { id: string; name: string; color: string; low: number };
 type Move = { item: string; tier: string | null; anchor?: string; after?: boolean };
@@ -61,49 +54,27 @@ function rating(high: number, low: number, index: number, count: number) {
     : Math.round((high * (count - 1) - index * (high - low)) / (count - 1));
 }
 const tierHigh = (tiers: Tier[], i: number) => i ? tiers[i - 1].low - 1 : 100;
-// Compute positions before filtering so the board and rating review always agree.
-function eachRating(board: any, visit: (id: string, tier: Tier, value: number) => void) {
-  board.tiers.forEach((tier: Tier, i: number) => {
-    const ids: string[] = board.rows[tier.id], high = tierHigh(board.tiers, i);
-    ids.forEach((id, j) => visit(id, tier, rating(high, tier.low, j, ids.length)));
-  });
-}
 function moveRows(source: Rows, m: Move) {
-  const rows: Rows = {};
-  for (const [tier, ids] of Object.entries(source))
-    rows[tier] = ids.includes(m.item) ? ids.filter((k) => k !== m.item) : ids;
+  const rows = { ...source };
+  for (const tier in rows) {
+    const index = rows[tier].indexOf(m.item);
+    if (index < 0) continue;
+    rows[tier] = rows[tier].slice();
+    rows[tier].splice(index, 1);
+    break;
+  }
   if (m.tier) {
-    const ids = [...rows[m.tier]],
-      i = m.anchor ? ids.indexOf(m.anchor) : -1;
+    const ids = rows[m.tier] === source[m.tier] ? rows[m.tier].slice() : rows[m.tier];
+    const i = m.anchor ? ids.indexOf(m.anchor) : -1;
     ids.splice(i < 0 ? ids.length : i + Number(!!m.after), 0, m.item);
     rows[m.tier] = ids;
   }
   return rows;
 }
-async function gql(query: string, variables: any = {}, signal?: AbortSignal) {
-  const res = await fetch('/graphql', {
-    method: 'POST',
-    credentials: 'same-origin',
-    signal,
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ query, variables }),
-  });
-  const body = await res.json();
-  if (!res.ok || body.errors?.length)
-    throw new Error(body.errors?.[0]?.message || 'Stash request failed (' + res.status + ')');
-  return body.data;
-}
-async function rpc(args: any) {
-  const data = await gql(
-    'mutation($args:Map!){runPluginOperation(plugin_id:"stash-tier-maker",args:$args)}',
-    { args },
-  );
-  const out =
-    typeof data.runPluginOperation === 'string'
-      ? JSON.parse(data.runPluginOperation)
-      : data.runPluginOperation;
-  if (!out || out.error) throw new Error(out?.error || 'No response from Tier Maker.');
-  return out;
+async function rpc(args: any, signal?: AbortSignal) {
+  const result = await operation(args, signal);
+  if (!result) throw new Error('No response from Tier Maker.');
+  return result;
 }
 const genderLabels: Record<string, string> = {
   FEMALE: 'Female',
@@ -146,7 +117,9 @@ function criteria(f: any) {
     if (f[key]) quick[field] = { modifier: f[key] === 'yes' ? 'GREATER_THAN' : 'EQUALS', value: 0 };
   }
   for (const key of ['studios', 'performers', 'tags']) {
-    if (f[key]?.length) quick[key] = { modifier: 'INCLUDES', value: f[key].map((x: any) => x.id) };
+    if (!f[key]?.length) continue;
+    const all = key !== 'studios' && f[key.slice(0, -1) + '_mode'] === 'all';
+    quick[key] = { modifier: all ? 'INCLUDES_ALL' : 'INCLUDES', value: f[key].map((x: any) => x.id) };
   }
   return f.base && Object.keys(f.base).length ? { ...quick, AND: f.base } : quick;
 }
@@ -186,21 +159,15 @@ async function matching(kind: Kind, f: any, signal?: AbortSignal, order = '') {
   // In that case stream one sorted ID list and check the extra gender field locally.
   const genders = order && !playTimes && branches.length > 1 ? new Set(f.genders) : null;
   const fields = playTimes ? 'id scenes{play_duration}' : genders ? 'id gender' : 'id';
-  const query =
-    'query($f:FindFilterType!,$where:' +
-    type +
-    'FilterType!){find' +
-    type +
-    's(filter:$f,' +
-    type.toLowerCase() +
-    '_filter:$where){count ' +
-    kind +
-    '{' + fields + '}}}';
+  // Bound the response size even on large libraries. Only play time expands linked scenes.
+  const per_page = playTimes ? 1000 : fields === 'id' ? 20000 : 10000;
+  const query = `query($f:FindFilterType!,$where:${type}FilterType!){
+    find${type}s(filter:$f,${type.toLowerCase()}_filter:$where){count ${kind}{${fields}}}}`;
   for (const where of genders ? [criteria(f)] : branches) {
-    for (let page = 1; ; page++) {
+    for (let page = 1, read = 0; ; page++) {
       const response = await gql(
         query,
-        { f: { q: f.q || '', sort: playTimes ? 'id' : sort || 'id', direction, page, per_page: 1000 }, where },
+        { f: { q: f.q || '', sort: playTimes ? 'id' : sort || 'id', direction, page, per_page }, where },
         signal,
       );
       const result = response['find' + type + 's'];
@@ -212,7 +179,8 @@ async function matching(kind: Kind, f: any, signal?: AbortSignal, order = '') {
           playTimes.set(entry.id, seconds);
         } else ids.add(entry.id);
       }
-      if (!result[kind].length || page * 1000 >= result.count) break;
+      read += result[kind].length;
+      if (!result[kind].length || read >= result.count) break;
     }
   }
   if (playTimes) {
@@ -222,12 +190,7 @@ async function matching(kind: Kind, f: any, signal?: AbortSignal, order = '') {
   }
   return { ids, playTimes };
 }
-const sceneCard = `id title code details director urls date created_at last_played_at production_date rating100 o_counter organized interactive interactive_speed resume_time play_duration play_count
-  files{id path size mod_time duration width height video_codec audio_codec frame_rate bit_rate fingerprints{type value}}
-  paths{screenshot preview stream webp vtt sprite funscript interactive_heatmap caption}
-  scene_markers{id title seconds primary_tag{id name}} galleries{id title files{path} folder{path}}
-  studio{id name image_path} groups{group{id name front_image_path} scene_index} tags{id name}
-  performers{id name disambiguation gender favorite image_path} stash_ids{endpoint stash_id}`;
+const sceneCard = sceneFields + ' created_at last_played_at';
 const performerCard = `id name disambiguation image_path gender birthdate death_date favorite country rating100 created_at
   scene_count image_count gallery_count group_count o_counter tags{id name} urls stash_ids{endpoint stash_id}`;
 async function records(kind: Kind | 'studios' | 'tags', ids: string[], fields: string, signal?: AbortSignal): Promise<any[]> {
@@ -254,75 +217,56 @@ function withPerformerPlays({ scenes, ...card }: any) {
     for (const date of scene.play_history) plays.add(date);
   return { ...card, play_count: plays.size };
 }
-function useItems(kind: Kind, ids: string[], full: boolean, sortField = '') {
+function useItems(kind: Kind, ids: string[], full: boolean, sortField = '', upcoming: string[] = []) {
   // Only request linked scenes for the displayed performers when their play counts are needed.
   const withPlays = kind === 'performers' && sortField === 'play_count';
   const map = useMemo(() => new Map<string, any>(), [kind, full, withPlays]),
     [version, rerender] = useState(0),
     [error, setError] = useState('');
   const [attempt, retry] = useState(0);
+  const [failedPreload, setFailedPreload] = useState('');
+  const needed = ids.filter(id => !map.has(id));
+  const preload = !needed.length;
+  const batch = preload ? upcoming.filter(id => !map.has(id)) : needed.slice(0, 100);
+  const key = batch.join(',');
+  // Keep the request running if the same IDs become visible mid-preload.
+  // After a failure only a foreground read of these IDs should retry.
+  const blocked = preload && key === failedPreload;
   useEffect(() => {
-    const controller = new AbortController(),
-      { signal } = controller;
-    const missing = ids.filter((id) => !map.has(id));
-    const fields = full
-      ? kind === 'scenes'
-        ? sceneCard
-        : performerCard + (withPlays ? ' scenes{play_history}' : '')
-      : kind === 'scenes'
-        ? 'id title paths{screenshot}'
-        : 'id name image_path';
     setError('');
-    (async () => {
-      for (let i = 0; i < missing.length; i += 100) {
-        const batch = missing.slice(i, i + 100),
-          rows = await records(kind, batch, fields, signal);
-        if (signal.aborted) return;
-        for (const id of batch) map.set(id, { id, missing: true });
-        for (const row of rows) map.set(row.id, withPlays ? withPerformerPlays(row) : row);
-        const limit = Math.max(ids.length * 2, full ? 80 : 600);
-        if (map.size > limit)
-          for (const id of map.keys()) {
-            if (!ids.includes(id)) map.delete(id);
-            if (map.size <= limit) break;
-          }
-        rerender((x: number) => x + 1);
+    if (!key || blocked) return;
+    const controller = new AbortController(), { signal } = controller;
+    const fields = kind === 'scenes'
+      ? full ? sceneCard : 'id title paths{screenshot}'
+      : full ? performerCard + (withPlays ? ' scenes{play_history}' : '') : 'id name image_path';
+    records(kind, batch, fields, signal).then(rows => {
+      if (signal.aborted) return;
+      for (const id of batch) map.set(id, { id, missing: true });
+      for (const row of rows) {
+        map.set(row.id, withPlays ? withPerformerPlays(row) : row);
+        if (preload && imageOf(row)) {
+          const image = new Image();
+          image.fetchPriority = 'low';
+          image.src = imageOf(row);
+        }
       }
-    })().catch((e) => {
-      if (!signal.aborted) setError(errorText(e));
+      const limit = Math.max(ids.length * 2, ids.length + upcoming.length, full ? 80 : 600);
+      if (map.size > limit) {
+        const wanted = new Set([...ids, ...upcoming]);
+        for (const id of map.keys()) {
+          if (!wanted.has(id)) map.delete(id);
+          if (map.size <= limit) break;
+        }
+      }
+      rerender((x: number) => x + 1);
+    }).catch(e => {
+      if (signal.aborted) return;
+      if (preload) setFailedPreload(key);
+      else setError(errorText(e));
     });
     return () => controller.abort();
-  }, [kind, ids.join(','), attempt, map]);
+  }, [key, blocked, failedPreload, attempt, map]);
   return { map, error, retry: () => retry(attempt + 1), version };
 }
 const titleOf = (r: any, id: string) => (r?.missing ? 'Removed from Stash' : r?.title || r?.name || '#' + id);
 const imageOf = (r: any) => r?.paths?.screenshot || r?.image_path;
-
-function useNativeCards(kind: Kind) {
-  const key = label(kind) + 'Card',
-    [ready, setReady] = useState(!!api.components[key]);
-  useEffect(() => {
-    let live = true;
-    const load = api.loadableComponents?.[key];
-    if (load && api.utils?.loadComponents)
-      api.utils
-        .loadComponents([load])
-        .then(() => {
-          if (live) setReady(true);
-        })
-        .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [kind]);
-  return ready && api.components[key];
-}
-class Boundary extends React.Component {
-  state = { failed: false };
-  static getDerivedStateFromError() {
-    return { failed: true };
-  }
-  render() {
-    return this.state.failed ? this.props.fallback : this.props.children;
-  }
-}

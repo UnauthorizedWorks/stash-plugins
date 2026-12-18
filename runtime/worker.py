@@ -54,7 +54,7 @@ def serve(owner):
                     fragment = json.loads(raw)
                     # In particular, never cache the session cookie or Stash client.
                     result = run(fragment)
-                    payload = json.dumps({"output": result}, ensure_ascii=False, allow_nan=False)
+                    payload = json.dumps({"output": result}, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
                 except Exception as exc:
                     payload = json.dumps({"output": {"error": str(exc)[:800]}})
                 conn.sendall(payload.encode())

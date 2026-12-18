@@ -1,4 +1,5 @@
 import importlib.util
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -43,6 +44,77 @@ class BoardTest(unittest.TestCase):
             self.assertFalse(set(board['hand']) & set(next_page['hand']))
             self.assertEqual(next_page['skipped'],25)
             self.assertEqual(next_page['remaining'],n-50)
+
+    def test_upcoming_is_a_peek_and_survives_moves_skips_and_back(self):
+        ids = list(range(1, 58))
+        for kind in ('scenes', 'performers'):
+            for view, order in [('all', ''), ('draft', '-rating')]:
+                args = dict(ids=ids, signature='{}', order=order)
+                board = self.open(ids, view, kind)
+                if order:
+                    board = self.call('sort', **args)
+                self.assertEqual(len(board['upcoming']), 25)
+                self.assertFalse(set(board['hand']) & set(board['upcoming']))
+                self.assertEqual(board, self.call('open', **args))
+                self.call('move', item=board['hand'][0], tier='S')
+                self.call('skip', item=board['hand'][1])
+                second = self.call('next', **args)
+                self.assertEqual(second['hand'], board['upcoming'])
+                self.assertEqual(second['skipped'], 24)
+                self.assertEqual(len(second['upcoming']), second['remaining'])
+                previous = self.call('unskip', **args)
+                self.assertEqual(previous['upcoming'], second['hand'])
+                self.assertEqual(self.call('next', **args)['hand'], second['hand'])
+                last = self.call('next', **args)
+                self.assertEqual(last['hand'], second['upcoming'])
+                self.assertEqual(last['upcoming'], [])
+
+    def test_upcoming_never_overrides_changed_matches(self):
+        ids = list(range(1, 61))
+        self.open(ids)
+        first = self.call('sort', ids=ids, signature='{}', order='title')
+        self.assertEqual(first['upcoming'][0], '26')
+        ids.remove(26)
+        second = self.call('next', ids=ids, signature='{}', order='title')
+        self.assertEqual(second['hand'][0], '27')
+        self.assertNotIn('26', second['hand'])
+
+    def test_library_snapshot_is_read_only_scoped_and_excludes_other_view_placements(self):
+        first = self.call('library', snapshot=True)['snapshot']
+        self.assertNotIn('generation', first)
+        self.assertEqual(first['hand'], [])
+        self.assertFalse(self.store.one('SELECT 1 FROM sessions'))
+        ids = list(range(1, 10001))
+        for kind in ('scenes', 'performers'):
+            self.open(ids, kind=kind)
+            opts = dict(ids=ids, signature='{}', order='-rating')
+            self.call('sort', **opts)
+            self.call('skip', item='1')
+            self.open([2], view='draft', kind=kind)
+            self.call('move', item='2', tier='A')
+            self.assertNotIn('snapshot', self.call('library', snapshot=True))
+            self.view = 'all'
+            changes = self.store.db.total_changes
+            self.assertNotIn('snapshot', self.call('library'))
+            snap = self.call('library', snapshot=True)['snapshot']
+            self.assertEqual(self.store.db.total_changes, changes)
+            self.assertEqual(snap['rows']['A'], ['2'])
+            self.assertEqual(snap['order'], '-rating')
+            self.assertEqual(snap['hand'], list(map(str, range(3, 26))))
+            self.assertNotIn('bag', snap)
+            self.board = snap
+            move = self.call('move', item='3', tier='S')
+            with self.assertRaisesRegex(ValueError, 'another tab'):
+                self.call('open', **opts, resume=True, include_rows=False, generation=snap['generation'])
+            resumed = self.call('open', **opts, resume=True, include_rows=False)
+            self.assertNotIn('rows', resumed)
+            self.assertEqual(resumed['rev'], move['rev'])
+            self.assertEqual(resumed['skipped'], 1)
+            self.assertEqual(resumed['back'], 'single')
+            self.assertEqual(resumed['remaining'], 9975)
+            full = self.call('open', **opts)
+            self.assertEqual(full['rows']['S'], ['3'])
+            self.assertEqual(resumed, {k: v for k, v in full.items() if k not in ('tiers', 'rows')})
 
     def test_sort_redraws_from_full_pool_preserving_ranks_and_skips(self):
         ids = [str(n) for n in range(60, 0, -1)]
@@ -96,6 +168,43 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(self.call('open', **args)['generation'], gen)
         self.assertEqual(self.call('next', **args)['skipped'], len(ids))
         self.assertEqual(self.call('next', **args)['hand'], ids)
+
+    def test_legacy_folder_upgrade_and_nested_move_boundaries(self):
+        path = self.path.with_name('old.sqlite3')
+        db = sqlite3.connect(path)
+        with db:
+            db.execute("CREATE TABLE folders(id TEXT PRIMARY KEY, kind TEXT, name TEXT)")
+            db.execute("INSERT INTO folders VALUES('old','scenes','Legacy')")
+            db.execute("PRAGMA user_version=1")
+        db.close()
+        store = tiers.Store(path)
+        self.addCleanup(store.db.close)
+
+        def call(op, kind='scenes', **args):
+            return store.request(dict(op=op, kind=kind, **args))
+
+        self.assertIsNone(call('library')['folders'][0]['parent'])
+        parent = call('saveFolder', name='Collection', folder='old')['id']
+        child = call('saveFolder', name='Nested', folder=parent)['id']
+        other = call('saveFolder', kind='performers', name='Other')['id']
+        a = call('saveView', name='A', filters={}, folder=parent)['id']
+        b = call('saveView', name='B', filters={}, folder=child)['id']
+        c = call('saveView', kind='performers', name='C', filters={}, folder=other)['id']
+        with self.assertRaisesRegex(ValueError, 'inside itself'):
+            call('moveItems', folders=['old'], folder=child)
+        with self.assertRaisesRegex(ValueError, 'Unknown folder'):
+            call('moveItems', folders=[parent], folder=other)
+        with self.assertRaisesRegex(ValueError, 'Unknown saved view'):
+            call('moveItems', folders=[child], views=[a, c])
+        before = call('library')
+        self.assertEqual([x['folder'] for x in before['views']], [parent, child, other])
+        self.assertEqual(next(x for x in before['folders'] if x['id']==child)['parent'], parent)
+        promoted = call('deleteFolder', id=parent)
+        self.assertEqual([x['folder'] for x in promoted['views']], ['old', child, other])
+        self.assertEqual(next(x for x in promoted['folders'] if x['id']==child)['parent'], 'old')
+        moved = call('moveItems', folders=[child], views=[a], folder='')
+        self.assertIsNone(next(x for x in moved['folders'] if x['id']==child)['parent'])
+        self.assertEqual({x['id']:x['folder'] for x in moved['views']}, {a:None, b:child, c:other})
 
     def test_folder_move_and_inline_rename_keep_filters_and_ordered_batch(self):
         ids = list(range(1, 41))
@@ -261,6 +370,24 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(self.call('deleteFolder',id=folder)['views'][0]['folder'],None)
         self.call('deleteView',id=view)
         self.assertEqual(self.open(ids)['rows']['F'],[b['hand'][0]])
+
+    def test_compact_draws_keep_global_rows_and_check_revision(self):
+        ids = list(range(1,65))
+        first = self.open(ids)
+        placed = first['hand'][0]
+        self.call('move', item=placed, tier='S')
+        args = dict(ids=ids, signature='{}', include_rows=False)
+        with self.assertRaisesRegex(ValueError, 'another tab'):
+            self.call('next', rev=first['rev'], **args)
+        for op in ['next','unskip','sort']:
+            result = self.call(op, **args)
+            self.assertNotIn('rows', result)
+            self.assertNotIn('tiers', result)
+            self.assertNotIn(placed, result['hand'])
+            loaded = self.open(ids)
+            self.assertEqual(loaded['rows']['S'], [placed])
+            self.assertEqual(loaded['hand'], result['hand'])
+            self.assertEqual(loaded['remaining'], result['remaining'])
 
     def test_custom_tiers(self):
         b=self.open([1,2])

@@ -6,7 +6,7 @@ function layout(
   height: number,
   top: number,
   size: number,
-  drag?: string,
+  drag?: { tier: string; i: number },
 ) {
   const columns = Math.max(1, Math.floor(cellsWidth / size));
   let y = 0;
@@ -17,8 +17,8 @@ function layout(
     const start = Math.max(0, Math.floor((top - y) / size) - 2) * columns;
     const stop = Math.max(0, Math.ceil((top + height - y) / size) + 2) * columns;
     const shown = ids.slice(start, stop).map((id, i) => ({ id, i: i + start }));
-    if (drag && ids.includes(drag) && !shown.some((x) => x.id === drag))
-      shown.push({ id: drag, i: ids.indexOf(drag) });
+    if (drag?.tier === tier.id && (drag.i < start || drag.i >= stop))
+      shown.push({ id: ids[drag.i], i: drag.i });
     const row = { tier, ids, columns, y, height: h, shown };
     y += h;
     return row;
@@ -41,12 +41,9 @@ function dragProps(drag: any, id: string, setDrag: any, disabled: boolean) {
   };
 }
 function insertion(ids: string[], slot: number, item: string, tier: string): Move {
-  const next = ids.slice(slot).find((id) => id !== item);
+  const next = ids[slot] === item ? ids[slot + 1] : ids[slot];
   if (next) return { item, tier, anchor: next, after: false };
-  const prev = ids
-    .slice(0, slot)
-    .reverse()
-    .find((id) => id !== item);
+  const prev = ids[slot - 1] === item ? ids[slot - 2] : ids[slot - 1];
   return { item, tier, anchor: prev, after: !!prev };
 }
 function stashCard(kind: Kind, id: string, record: any, Native: any, width: number, zoomIndex: number) {
@@ -65,6 +62,11 @@ function stashCard(kind: Kind, id: string, record: any, Native: any, width: numb
       : { performer: record, zoomIndex, cardWidth: width }),
   );
 }
+// Candidate cards are expensive native components. A board scroll, drag marker
+// or saving indicator does not change their contents.
+const CandidateCard = React.memo(function CandidateCard({ kind, id, record, Native }: any) {
+  return stashCard(kind, id, record, Native, kind === 'scenes' ? 238 : 172, 0);
+});
 function previewPosition(anchor: DOMRect, width: number, height: number, vw: number, vh: number) {
   const gap = 8;
   const right = anchor.right + gap;
@@ -242,8 +244,9 @@ function candidateValue(field: string, record: any, performerTime?: number) {
   }
 }
 
-function Board({ kind, board, visible, playTimes, act, busy, saving, showFilters, entry }: any) {
-  const locked = busy || saving;
+function Board({ kind, board, visible, playTimes, act, busy, opening, saving, showFilters, entry }: any) {
+  const locked = busy || opening || saving;
+  const pending = board.remaining == null;
   const area = useRef(null),
     pane = useRef(null),
     strip = useRef(null),
@@ -275,42 +278,60 @@ function Board({ kind, board, visible, playTimes, act, busy, saving, showFilters
     [preview, setPreview] = useState(null);
   const [dim, setDim] = useState({ w: 800, h: 0, y: 0 }),
     [closed, setClosed] = useState(!!start.closed);
-  const scenes = kind === 'scenes';
   const [size, setSize] = useState(() => Number.isInteger(start.size) && start.size >= 50 && start.size <= 136
     ? start.size : Math.max(50, Math.min(96, 2 * Math.floor((window.innerHeight - 500) / 12) - 4)));
   const display = useRef(null);
   display.current = { size, closed, dock };
   const labelWidth = Math.max(...board.tiers.map((t: Tier) => t.name.length)) + 2;
-  const { rows, estimates } = useMemo(() => {
-    const rows: Rows = Object.fromEntries(board.tiers.map((t: Tier) => [t.id, []]));
-    const estimates = new Map<string, number>();
-    eachRating(board, (id, tier, value) => {
-      if (visible.has(id)) {
-        rows[tier.id].push(id);
-        estimates.set(id, value);
+  // Retain original positions for scoring, but calculate only mounted tiles.
+  // A move preserves the arrays of untouched tiers.
+  const projected = useMemo(() => new WeakMap(), [visible]);
+  const { rows, positions, count } = useMemo(() => {
+    const rows: Rows = {}, positions: Record<string, number[]> = {};
+    let count = 0;
+    for (const tier of board.tiers) {
+      const all = board.rows[tier.id];
+      if (!projected.has(all)) {
+        const ids: string[] = [], indexes: number[] = [];
+        all.forEach((id: string, i: number) => {
+          if (visible.has(id)) { ids.push(id); indexes.push(i); }
+        });
+        projected.set(all, { ids, indexes });
       }
-    });
-    return { rows, estimates };
-  }, [board.rows, board.tiers, visible]);
-  const count = estimates.size;
+      const { ids, indexes } = projected.get(all);
+      rows[tier.id] = ids;
+      positions[tier.id] = indexes;
+      count += ids.length;
+    }
+    return { rows, positions, count };
+  }, [board.rows, board.tiers, projected]);
   const order = board.order || '';
   const field = order.replace(/^-/, '');
   const orders = candidateOrders(kind);
   const sortLabel = orders.find(([key]) => key === field)?.[1];
   const descending = order.startsWith('-');
   // Keep items returned by Undo or unplacing in the same order as the Stash query.
-  const hand = useMemo(() => {
-    if (!order) return board.hand;
-    const active = new Set(board.hand);
-    return [...visible].filter((id) => active.has(id));
-  }, [board.hand, visible, order]);
-  const grid = layout(board.tiers, rows, dim.w, dim.h, dim.y, size, dragging);
-  const thumbs = useItems(
-    kind,
-    grid.flatMap((row) => row.shown.map((cell) => cell.id)),
-    false,
-  );
-  const cards = useItems(kind, board.hand, true, field);
+  const orderIndex = useMemo(() => {
+    const index = new Map<string, number>();
+    if (order) for (const id of visible) index.set(id, index.size);
+    return index;
+  }, [visible, order]);
+  const hand = useMemo(() => order
+    ? board.hand.filter((id: string) => visible.has(id)).sort((a: string, b: string) => orderIndex.get(a) - orderIndex.get(b))
+    : board.hand, [board.hand, orderIndex]);
+  const lifted = useMemo(() => {
+    if (!dragging) return;
+    for (const tier in rows) {
+      const i = rows[tier].indexOf(dragging);
+      if (i >= 0) return { tier, i };
+    }
+  }, [rows, dragging]);
+  const grid = useMemo(() => layout(board.tiers, rows, dim.w, dim.h, dim.y, size, lifted),
+    [board.tiers, rows, dim, size, lifted]);
+  // A newly placed candidate already has its title and thumbnail.
+  const tiles = useMemo(() => grid.flatMap(row => row.shown.map(cell => cell.id)), [grid]);
+  const cards = useItems(kind, closed ? [] : board.hand, true, field, closed ? [] : board.upcoming);
+  const thumbs = useItems(kind, dim.h ? tiles.filter(id => !cards.map.has(id)) : [], false);
   const restore = useRef(null);
   useLayoutEffect(() => {
     const previous = restore.current;
@@ -321,7 +342,7 @@ function Board({ kind, board, visible, playTimes, act, busy, saving, showFilters
       strip.current.children[index]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     restore.current = null;
   }, [board.generation, hand, cards.version, cards.error, closed]);
-  const Native = useNativeCards(kind);
+  const Native = useNativeCard(label(kind) + 'Card');
   const speed = useRef(0);
   useLayoutEffect(() => {
     const el = pane.current;
@@ -329,14 +350,19 @@ function Board({ kind, board, visible, playTimes, act, busy, saving, showFilters
       setCanDock(area.current.clientWidth >= 540);
       setDim({ w: el.querySelector('.tm-cells').getBoundingClientRect().width, h: el.clientHeight, y: el.scrollTop });
     };
+    // Overscan covers at least 50px even at the smallest tile size.
+    const scroll = () => {
+      const y = el.scrollTop;
+      setDim((d: any) => Math.abs(y - d.y) < 50 ? d : { ...d, y });
+    };
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     observer.observe(area.current);
     measure();
-    el.addEventListener('scroll', measure);
+    el.addEventListener('scroll', scroll);
     return () => {
       observer.disconnect();
-      el.removeEventListener('scroll', measure);
+      el.removeEventListener('scroll', scroll);
     };
   }, [labelWidth]);
   // Restore after measuring the real column count so the virtual rows have their final height.
@@ -415,11 +441,10 @@ function Board({ kind, board, visible, playTimes, act, busy, saving, showFilters
       strip.current?.scrollTo({ left: 0, top: 0 });
     }
   }
-  function tile(id: string, i: number, columns: number) {
-    const r = thumbs.map.get(id),
+  function tile(id: string, i: number, columns: number, estimate: string) {
+    const r = cards.map.get(id) || thumbs.map.get(id),
       title = titleOf(r, id),
-      src = imageOf(r),
-      estimate = score(estimates.get(id));
+      src = imageOf(r);
     return h(
       'button',
       {
@@ -437,14 +462,15 @@ function Board({ kind, board, visible, playTimes, act, busy, saving, showFilters
           top: Math.floor(i / columns) * size,
         },
         onClick: (e: any) => setPreview({ id, anchor: e.currentTarget.getBoundingClientRect() }),
-        ...dragProps(drag, id, setDragging, busy),
+        ...dragProps(drag, id, setDragging, busy || (pending && (!r || r.missing))),
       },
       src ? h('img', { src, alt: title, draggable: false }) : h('span', null, r ? title : '…'),
       h('span', { className: 'tm-estimate', 'aria-hidden': true }, icon('Star'), estimate),
     );
   }
   function tierRow({ tier, ids, columns, height, shown }: any, index: number) {
-    const range = score(tier.low) + '–' + score(tierHigh(board.tiers, index));
+    const high = tierHigh(board.tiers, index);
+    const range = score(tier.low) + '–' + score(high);
     const on = dragging && mark?.tier === tier.id;
     const last = on && mark.slot === ids.length && ids.length > 0 && ids.length % columns === 0;
     return h(
@@ -472,7 +498,8 @@ function Board({ kind, board, visible, playTimes, act, busy, saving, showFilters
         'div',
         { className: 'tm-cells' },
         !ids.length && h('span', { className: 'tm-empty' }, on ? 'Drop here' : ''),
-        ...shown.map(({ id, i }: any) => tile(id, i, columns)),
+        ...shown.map(({ id, i }: any) => tile(id, i, columns,
+          score(rating(high, tier.low, positions[tier.id][i], board.rows[tier.id].length)))),
         on &&
           h('div', {
             className: 'tm-mark',
@@ -489,10 +516,10 @@ function Board({ kind, board, visible, playTimes, act, busy, saving, showFilters
     const r = cards.map.get(id),
       title = field === 'title' && !r?.title && r?.files?.[0]?.path
         ? r.files[0].path.split(/[\\/]/).pop() : titleOf(r, id),
-      value = candidateValue(field, r, playTimes?.get(id));
+      value = candidateValue(field, pending && kind === 'performers' && field === 'play_duration' ? null : r, playTimes?.get(id));
     return h(
       'article',
-      { key: id, className: 'tm-card' + (dragging === id ? ' tm-lifted' : '') },
+      { key: id, className: 'tm-card' + (dragging === id ? ' tm-lifted' : ''), 'aria-busy': !r },
       h(
         'div',
         { className: 'tm-card-bar' },
@@ -502,7 +529,7 @@ function Board({ kind, board, visible, playTimes, act, busy, saving, showFilters
             className: 'tm-grip',
             title: 'Drag ' + title,
             'aria-label': 'Drag ' + title,
-            ...dragProps(drag, id, setDragging, busy),
+            ...dragProps(drag, id, setDragging, busy || (pending && (!r || r.missing))),
           },
           icon('GripVertical'),
           h('span', { className: field === 'name' || field === 'title' ? 'tm-sorted-title' : '' }, title),
@@ -511,9 +538,11 @@ function Board({ kind, board, visible, playTimes, act, busy, saving, showFilters
         ),
         btn('Skip ' + title, () => act('skip', { item: id }), 'Forward', '', locked, true),
       ),
-      stashCard(kind, id, r, Native, scenes ? 238 : 172, 0),
+      h(CandidateCard, { kind, id, record: r, Native }),
     );
   }
+  const candidates = useMemo(() => closed ? null : hand.map(candidate),
+    [closed, hand, field, cards.version, cards.map, Native, playTimes, dragging, busy, locked, act]);
   function scroll(direction: number) {
     const el = strip.current;
     const distance = direction * 0.85;
@@ -530,7 +559,6 @@ function Board({ kind, board, visible, playTimes, act, busy, saving, showFilters
   }
   const collapseIcon = dock === 'left' ? 'ChevronLeft' : dock === 'right' ? 'ChevronRight' : 'ChevronDown';
   const expandIcon = dock === 'left' ? 'ChevronRight' : dock === 'right' ? 'ChevronLeft' : 'ChevronUp';
-  const left = board.hand.length + board.remaining;
   return h(
     React.Fragment,
     null,
@@ -538,7 +566,9 @@ function Board({ kind, board, visible, playTimes, act, busy, saving, showFilters
       'div',
       { className: 'tm-stats' },
       h('span', null, h('b', null, count.toLocaleString()), ' ranked'),
-      h('span', null, h('b', null, left.toLocaleString()), ' waiting'),
+      pending
+        ? h('span', { role: 'status' }, opening ? 'Checking matches…' : 'Matches unavailable')
+        : h('span', null, h('b', null, (hand.length + board.remaining).toLocaleString()), ' waiting'),
       board.skipped > 0 && h('span', null, board.skipped + ' skipped'),
       h(
         'div',
@@ -623,7 +653,7 @@ function Board({ kind, board, visible, playTimes, act, busy, saving, showFilters
               '', false, true, { 'aria-expanded': !closed },
             ),
             h('strong', null, dragging && !board.hand.includes(dragging) ? 'Drop here to unplace' : 'Candidates'),
-            h('span', { className: 'tm-count' }, board.hand.length),
+            h('span', { className: 'tm-count' }, pending && !hand.length ? '…' : hand.length),
           ),
           h('div', { className: 'tm-docks', role: 'group', 'aria-label': 'Candidate position' },
             ...['left', 'bottom', 'right'].map((pos) => {
@@ -655,7 +685,7 @@ function Board({ kind, board, visible, playTimes, act, busy, saving, showFilters
               act('unskip', {});
             }, 'Undo', 'tm-back', locked),
             btn(
-              board.remaining
+              pending ? 'Next 25' : board.remaining
                 ? 'Next 25'
                 : board.hand.length
                   ? 'Skip remaining'
@@ -665,7 +695,7 @@ function Board({ kind, board, visible, playTimes, act, busy, saving, showFilters
               () => draw(),
               board.remaining ? order ? 'ArrowRight' : 'Shuffle' : 'RotateRight',
               'tm-primary',
-              locked,
+              busy || opening || (saving && !board.upcoming?.length),
             ),
           ),
         ),
@@ -673,8 +703,10 @@ function Board({ kind, board, visible, playTimes, act, busy, saving, showFilters
           h(
             'div',
             { ref: strip, className: 'tm-strip' },
-            ...hand.map(candidate),
-            !board.hand.length &&
+            candidates,
+            !hand.length && pending && h('div', { className: 'tm-complete tm-pending', role: 'status' },
+              opening ? 'Loading candidates…' : 'Reload to check candidates.'),
+            !hand.length && !pending &&
               h(
                 'div',
                 { className: 'tm-complete' },

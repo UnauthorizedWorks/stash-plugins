@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS boards(kind TEXT PRIMARY KEY, rev INTEGER, tiers TEXT
 CREATE TABLE IF NOT EXISTS placements(
  kind TEXT, item TEXT, tier TEXT, pos INTEGER, PRIMARY KEY(kind,item));
 CREATE INDEX IF NOT EXISTS ordering ON placements(kind,tier,pos);
-CREATE TABLE IF NOT EXISTS folders(id TEXT PRIMARY KEY, kind TEXT, name TEXT);
+CREATE TABLE IF NOT EXISTS folders(id TEXT PRIMARY KEY, kind TEXT, name TEXT, parent TEXT);
 CREATE TABLE IF NOT EXISTS views(id TEXT PRIMARY KEY, kind TEXT, name TEXT, filters TEXT, folder TEXT);
 CREATE TABLE IF NOT EXISTS sessions(
  kind TEXT, view TEXT, signature TEXT, generation INTEGER, hand TEXT, bag TEXT, deferred TEXT,
@@ -55,7 +55,7 @@ def name(value):
 
 def item(value):
     value = str(value)
-    need(re.fullmatch(r"[1-9][0-9]{0,18}", value), "Invalid library ID.")
+    need(0 < len(value) <= 19 and value[0] != "0" and value.isascii() and value.isdecimal(), "Invalid library ID.")
     return value
 
 
@@ -84,6 +84,9 @@ class Store:
         need(self.db.execute("PRAGMA user_version").fetchone()[0] in (0, 1), "Unsupported database version.")
         self.db.executescript(SCHEMA)
         with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            if "parent" not in {row["name"] for row in self.db.execute("PRAGMA table_info(folders)")}:
+                self.db.execute("ALTER TABLE folders ADD COLUMN parent TEXT")
             for kind in ("scenes", "performers"):
                 self.db.execute("INSERT OR IGNORE INTO boards VALUES (?,0,?,'[]')", (kind, encode(DEFAULTS)))
         self.lock = threading.Lock()
@@ -97,7 +100,24 @@ class Store:
     def library(self, a, kind):
         op = a["op"]
         ident = a.get("id")
-        if op != "library":
+        if op == "moveItems":
+            # The entire selection is moved in the transaction opened by request().
+            target = self.folder(a, kind)
+            folders, views = a.get("folders", []), a.get("views", [])
+            need(isinstance(folders, list) and isinstance(views, list) and (folders or views), "Empty selection.")
+            parents = dict(self.query("SELECT id,parent FROM folders WHERE kind=?", kind))
+            moving = set(folders)
+            need(moving.issubset(parents), "Unknown folder.")
+            ancestor = target
+            while ancestor:
+                need(ancestor not in moving, "Cannot move a folder inside itself.")
+                ancestor = parents[ancestor]
+            for entry in moving:
+                self.query("UPDATE folders SET parent=? WHERE id=?", target, entry)
+            for entry in views:
+                changed = self.query("UPDATE views SET folder=? WHERE kind=? AND id=?", target, kind, entry)
+                need(changed.rowcount, "Unknown saved view.")
+        elif op != "library":
             folder = op.endswith("Folder")
             table = "folders" if folder else "views"
             if ident or op not in ("saveView", "saveFolder"):
@@ -108,16 +128,22 @@ class Store:
             elif op == "moveView":
                 self.query("UPDATE views SET folder=? WHERE kind=? AND id=?", self.folder(a, kind), kind, ident)
             elif op.startswith("delete"):
-                self.query(f"DELETE FROM {table} WHERE id=?", ident)
                 if folder:
-                    self.query("UPDATE views SET folder=NULL WHERE folder=?", ident)
+                    parent = self.one("SELECT parent FROM folders WHERE id=?", ident)[0]
+                    self.query("UPDATE views SET folder=? WHERE folder=?", parent, ident)
+                    self.query("UPDATE folders SET parent=? WHERE parent=?", parent, ident)
                 else:
                     self.query("DELETE FROM sessions WHERE view=?", ident)
                     self.query("DELETE FROM candidate_orders WHERE view=?", ident)
                     self.query("DELETE FROM skip_history WHERE view=?", ident)
+                self.query(f"DELETE FROM {table} WHERE id=?", ident)
             elif folder:
-                ident = ident or uuid.uuid4().hex
-                self.query("INSERT OR REPLACE INTO folders VALUES(?,?,?)", ident, kind, name(a["name"]))
+                if ident:
+                    self.query("UPDATE folders SET name=? WHERE id=?", name(a["name"]), ident)
+                else:
+                    ident = uuid.uuid4().hex
+                    self.query("INSERT INTO folders(id,kind,name,parent) VALUES(?,?,?,?)",
+                               ident, kind, name(a["name"]), self.folder(a, kind))
             else:
                 target = self.folder(a, kind)
                 filters = a["filters"]
@@ -175,6 +201,21 @@ class Store:
 
     def ordered(self, kind, tier):
         return [r[0] for r in self.query("SELECT item FROM placements WHERE kind=? AND tier=? ORDER BY pos", kind, tier)]
+
+    def layout(self, kind, tiers):
+        return dict(tiers=tiers, rows={t["id"]: self.ordered(kind, t["id"]) for t in tiers})
+
+    def snapshot(self, kind, order):
+        # Only unfiltered boards can show placements before Stash returns the matches.
+        rev, tiers = self.one("SELECT rev,tiers FROM boards WHERE kind=?", kind)
+        result = dict(self.layout(kind, json.loads(tiers)), rev=rev, order=order, hand=[])
+        session = self.one("SELECT generation,hand FROM sessions WHERE kind=? AND view='all' AND signature='{}'", kind)
+        if session:
+            # A candidate may have been placed in another view since the last visit.
+            ranked = {key for row in result["rows"].values() for key in row}
+            result.update(generation=session["generation"],
+                          hand=[key for key in json.loads(session["hand"]) if key not in ranked])
+        return result
 
     def position(self, kind, tier, anchor=None, after=False):
         if not anchor:
@@ -238,25 +279,30 @@ class Store:
     def dispatch(self, a):
         kind, op = a["kind"], a["op"]
         need(kind in ("scenes", "performers"), "Unknown board.")
-        if op in ("library", "saveView", "deleteView", "saveFolder", "deleteFolder", "moveView", "renameView"):
+        if op == "library" and a.get("snapshot") and a.get("view") == "all":
+            lib = self.library(a, kind)
+            lib["snapshot"] = self.snapshot(kind, lib["orders"].get("all", ""))
+            return lib
+        if op in ("library", "saveView", "deleteView", "saveFolder", "deleteFolder", "moveView", "moveItems", "renameView"):
             return self.library(a, kind)
         view = a.get("view", "all")
         if view not in ("all", "draft"):
             need(self.one("SELECT 1 FROM views WHERE kind=? AND id=?", kind, view), "View was removed.")
+        if op == "revision":
+            return dict(self.one("SELECT rev FROM boards WHERE kind=?", kind))
         board = self.one("SELECT * FROM boards WHERE kind=?", kind)
         rev, tiers, history = board["rev"], json.loads(board["tiers"]), json.loads(board["history"])
-        if op == "revision":
-            return {"rev":rev}
-        session = self.one("SELECT * FROM sessions WHERE kind=? AND view=?", kind, view)
+        draw = op in ("open", "next", "sort", "unskip")
+        columns = "*" if draw else "generation,hand,deferred"
+        session = self.one(f"SELECT {columns} FROM sessions WHERE kind=? AND view=?", kind, view)
         generation = session["generation"] if session else 0
-        if op != "open":
+        if op != "open" or a.get("resume"):
             need(session and rev == a.get("rev") and generation == a.get("generation"),
                  "This board changed in another tab. Reload before continuing.")
-        signature = session["signature"] if session else ""
         hand = json.loads(session["hand"]) if session else []
         deferred = json.loads(session["deferred"]) if session else []
         move = None
-        if op in ("open", "next", "sort", "unskip"):
+        if draw:
             order = a.get("order", "")
             need(isinstance(order, str) and (not order or order.removeprefix("-") in SORTS[kind]),
                  "Invalid candidate order.")
@@ -264,42 +310,33 @@ class Store:
                 self.query("INSERT OR REPLACE INTO candidate_orders VALUES(?,?,?)", kind, view, order)
             else:
                 need(order == self.order(kind, view), "Candidate order changed. Reload this view.")
-            ids = list(dict.fromkeys(item(k) for k in a["ids"]))
-            ranked = {r[0] for r in self.query("SELECT item FROM placements WHERE kind=?", kind)}
-            eligible = set(ids) - ranked
-            restart = not session or signature != a["signature"]
             signature = a["signature"]
             need(isinstance(signature, str) and len(signature) <= 200000, "Invalid view.")
-            if restart:
-                hand, bag, deferred = [], [], []
+            # Dict order preserves Stash's sort. A shuffled draw only needs a set.
+            ids = map(item, a["ids"])
+            eligible = dict.fromkeys(ids) if order else set(ids)
+            ranked = {r[0] for r in self.query("SELECT item FROM placements WHERE kind=?", kind)}
+            if order:
+                for key in ranked:
+                    eligible.pop(key, None)
             else:
-                # The current hand remains stable between pages even if metadata changes.
+                eligible.difference_update(ranked)
+            restart = not session or session["signature"] != signature
+            if restart:
+                hand, deferred = [], []
+            else:
                 hand = [k for k in hand if k in eligible or (op == "open" and not order and k not in ranked)]
                 deferred = [k for k in deferred if k in eligible]
-                bag = [] if order else [k for k in json.loads(session["bag"]) if k in eligible]
             steps = self.skip_steps(kind, view, deferred)
             if op == "sort":
-                # Redraw from the whole unplaced pool, without revisiting skipped items.
-                hand, bag = [], []
-            if order:
-                # The browser supplies IDs in Stash order and displays the current hand in
-                # that order. Keep the stored hand and skip list stable across tab reloads.
-                waiting = eligible.difference(hand, deferred)
-                bag = [k for k in ids if k in waiting]
-            else:
-                fresh = list(eligible.difference(hand, bag, deferred))
-                random.shuffle(fresh)
-                bag.extend(fresh)
-            revisit = op == "next" and not hand and not bag
-            if op == "next" and hand:
-                steps.append([None, hand])
-                deferred.extend(hand)
                 hand = []
+            bag = []
+            if not order and not restart and op != "sort":
+                bag = [k for k in json.loads(session["bag"]) if k in eligible]
             if op == "unskip" and steps:
                 slot, restored = steps.pop()
                 deferred = deferred[:-len(restored)]
                 if slot is None:
-                    # Preserve the displaced hand ahead of the remaining random queue.
                     bag = hand + bag
                     hand = restored
                 else:
@@ -308,14 +345,21 @@ class Store:
                         bag.insert(0, hand.pop())
                 if order:
                     active = set(hand)
-                    hand = [k for k in ids if k in active]
-                    waiting = eligible.difference(hand, deferred)
-                    bag = [k for k in ids if k in waiting]
-            if revisit:
-                # All eligible items are now deferred. Replay in skip order for random batches.
-                bag = [k for k in ids if k in eligible] if order else deferred
-                deferred = []
-                steps = []
+                    hand = [k for k in eligible if k in active]
+            if order:
+                waiting = set(hand).union(deferred)
+                bag = [k for k in eligible if k not in waiting]
+            else:
+                fresh = list(eligible.difference(hand, bag, deferred))
+                random.shuffle(fresh)
+                bag.extend(fresh)
+            if op == "next" and hand:
+                steps.append([None, hand])
+                deferred.extend(hand)
+                hand = []
+            elif op == "next" and not bag:
+                bag = list(eligible) if order else deferred
+                deferred, steps = [], []
             if not hand and (restart or op in ("next", "sort") or (bag and session["bag"] == "[]")):
                 hand, bag = bag[:BATCH], bag[BATCH:]
             contents = (signature, encode(hand), encode(bag), encode(deferred))
@@ -361,7 +405,7 @@ class Store:
                        generation, encode(hand), encode(deferred), kind, view)
         result = dict(rev=rev, generation=generation, hand=hand, skipped=len(deferred),
                       undo=history[-1] if history else None, move=move)
-        if op in ("open", "next", "sort", "unskip", "skip"):
+        if draw or op == "skip":
             if steps:
                 self.query("INSERT INTO skip_history VALUES(?,?,?) ON CONFLICT(kind,view) "
                            "DO UPDATE SET steps=excluded.steps WHERE steps != excluded.steps",
@@ -369,11 +413,12 @@ class Store:
             else:
                 self.query("DELETE FROM skip_history WHERE kind=? AND view=?", kind, view)
             result["back"] = ("batch" if steps[-1][0] is None else "single") if steps else None
-        if op in ("open", "next", "sort", "unskip", "configure"):
-            result.update(tiers=tiers, rows={t["id"]:self.ordered(kind,t["id"]) for t in tiers})
-            if op != "configure":
-                result["remaining"] = len(bag)
-                result["order"] = order
+        if draw:
+            # Peek without consuming the queue or changing skip history.
+            result.update(remaining=len(bag), order=order, upcoming=bag[:BATCH])
+        # A revision-checked draw cannot change placements. Older clients expect all rows.
+        if op == "configure" or (draw and a.get("include_rows", True)) or (op == "open" and not a.get("resume")):
+            result.update(self.layout(kind, tiers))
         return result
 
 

@@ -38,11 +38,12 @@ From the repository root, use Node.js 24 and Python 3.13 to reproduce the releas
 ```sh
 python3 -m venv .venv
 . .venv/bin/activate
+npm ci --ignore-scripts
 python -m pip install -r requirements-build.txt
 python scripts/build.py
 sh scripts/test.sh
 ```
 
-The build strips TypeScript with Node, compiles four standalone relays per plugin with Zig and writes the site to `_site/`. Each ZIP contains only the manifest, backend, runtime, JavaScript and CSS. Test fixtures and local data stay out of the downloads.
+The build bundles the shared UI helpers and filter controls from `runtime/ui.ts`, `runtime/facets.ts` and `runtime/facets.css` with each plugin. Node strips TypeScript for the local tests. The release build minifies JavaScript and CSS with esbuild, compiles four standalone relays per plugin with Zig and writes the site to `_site/`. Each ZIP contains only the manifest, backend, runtime, JavaScript and CSS. Test fixtures and local data stay out of the downloads.
 
 To release an update, bump the affected plugin's manifest version. The [Pages workflow](.github/workflows/pages.yml) tests the packages and publishes the index and ZIPs on pushes to `main`. Stash compares release dates for updates. The builder uses the latest commit touching that plugin's runtime inputs, including shared code, so documentation edits do not trigger upgrades.

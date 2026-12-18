@@ -31,7 +31,7 @@ def release_date(plugin):
              (plugin + ".yml", "backend", "ui", "scripts/build.mjs")]
     result = subprocess.run(
         ["git", "log", "-1", "--format=%ct", "--", *paths, "runtime",
-         "scripts/build.py", "requirements-build.txt"],
+         "scripts/build.py", "requirements-build.txt", "package.json", "package-lock.json"],
         cwd=ROOT, capture_output=True, text=True, check=False,
     )
     stamp = result.stdout.strip()
@@ -62,8 +62,8 @@ def package(plugin, modules, output):
     slug = plugin.removeprefix("stash-")
     manifest = root / f"{plugin}.yml"
     metadata = yaml.safe_load(manifest.read_text())
-    subprocess.run(["node", "scripts/build.mjs"], cwd=root, check=True)
-    subprocess.run(["node", "--check", f"ui/{slug}.js"], cwd=root, check=True)
+    subprocess.run(["node", "scripts/build.mjs", output], cwd=root, check=True)
+    subprocess.run(["node", "--check", output / f"{slug}.js"], cwd=root, check=True)
     path = output / f"{plugin}.zip"
     with zipfile.ZipFile(path, "w") as archive:
         # Stash already creates a directory named after the plugin ID.
@@ -72,8 +72,8 @@ def package(plugin, modules, output):
             name = f"backend/{module}.py"
             add_file(archive, name, root / name)
         for ext in ("css", "js"):
-            name = f"ui/{slug}.{ext}"
-            add_file(archive, name, root / name)
+            name = f"{slug}.{ext}"
+            add_file(archive, f"ui/{name}", output / name)
         add_file(archive, "backend/worker.py", RUNTIME / "worker.py")
         add_file(archive, "backend/launch.sh", RUNTIME / "launch.sh", 0o755)
         for platform in TARGETS:

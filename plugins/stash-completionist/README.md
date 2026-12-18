@@ -16,11 +16,11 @@ The sidebar polls every two seconds only when the page is visible and a job is q
 
 ## Use
 
-1. Choose **Track performer / studio**, search your library, and select a configured StashBox (StashDB is preferred). The entity must already have an ID for that source in Stash. Multiple mappings are shown explicitly.
+1. Choose **Add Tracker**, search your library, and select a configured StashBox (StashDB is preferred). The entity must already have an ID for that source in Stash. Multiple mappings are shown explicitly.
 2. A complete catalog imports in small background batches. Co-stars, tags and studios are cached automatically. Offline thumbnail caching is optional. Studio trackers include descendants by default. Choose exact-studio tracking when adding one if preferred.
 3. Click **Sync Library** to match local scenes by exact endpoint + remote scene ID. Only local records with a media file count as available. Multiple copies count once.
 4. Review missing scenes as **unreviewed**, **wishlisted**, or **ignored**. Choices apply everywhere within that source. Available scenes cannot be reviewed. Their prior preference returns if their last local copy disappears after a sync.
-5. Combine co-star, studio, and tag filters, then **Save current view**. Saved views appear in the sidebar. Categories combine with AND. Co-star and tag selections support any/all. All filters use cached remote metadata.
+5. Combine co-star, studio, and tag filters, then choose **Save**, a name and a folder. The new view appears under **Saved views**. Categories combine with AND. Co-star and tag selections support any/all. All filters use cached remote metadata.
 6. Use **Check for New Scenes** for a short newest-update-first scan, or **Refresh Catalog** for a full reconciliation. No per-scene hooks or scheduled remote scans run.
 
 In **K+M/N**, K counts available scenes, M counts missing wishlisted scenes and N counts all matching scenes except ignored missing ones. Unreviewed scenes count toward N. Partial imports are labelled incomplete. Status filtering changes visible cards, not the completion denominator.
@@ -64,6 +64,15 @@ StashBox currently offers update sorting but not a timestamp filter. New scans u
 
 Opening Completionist reads trackers, saved views, and source names directly from the plugin database. **Add Tracker** requests the current source list from Stash when you open the dialog. The collection and scene list retry interrupted reads twice and show **Retry** if loading still fails. Retrying keeps the requested view and page. Offline means Stash is reachable while StashBox is not. No remote API keys are stored in SQLite or sent back to the browser.
 
+## Browse your library
+
+The main link opens **Saved views**. Use **Trackers** to see performers and studios separately. Switching tabs keeps your place in each list. **Wishlisted**, job status and library tools stay in the sidebar.
+
+- Use the top-left menu in either pane to switch between **Tree** and **Covers**. The sidebar starts in Tree and home starts in Covers. Completionist remembers each choice, sidebar width and collapsed folders on this device. Drag the divider to resize or double-click to reset.
+- Click a folder to open it. Use the chevron to expand a branch in place. Search includes subfolders and filter names. The sort arrow reverses name order, keeping folders first.
+- Create a folder from the folder-plus button or use **… → New subfolder**. Drag saved views or folders between panes. Drop on a folder, a breadcrumb or **Saved views** to move to that location. Use **… → Move…** for a folder picker. Select multiple entries with Ctrl or Command, or use Shift for a range. Removing a folder moves its immediate contents up one level.
+- Covers use up to four local Stash images. Tree icons use the first two. The tracked performer or studio comes first. Other filters match local records by source endpoint and StashBox ID. Missing performers and studios get placeholders. Tags without artwork are skipped. Browsing covers makes no requests to StashBox.
+
 ## Interface controls
 
 Completion counts turn green when all non-ignored scenes are available, yellow for partial availability, and omit `+0`. The sticky sidebar can collapse and contains active jobs with live activity and approximate ETAs (refreshed every two seconds). ETA includes recent queue time. New-scene scans may finish earlier than the estimate.
@@ -78,7 +87,7 @@ Cards and details prefer existing local thumbnails, otherwise lazy-load the cach
 
 ### Saved view editing
 
-Click a saved view's title to rename it inline. Enter or blur saves the name, Escape cancels. The three-dot menu contains Rename, Delete, catalog actions, Save (update the current view) and Save as (create a copy). Filter edits are marked unsaved. Sidebar navigation offers Save and leave, Discard changes, or Keep editing. Leaving the route or closing the tab also warns. Reload results, Sync Library, and Storage & settings live in the sidebar.
+Click a saved view's title to edit it. Use **Save** to keep your edits or **… → Save as…** to make a copy. Copies start in the original folder. The three-dot menu also contains Move, Rename, Delete and catalog actions. Filter edits are marked unsaved. Sidebar navigation offers Save and leave, Discard changes, or Keep editing. Leaving the route or closing the tab also warns. Reload results, Sync Library, and Storage & settings live in the sidebar.
 
 ### Cached popularity and trending
 New trackers automatically fetch supported rankings after the initial catalog completes. Existing trackers use **Refresh rankings** in the actions menu. Subsequent updates are manual. This task requests scene IDs in 25-item pages, one paced request per batch, using the standard pause/resume/cancel controls. Previous rankings stay visible until all supported passes finish. Rankings are snapshots of a changing upstream order, not live scores. Interrupted or failed refreshes never replace the previous snapshot.

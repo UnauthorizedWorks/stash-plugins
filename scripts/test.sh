@@ -6,4 +6,5 @@ for plugin in plugins/stash-completionist plugins/stash-tier-maker; do
     python3 -m unittest discover -s "$plugin/tests"
     node --test "$plugin"/tests/*.test.mjs
 done
+node --test tests/browser.test.mjs
 python3 tests/runtime_check.py

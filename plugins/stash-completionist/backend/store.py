@@ -23,6 +23,13 @@ def encode(value):
     return json.dumps(value, ensure_ascii=False, separators=(',', ':'))
 
 
+STATUSES = ('available', 'wishlisted', 'ignored', 'unreviewed')
+OWNED = 'EXISTS(SELECT 1 FROM availability a WHERE a.source=s.source AND a.scene=s.id)'
+MEMBERS = 'JOIN memberships m ON m.source=s.source AND m.scene=s.id'
+COUNTS = """COUNT(*) FILTER (WHERE status='available') k,
+            COUNT(*) FILTER (WHERE status='wishlisted') m,
+            COUNT(*) FILTER (WHERE status!='ignored') n, COUNT(*) total"""
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sources(id TEXT PRIMARY KEY, endpoint TEXT UNIQUE NOT NULL, name TEXT NOT NULL, capabilities TEXT);
@@ -69,7 +76,11 @@ class Store:
             raise RuntimeError('Database is newer than this plugin; restore matching code')
         if version == 0:
             self.db.executescript(SCHEMA)
-        self.db.commit()
+        # Cover the common page and count queries without reading large metadata blobs.
+        self.db.execute('CREATE INDEX IF NOT EXISTS scene_summary ON scenes(source,id,preference,date,title,updated)')
+        self.db.execute("CREATE INDEX IF NOT EXISTS wishlist ON scenes(source,id,date) WHERE preference='wishlisted'")
+        self.db.execute("CREATE INDEX IF NOT EXISTS image_errors ON scenes(image_error) WHERE image_error IS NOT NULL AND image_error!='outdated'")
+        self.db.execute('CREATE INDEX IF NOT EXISTS jobs_recent ON jobs(started DESC)')
 
     def rows(self, sql, args=()):
         return [dict(r) for r in self.db.execute(sql, args)]
@@ -83,6 +94,9 @@ class Store:
         return json.loads(row['value']) if row else default
 
     def set_meta(self, key, value):
+        if key.startswith('rankings:'):
+            # Dashboard reads only the timestamp and supported modes.
+            self.set_meta('summary:' + key, {'updated': value.get('updated'), 'ranks': list(value['ranks'])})
         self.db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)', (key, encode(value)))
 
     def tracker(self, ident):
@@ -103,22 +117,26 @@ class Store:
         clean['studio_descendants'] = bool(f.get('studio_descendants', True))
         clean['hide_ignored'] = bool(f.get('hide_ignored', False))
         clean['search'] = str(f.get('search', ''))[:300]
-        clean['status'] = f.get('status', '') if f.get('status') in ('available', 'wishlisted', 'ignored', 'unreviewed', 'missing') else ''
+        clean['status'] = f.get('status', '') if f.get('status') in (*STATUSES, 'missing') else ''
         if 'statuses' in f:
             statuses = f['statuses']
-            if not isinstance(statuses, list) or any(x not in ('available','wishlisted','ignored','unreviewed') for x in statuses):
+            if not isinstance(statuses, list) or any(x not in STATUSES for x in statuses):
                 raise ValueError('Invalid statuses')
             clean['statuses'] = list(dict.fromkeys(statuses))
         return clean
 
-    def where(self, tracker, filters=None, include_status=True):
+    def matches(self, tracker, filters, field="NULL"):
         source = self.tracker(tracker)['source'] if tracker != '@wishlist' else None
         f = self.filters(filters)
-        clauses = ['m.tracker=?']
-        args = [tracker]
-        if tracker == '@wishlist':
-            clauses = ["s.preference='wishlisted'", 'NOT EXISTS(SELECT 1 FROM availability a WHERE a.source=s.source AND a.scene=s.id)']
-            args = []
+        if source is None:
+            # Include retained history once, even for overlapping trackers.
+            scope, clauses, args = 'scenes s', ["s.preference='wishlisted'", 'NOT ' + OWNED], []
+            status = "'wishlisted'"
+        else:
+            index = '' if 'metadata' in field else 'INDEXED BY scene_summary'
+            scope = f'scenes s {index} {MEMBERS}'
+            clauses, args = ['m.tracker=?'], [tracker]
+            status = f"CASE WHEN {OWNED} THEN 'available' ELSE s.preference END"
         for kind in ('performer', 'studio', 'tag'):
             ids = f[kind]
             if not ids:
@@ -142,28 +160,14 @@ class Store:
             clauses.append("s.title LIKE ? ESCAPE '\\'")
             term = f['search'].replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
             args.append('%' + term + '%')
-        owned = 'EXISTS(SELECT 1 FROM availability a WHERE a.source=s.source AND a.scene=s.id)'
-        if include_status and 'statuses' in f:
-            statuses = f['statuses']
-            if statuses:
-                marks = ','.join('?' for _ in statuses)
-                clauses.append(f"(CASE WHEN {owned} THEN 'available' ELSE s.preference END) IN ({marks})")
-                args.extend(statuses)
-            else:
-                clauses.append('0')
-        if include_status and 'statuses' not in f and f['hide_ignored']:
-            clauses.append(f"({owned} OR s.preference!='ignored')")
-        if include_status and 'statuses' not in f and f['status']:
-            status = f['status']
-            clauses.append(owned if status == 'available' else 'NOT ' + owned)
-            if status not in ('available', 'missing'):
-                clauses.append('s.preference=?')
-                args.append(status)
-        return ' AND '.join(clauses), args, owned
-
-    def scene_scope(self, tracker):
-        # Global wishlist includes retained history and never duplicates overlapping trackers.
-        return 'scenes s' if tracker == '@wishlist' else 'scenes s JOIN memberships m ON m.source=s.source AND m.scene=s.id'
+        sql = f"""SELECT s.rowid rid,s.source,s.id,{status} status,{field} sort_key
+                  FROM {scope} WHERE {' AND '.join(clauses)}"""
+        # Only constants from STATUSES enter SQL. Empty selection matches nothing.
+        selected = [v for v in STATUSES if v in f['statuses']] if 'statuses' in f else [
+            v for v in STATUSES if (not f['hide_ignored'] or v != 'ignored') and
+            (not f['status'] or f['status'] == v or f['status'] == 'missing' and v != 'available')]
+        visible = '1' if len(selected) == len(STATUSES) else f"status IN ({','.join(map(repr, selected))})"
+        return sql, args, visible
 
     def review_items(self, items, preference):
         if preference not in ('unreviewed','wishlisted','ignored') or not isinstance(items,list) or len(items)>500:
@@ -175,89 +179,94 @@ class Store:
         return changed
 
     def counters(self, tracker, filters=None):
-        where, args, owned = self.where(tracker, filters, False)
-        return self.one(f'''SELECT COALESCE(SUM({owned}),0) k,
-            COALESCE(SUM(NOT {owned} AND s.preference='wishlisted'),0) m,
-            COALESCE(SUM({owned} OR s.preference!='ignored'),0) n,
-            COUNT(*) total FROM {self.scene_scope(tracker)} WHERE {where}''', args)
+        sql, args, _ = self.matches(tracker, filters)
+        return self.one(f'SELECT {COUNTS} FROM ({sql} LIMIT -1)', args)
 
     def list_scenes(self, tracker, filters=None, page=1, sort='date', page_size=25, direction=None):
         page_size = max(1, min(1000, int(page_size)))
-        where, args, owned = self.where(tracker, filters)
         fields = {'date': "NULLIF(s.date,'')", 'oldest': "NULLIF(s.date,'')", 'title': 's.title COLLATE NOCASE',
                   'created': "julianday(json_extract(s.metadata,'$.created'))", 'updated': "julianday(s.updated)",
                   'duration': "CAST(json_extract(s.metadata,'$.duration') AS REAL)"}
-        ranking_args = []
         field = fields.get(sort, fields['date'])
         if sort in ('popularity','trending'):
             if tracker == '@wishlist':
                 raise ValueError('Rankings are only available within a tracker')
-            snapshot = self.meta('rankings:'+tracker, {})
-            self.db.execute('CREATE TEMP TABLE IF NOT EXISTS ranking_sort(scene TEXT PRIMARY KEY, score INTEGER)')
-            self.db.execute('DELETE FROM ranking_sort')
-            self.db.executemany('INSERT INTO ranking_sort VALUES (?,?)', snapshot.get('ranks', {}).get(sort, {}).items())
-            field = '(SELECT score FROM ranking_sort WHERE scene=s.id)'
+            ranks = self.meta('rankings:'+tracker, {}).get('ranks', {}).get(sort, {})
+            self.db.create_function('rank_score', 1, ranks.get)
+            field = 'rank_score(s.id)'
         default = 'ASC' if sort in ('oldest','title') else 'DESC'
         direction = str(direction or default).upper()
         if direction not in ('ASC','DESC'):
             raise ValueError('Invalid sort direction')
-        order = f'{field} {direction} NULLS LAST,s.source,s.id'
-
-        total = self.one(f'SELECT COUNT(*) n FROM {self.scene_scope(tracker)} WHERE {where}', args)['n']
-        rows = self.rows(f'SELECT s.*, {owned} available FROM {self.scene_scope(tracker)} WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?', [*args, *ranking_args, page_size, (max(1, int(page))-1)*page_size])
+        sql, args, visible = self.matches(tracker, filters, field)
+        order = f'sort_key {direction} NULLS LAST,source,id'
+        # Share one snapshot of matching IDs between counts and sorting. Only
+        # fetch metadata and local copies for the requested page, even on deep pages.
+        rows = self.rows(f"""WITH matches AS ({sql} LIMIT -1),
+            stats AS (SELECT {COUNTS}, COUNT(*) FILTER (WHERE {visible}) shown FROM matches),
+            page AS (SELECT * FROM matches WHERE {visible} ORDER BY {order} LIMIT ? OFFSET ?)
+            SELECT stats.*,s.*,page.status,
+                (SELECT json_group_array(local_id) FROM
+                    (SELECT local_id FROM availability a WHERE a.source=s.source AND a.scene=s.id
+                     ORDER BY CAST(local_id AS INTEGER))) local_ids
+            FROM stats LEFT JOIN page ON 1 LEFT JOIN scenes s ON s.rowid=page.rid
+            ORDER BY page.sort_key {direction} NULLS LAST,page.source,page.id""",
+            [*args, page_size, (max(1, int(page))-1)*page_size])
+        counters = {key: rows[0][key] for key in ('k','m','n','total')}
+        total = rows[0]['shown']
+        if rows[0]['id'] is None:
+            rows = []
         for row in rows:
-            row['available'] = bool(row['available'])
+            for key in (*counters, 'shown'):
+                del row[key]
+            row['available'] = row['status'] == 'available'
             row['metadata'] = json.loads(row['metadata'])
-            row['local_ids'] = [r['local_id'] for r in self.rows('SELECT local_id FROM availability WHERE source=? AND scene=? ORDER BY CAST(local_id AS INTEGER)', (row['source'], row['id']))]
-            row['status'] = 'available' if row['available'] else row['preference']
-        return {'scenes': rows, 'total': total, 'counters': self.counters(tracker, filters)}
+            row['local_ids'] = json.loads(row['local_ids'])
+        return {'scenes': rows, 'total': total, 'counters': counters}
 
     def review_count(self, tracker, filters):
-        where, args, owned = self.where(tracker, filters)
-        return self.one(f'SELECT COUNT(*) n FROM scenes s JOIN memberships m ON m.source=s.source AND m.scene=s.id WHERE {where} AND NOT {owned}', args)['n']
+        sql, args, visible = self.matches(tracker, filters)
+        return self.one(f"SELECT COUNT(*) n FROM ({sql}) WHERE {visible} AND status!='available'", args)['n']
 
     def review(self, tracker, filters, ids, preference, expected_count=None):
         if preference not in ('unreviewed', 'wishlisted', 'ignored'):
             raise ValueError('Invalid review choice')
-        where, args, owned = self.where(tracker, filters)
-        where += ' AND NOT ' + owned
+        sql, args, visible = self.matches(tracker, filters)
+        where = visible + " AND status!='available'"
         if ids is not None:
             if not ids:
                 return 0
             if len(ids) > 500:
                 raise ValueError('Too many selected scenes')
-            where += ' AND s.id IN (' + ','.join('?' for _ in ids) + ')'
+            where += ' AND id IN (' + ','.join('?' for _ in ids) + ')'
             args.extend(ids)
         with self.db:
             self.db.execute('BEGIN IMMEDIATE')
             if ids is None and expected_count is not None and self.review_count(tracker, filters) != expected_count:
                 raise ValueError('Matching scenes changed; preview and confirm the bulk action again')
-            result = self.db.execute(f'UPDATE scenes SET preference=? WHERE (source,id) IN (SELECT s.source,s.id FROM scenes s JOIN memberships m ON m.source=s.source AND m.scene=s.id WHERE {where})', [preference, *args])
+            result = self.db.execute(f'UPDATE scenes SET preference=? WHERE rowid IN (SELECT rid FROM ({sql}) WHERE {where})', [preference, *args])
         return result.rowcount
 
     def facets(self, tracker, filters=None):
-        where, args, owned = self.where(tracker, filters, False)
-        rows = self.rows(f'''SELECT CASE WHEN e.kind='studio_tree' THEN 'studio' ELSE e.kind END kind,e.id,e.name,e.gender,COUNT(*) total,
-            SUM({owned}) k,SUM(NOT {owned} AND s.preference='wishlisted') m,
-            SUM({owned} OR s.preference!='ignored') n
-            FROM scenes s JOIN memberships m ON m.source=s.source AND m.scene=s.id
-            JOIN entities e ON e.source=s.source AND e.scene=s.id
-            WHERE {where} AND e.kind IN ('performer','studio_tree','tag')
-            GROUP BY e.kind,e.id ORDER BY e.kind,total DESC,e.name''', args)
-        parents = {}
-        for scene in self.rows('SELECT s.metadata FROM scenes s JOIN memberships m ON m.source=s.source AND m.scene=s.id WHERE m.tracker=?', (tracker,)):
-            studio = json.loads(scene['metadata']).get('studio')
-            seen = set()
-            while studio and studio['id'] not in seen:
-                seen.add(studio['id'])
-                parent = studio.get('parent')
-                parents[studio['id']] = parent['id'] if parent else None
-                studio = parent
+        sql, args, _ = self.matches(tracker, filters)
+        # Resolve availability before the entity join. Group on the covering
+        # index, then fetch names and studio chains once per group.
+        rows = self.rows(f"""SELECT e.kind,e.id,e.name,e.gender,k,m,n,total,
+            CASE WHEN e.kind='studio_tree' THEN
+                (SELECT json_extract(metadata,'$.studio') FROM scenes WHERE rowid=g.rid) END studio
+            FROM (SELECT e.rowid entity,m.rid,{COUNTS}
+                  FROM ({sql} LIMIT -1) m JOIN entities e ON e.source=m.source AND e.scene=m.id
+                  WHERE e.kind IN ('performer','studio_tree','tag') GROUP BY e.kind,e.id) g
+            JOIN entities e ON e.rowid=g.entity ORDER BY e.kind,total DESC,e.name""", args)
         for row in rows:
-            if row['kind'] == 'studio':
-                row['parent_id'] = parents.get(row['id'])
+            studio = row.pop('studio')
+            if row['kind'] == 'studio_tree':
+                row['kind'] = 'studio'
+                node = json.loads(studio) if studio else None
+                while node and node['id'] != row['id']:
+                    node = node.get('parent')
+                row['parent_id'] = (node.get('parent') or {}).get('id') if node else None
         return rows
-
 
     def ingest(self, tracker, job, scenes):
         source = tracker['source']

@@ -135,6 +135,41 @@ class CompletionistTests(unittest.TestCase):
             self.assertTrue(rankings(self.s,self.stash,job))
         self.assertIsNone(self.s.meta('rankings:tracker'))
 
+    def test_nested_folders_promote_children_and_moves_are_atomic(self):
+        def call(op, **args):
+            return dispatch(self.s, None, dict(op=op, **args))
+
+        with self.s.db:
+            self.s.set_meta('view_folders', [{'name': 'Legacy', 'id': 'root'}])
+        parent = call('create_folder', name='Inner', folder='root')['id']
+        child = call('create_folder', name='Nested', folder=parent)['id']
+        a = call('save_view', tracker='tracker', name='A', folder=parent)['id']
+        b = call('save_view', tracker='tracker', name='B', folder=child)['id']
+        with self.assertRaisesRegex(ValueError, 'inside itself'):
+            call('move_items', folders=['root'], folder=child)
+        with self.assertRaisesRegex(ValueError, 'no longer exists'):
+            call('move_items', folders=[child], views=[a, 'missing'])
+        self.assertEqual(self.s.meta('view_locations'), {a: parent, b: child})
+        self.assertEqual(self.s.meta('view_folders')[-1]['parent'], parent)
+        promoted = call('delete_folder', id=parent)
+        self.assertEqual(promoted['locations'], {a: 'root', b: child})
+        self.assertEqual(promoted['folders'][-1]['parent'], 'root')
+        moved = call('move_items', views=[a], folders=[child], folder='')
+        self.assertEqual(moved['locations'], {b: child})
+        self.assertIsNone(moved['folders'][-1]['parent'])
+        call('remove_tracker', id='tracker', confirmed=True)
+        self.assertEqual(self.s.meta('view_locations'), {})
+
+    def test_library_filter_names_are_local_deduplicated_and_deferred(self):
+        self.seed()
+        for name in ('A', 'B'):
+            dispatch(self.s, None, dict(op='save_view', tracker='tracker', name=name,
+                     filters={'performer': ['p2'], 'studio': ['parent'], 'tag': ['t2']}))
+        self.assertNotIn('filter_names', dispatch(self.s, None, dict(op='dashboard', include_counts=False)))
+        labels = dispatch(self.s, None, dict(op='dashboard'))['filter_names']
+        self.assertCountEqual(labels, [[SOURCE, 'performer', 'p2', 'p2'],
+                                       [SOURCE, 'studio', 'parent', 'Parent'], [SOURCE, 'tag', 't2', 't2']])
+
     def test_folder_lifecycle_preserves_views_and_rejects_invalid_moves(self):
         view=dispatch(self.s,None,{'op':'save_view','tracker':'tracker','name':'View','filters':{}})['id']
         folder=dispatch(self.s,None,{'op':'create_folder','name':'Favorites'})['id']
@@ -178,6 +213,47 @@ class CompletionistTests(unittest.TestCase):
         self.assertFalse({s['id'] for s in first['scenes']} & {s['id'] for s in second['scenes']})
         self.assertEqual(first['total'], 1010)
         self.assertEqual(len(self.s.list_scenes('tracker', page_size=9999)['scenes']), 1000)
+    def test_page_counts_and_local_copies_share_one_read_even_for_empty_pages(self):
+        self.seed()
+        self.own('a', '100')
+        self.own('a', '11')
+        self.s.review('tracker', {}, ['b'], 'ignored')
+        statements = []
+        self.s.db.set_trace_callback(statements.append)
+        page = self.s.list_scenes('tracker', {'hide_ignored':True})
+        self.s.db.set_trace_callback(None)
+        self.assertEqual(len(statements), 2)  # Tracker lookup and one page query.
+        self.assertEqual(page['scenes'][0]['local_ids'], ['11','100'])
+        self.assertEqual(page['scenes'][1]['local_ids'], [])
+        self.assertEqual(page['counters'], {'k':1, 'm':0, 'n':2, 'total':3})
+        self.assertEqual(page['total'], 2)
+        for filters,total in [({'statuses':[]},0), ({'status':'missing'},2),
+                              ({'status':'ignored','hide_ignored':True},0), ({'statuses':['ignored']},1)]:
+            result = self.s.list_scenes('tracker', filters, page=5)
+            self.assertEqual(result, dict(scenes=[], counters=page['counters'], total=total))
+
+    def test_ranking_summary_and_legacy_snapshot_have_the_same_dashboard(self):
+        with self.s.db:
+            self.s.set_meta('rankings:tracker', {'updated':4,'ranks':{'trending':{'a':0}}})
+        current = dispatch(self.s, None, {'op':'dashboard','include_counts':False})
+        self.assertEqual(current['trackers'][0]['ranking_modes'], ['trending'])
+        self.assertEqual(current['trackers'][0]['rankings_updated'], 4)
+        with self.s.db:
+            self.s.db.execute("DELETE FROM meta WHERE key='summary:rankings:tracker'")
+        self.assertEqual(dispatch(self.s, None, {'op':'dashboard','include_counts':False}),current)
+
+    def test_poll_reads_activities_in_one_query(self):
+        jobs = [self.s.new_job('rankings','tracker',SOURCE), self.s.new_job('sync')]
+        for job in jobs:
+            activity(self.s, job, 'Working')
+        statements = []
+        self.s.db.set_trace_callback(statements.append)
+        rows = dispatch(self.s, None, {'op':'jobs'})
+        self.s.db.set_trace_callback(None)
+        self.assertEqual(len(rows),2)
+        self.assertEqual(len(statements),1)
+        self.assertNotIn('value',rows[0])
+
     def test_studio_facets_expose_cached_parent(self):
         self.seed()
         studios = {f['id']:f for f in self.s.facets('tracker') if f['kind']=='studio'}
@@ -225,6 +301,16 @@ class CompletionistTests(unittest.TestCase):
         full = dispatch(self.s,None,{'op':'dashboard'})
         self.assertNotIn('counts_pending',full)
         self.assertEqual(full['views'][0]['counters']['n'],1)
+    def test_dashboard_reuses_totals_for_status_only_views(self):
+        self.seed()
+        for status in ('available','ignored','wishlisted'):
+            dispatch(self.s, None, {'op':'save_view','tracker':'tracker','name':status,'filters':{'statuses':[status]}})
+        with patch.object(self.s, 'counters', wraps=self.s.counters) as counters:
+            dashboard = dispatch(self.s, None, {'op':'dashboard'})
+        self.assertEqual(counters.call_count, 1)
+        for view in dashboard['views']:
+            self.assertEqual(view['counters'], dashboard['trackers'][0]['counters'])
+
     def test_source_discovery_is_independent_of_dashboard(self):
         other = 'https://other.example/graphql'
         self.stash.boxes = lambda: [{'endpoint':other, 'name':'Other', 'api_key':'secret'}]
