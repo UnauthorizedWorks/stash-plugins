@@ -244,6 +244,8 @@ def sync_library(store, stash, job):
             store.db.execute('INSERT INTO availability SELECT source,scene,local_id FROM sync_stage WHERE job=?', (job['id'],))
             store.db.execute('DELETE FROM sync_stage WHERE job=?', (job['id'],))
             store.set_meta('library_synced', time.time())
+            # Count the full local library, including scenes without files or mappings.
+            store.set_meta('library_scene_count', result['count'])
             checkpoint(store, job, status='done', error=None)
     return complete
 

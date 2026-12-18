@@ -48,18 +48,17 @@ test('manifest exposes only the thumbnail directory', () => {
   assert.match(manifest,/assets:\s*\n\s+\/thumbnails: data\/thumbnails\s*$/);
 });
 
-function interactiveApp({filters,facets=[],savedView,folders=[],startUrl}={}) {
+function interactiveApp({filters,facets=[],savedView,folders=[],startUrl,jobs=[],synced=null,sceneCount=null}={}) {
   let app, cursor=0;
   const values=[], calls=[], effects=[], timers=[];
   const timeouts=new Map();
   const React={memo:fn=>fn,useMemo:fn=>fn(),createElement:(type,props,...children)=>({type,props:props||{},children}),Component:class{},Fragment:Symbol(),Children:{toArray:x=>x||[]},
     useState:initial=>{const index=cursor++;if(!(index in values)){
       let value=typeof initial==='function'?initial():initial;
-      if(!startUrl&&index===0)value={sources:[],trackers:[{id:'t',source:'source',name:'Sample Artist',kind:'performer',complete:true,counters:{k:0,m:0,n:1}}],views:savedView?[savedView]:[],folders,jobs:[]};
+      if(!startUrl&&index===0)value={filter_names:facets.map(x=>['source',x.kind,x.id,x.name]),sources:[],trackers:[{id:'t',source:'source',name:'Sample Artist',kind:'performer',complete:true,counters:{k:0,m:0,n:1}}],views:savedView?[savedView]:[],folders,jobs,library_synced:synced,library_scene_count:sceneCount};
       if(!startUrl&&index===2&&savedView)value=savedView.id;
       if(!startUrl&&index===1)value='t';
       if(value?.performer_mode&&filters)value={...value,...filters};
-      if(!startUrl&&index===4)value={tracker:'t',rows:facets};
       if(!startUrl&&value?.scenes)value={scenes:[{id:'s',source:'source',available:false,preference:'unreviewed',local_ids:[],metadata:{},title:'Test'}],total:1,counters:{k:0,m:0,n:1}};
       values[index]=value;
     }return [values[index],update=>{values[index]=typeof update==='function'?update(values[index]):update;}];},
@@ -70,8 +69,13 @@ function interactiveApp({filters,facets=[],savedView,folders=[],startUrl}={}) {
     prompt:(label,initial)=>{suggested=initial;return null;},setTimeout:(fn,ms)=>{timeouts.set(fn,ms);return fn;},clearTimeout:fn=>timeouts.delete(fn),
     fetch:(url,options)=>new Promise((resolve,reject)=>{
       const {signal}=options;
+      const request=JSON.parse(options.body).variables.args;
+      if(facets.length && request?.op==='facets'){
+        resolve({ok:true,json:async()=>({data:{runPluginOperation:facets.filter(x=>x.kind===request.kind)}})});
+        return;
+      }
       signal?.addEventListener('abort',()=>reject(signal.reason));
-      calls.push({args:JSON.parse(options.body).variables.args,signal,fail:reject,finish:(error,data={changed:1})=>resolve({ok:true,json:async()=>({data:{runPluginOperation:error?{error}:data}})})});
+      calls.push({args:JSON.parse(options.body).variables.args,signal,fail:reject,graphql:data=>resolve({ok:true,json:async()=>({data})}),finish:(error,data={changed:1})=>resolve({ok:true,json:async()=>({data:{runPluginOperation:error?{error}:data}})})});
     })});
   function render(){cursor=0;effects.length=0;return app();}
   function find(node,predicate){if(!node)return; if(predicate(node))return node;for(const child of [node.children||[],node.props?.empty].flat(2)){if(typeof child==='object'){const match=find(child,predicate);if(match)return match;}}}
@@ -80,19 +84,18 @@ function interactiveApp({filters,facets=[],savedView,folders=[],startUrl}={}) {
     assert.ok(fn,'expected a scheduled timeout');
     timeouts.delete(fn);fn();
   }
-  function open(kind) {
-    const field=find(render(),n=>n.type?.name==='FacetDropdown'&&n.props.kind===kind);
-    find(field.type(field.props),n=>n.type==='input').props.onFocus();
-    return render();
-  }
+  function bar() {return find(render(),n=>n.type?.name==='FilterBar').props;}
   function cardControl(name) {
     const card=find(render(),n=>n.type?.name==='SceneCard');
     return find(card.type(card.props),n=>n.props?.['aria-label']===name).props;
   }
-  return {render,open,cardControl,find,calls,effects,timers,timeouts,runTimer,
+  return {render,bar,cardControl,find,calls,effects,timers,timeouts,runTimer,
     loadEffect:()=>effects.find(fn=>fn.toString().includes('restoreNavigation')&&!fn.toString().includes('popstate'))(),
+    browser:()=>find(render(),n=>n.type?.name==='LibraryPane').props.browser,
+    openWishlist(){const b=this.browser();b.open(b.index.byId.get('@wishlist'));},
+    jobEffect:()=>effects.find(fn=>fn.toString().includes("'jobs'"))(),
+    libraryCountEffect:()=>effects.find(fn=>fn.toString().includes("findScenes(filter:"))(),
     countEffect:()=>effects.find(fn=>fn.toString().includes('counts_pending'))(),
-    facetEffect:()=>effects.find(fn=>fn.toString().includes("'facets'"))(),
     browseEffect:()=>effects.find(fn=>fn.toString().includes("'browse'"))(),suggested:()=>suggested};
 }
 const flush=async()=>{for(let i=0;i<12;i++)await Promise.resolve();};
@@ -149,47 +152,96 @@ test('cards lazy-load remote images and prefer an existing offline thumbnail',()
 });
 
 
-test('returning to a visited page uses the cache and new pages reuse facets',async()=>{
+test('page navigation never fetches picker data and reuses cached scenes',async()=>{
   const app=interactiveApp();
-  app.render();app.browseEffect();app.facetEffect();await flush();
+  app.render();app.browseEffect();await flush();
   assert.equal(app.calls[0].args.include_facets,false);
-  assert.deepEqual(app.calls[1].args,{op:'facets',tracker:'t'});
   const result={scenes:[],total:75,counters:{k:0,m:0,n:75}};
-  app.calls[0].finish(null,result);app.calls[1].finish(null,[]);await flush();
+  app.calls[0].finish(null,result);await flush();
   let pager=app.find(app.render(),n=>n.type?.name==='Pagination');pager.props.changePage(2);
-  app.render();app.browseEffect();app.facetEffect();await flush();
-  assert.equal(app.calls.length,3);assert.equal(app.calls[2].args.include_facets,false);
-  app.calls[2].finish(null,result);await flush();
+  app.render();app.browseEffect();await flush();
+  assert.equal(app.calls.length,2);assert.equal(app.calls[1].args.include_facets,false);
+  app.calls[1].finish(null,result);await flush();
   pager=app.find(app.render(),n=>n.type?.name==='Pagination');pager.props.changePage(1);
   app.render();app.browseEffect();await flush();
-  assert.equal(app.calls.length,3,'cached page should not launch another plugin process');
+  assert.deepEqual(app.calls.map(c=>c.args.op),['browse','browse']);
 });
 
-
-test('only the jobs sidebar schedules polling; the scene page has no refresh timer',()=>{
-  const app=interactiveApp();const tree=app.render();
-  for(const effect of [...app.effects])effect();
-  assert.equal(app.timers.length,0,'mounting the scene page must not schedule periodic refreshes');
+test('jobs stay hidden and idle until needed, with history under library activity',()=>{
+  const app=interactiveApp({jobs:[{id:'old',status:'done',kind:'sync'}]});
+  const tree=app.render();app.jobEffect();
+  assert.equal(app.timers.length,0);
   const jobs=app.find(tree,n=>n.type?.name==='Jobs');
-  app.effects.length=0;jobs.type(jobs.props);
-  for(const effect of [...app.effects])effect();
-  assert.equal(app.timers.length,0,'idle sidebar must not spawn relay processes');
-  const active=interactiveApp();
-  const live=active.find(active.render(),n=>n.type?.name==='Jobs');
-  active.effects.length=0;
-  live.type({...live.props,jobs:[{id:'one',status:'running',kind:'full'}]});
-  for(const effect of active.effects)effect();
-  assert.equal(active.timers.length,1);assert.equal(active.timers[0].ms,2000);
+  assert.equal(jobs.type(jobs.props),null);
+  assert.equal(app.find(tree,n=>n.type?.name==='Activity'),undefined);
+  app.find(tree,n=>n.props?.['aria-label']==='Library activity and recent jobs').props.onClick();
+  const dialog=app.find(app.render(),n=>n.type?.name==='Activity');
+  const history=app.find(dialog.type(dialog.props),n=>n.props?.recent);
+  assert.equal(history.props.jobs[0].id,'old');
+});
+
+test('job polling ignores progress, retries a failed read and refreshes on rankings handoff and completion',async()=>{
+  const job={id:'one',status:'running',kind:'full',processed:1};
+  const app=interactiveApp({jobs:[job],savedView:savedFixture});
+  app.render();const cancel=app.jobEffect();
+  assert.equal(app.timers.length,1);
+  const [{fn,ms}]=app.timers;
+  assert.equal(ms,2000);
+  let step=fn();app.calls[0].finish(null,[{...job,processed:3}]);await step;
+  assert.equal(app.calls.length,1);
+  assert.equal(app.find(app.render(),n=>n.type?.name==='Jobs').props.jobs[0].processed,3);
+  const rankings={...job,kind:'rankings'};
+  step=fn();app.calls[1].finish(null,[rankings]);await flush();
+  assert.equal(app.calls[2].args.op,'dashboard');
+  app.calls[2].fail(new Error('temporary'));await step;
+  step=fn();app.calls[3].finish(null,[rankings]);await flush();
+  app.calls[4].finish(null,{...dashboard,jobs:[rankings]});await step;
+  cancel();app.render();app.jobEffect();
+  const done={...rankings,status:'done'};
+  step=app.timers[1].fn();app.calls[5].finish(null,[done]);await flush();
+  assert.equal(app.calls[6].args.op,'dashboard');
+  app.calls[6].finish(null,{...dashboard,jobs:[done],views:[{...savedFixture,counters:{k:2,m:1,n:5,total:10}}]});await step;
+  const view=app.browser().index.byId.get('v');
+  assert.ok(view.active);
+  assert.equal(view.detail,'2+1/5');
+  assert.equal(view.meter.props['aria-label'],'2 available, 1 wishlisted, 2 unreviewed, 5 ignored');
+  assert.deepEqual(Array.from(view.meter.children,s=>s.props.style.width),['20%','10%','20%','50%']);
+  assert.ok(app.find(app.render(),n=>n.type?.name==='SceneCard'),'keep current cards mounted');
+  app.jobEffect();
+  assert.equal(app.timers.length,2,'no new timer after the job finishes');
+});
+
+test('sync suggestion checks the local Stash count and respects dismissal and unfinished syncs',async()=>{
+  const suggestion=app=>app.find(app.render(),n=>n.props?.className==='sc-sync-suggestion');
+  const first=interactiveApp();
+  assert.ok(suggestion(first));
+  first.find(suggestion(first),n=>n.children?.[0]==='Sync now').props.onClick();
+  assert.equal(first.calls[0].args.op,'start_job');
+  assert.equal(first.calls[0].args.kind,'sync');
+  assert.equal(suggestion(interactiveApp({jobs:[{id:'s',kind:'sync',status:'queued'}]})),undefined);
+  for(const count of [40,39,41,null]){
+    const app=interactiveApp({synced:1,sceneCount:40});
+    assert.equal(suggestion(app),undefined);
+    app.libraryCountEffect();
+    if(count===null)app.calls[0].fail(new Error('offline'));
+    else app.calls[0].graphql({findScenes:{count}});
+    await flush();
+    assert.equal(!!suggestion(app),count!==null&&count!==40);
+    if(suggestion(app)){
+      app.find(suggestion(app),n=>n.props?.['aria-label']==='Dismiss sync suggestion').props.onClick();
+      assert.equal(suggestion(app),undefined);
+    }
+  }
 });
 
 
 test('sidebar wishlist opens a global browse without tracker-only actions',async()=>{
   const app=interactiveApp();
-  app.find(app.render(),n=>n.type==='button'&&n.children[0]==='♡ Wishlisted').props.onClick();
+  app.openWishlist();
   const tree=app.render();
   assert.ok(app.find(tree,n=>n.type==='h1'&&n.children[0]==='Wishlisted'));
   assert.equal(app.find(tree,n=>n.type==='button'&&n.children[0]==='Remove tracker'),undefined);
-  app.browseEffect();app.facetEffect();await flush();
+  app.browseEffect();await flush();
   assert.equal(app.calls.length,1);
   assert.equal(app.calls[0].args.tracker,'@wishlist');
   assert.equal(app.calls[0].args.include_facets,false);
@@ -223,7 +275,7 @@ test('opening the main tab shows the saved collection without a setup prompt',as
   assert.equal(browser.home,'covers');
   assert.equal(browser.sidebar,'tree');
   assert.equal(browser.index.children.get('people')[0].name,'Example');
-  assert.equal(browser.index.children.get('saved')[0].name,savedFixture.name);
+  assert.deepEqual(Array.from(browser.index.children.get('saved'),x=>x.name),['Wishlisted','Completed',savedFixture.name]);
   assert.equal(app.find(ready,n=>n.children?.[0]==='+ Add your first tracker'),undefined);
   assert.deepEqual(app.calls.map(c=>c.args.op),['dashboard']);
 });
@@ -259,7 +311,7 @@ test('opening a saved view retries interrupted reads and restores the requested 
   app.runTimer();await flush();
   app.calls[2].finish(null,dashboard);await flush();
   const tree=app.render();
-  assert.equal(app.find(tree,n=>n.type?.name==='EditableTitle').props.name,savedFixture.name);
+  assert.equal(app.find(tree,n=>n.type?.name==='EditableTitle').props.title,savedFixture.name);
   assert.equal(app.find(tree,n=>n.props?.role==='alert'),undefined);
   app.browseEffect();await flush();
   assert.deepEqual(app.calls.map(c=>c.args.op),['dashboard','dashboard','dashboard','browse']);
@@ -267,26 +319,28 @@ test('opening a saved view retries interrupted reads and restores the requested 
   assert.equal(args.tracker,'t');assert.equal(args.page,3);assert.equal(args.page_size,40);
   assert.deepEqual(args.filters,savedFixture.filters);
 });
-test('slow or failed filter counts never block scenes, and retry only reloads filters',async()=>{
+test('chips and editor open immediately, only the requested picker loads and a failed lookup can retry',async()=>{
   const app=interactiveApp({startUrl});app.render();app.loadEffect();
-  app.calls[0].finish(null,dashboard);await flush();
-  app.render();app.browseEffect();app.facetEffect();
-  const scene={id:'s',source:'source',available:false,local_ids:[],metadata:{},title:'Example'};
-  app.calls[1].finish(null,{scenes:[scene],total:81,counters:{k:0,m:0,n:81}});await flush();
-  const ready=app.render();
-  assert.ok(app.find(ready,n=>n.type?.name==='SceneCard'));
-  assert.ok(app.find(ready,n=>n.children?.[0]==='Loading filters…'));
-  for(let i=2;i<5;i++){
-    if(i>2){app.runTimer();await flush();}
-    app.calls[i].finish('Busy');await flush();
-  }
-  const failed=app.render();
-  assert.ok(app.find(failed,n=>n.type?.name==='SceneCard'));
-  app.find(failed,n=>n.children?.[0]==='Retry').props.onClick();
-  app.render();app.facetEffect();
-  app.calls[5].finish(null,[{kind:'tag',id:'a',name:'Example tag'}]);await flush();
-  assert.ok(app.find(app.open('tag'),n=>n.type==='label'&&n.props.key==='a'));
-  assert.equal(app.calls.filter(c=>c.args.op==='browse').length,1);
+  app.calls[0].finish(null,{...dashboard,counts_pending:true,filter_names:[['source','tag','a','Example tag']],
+    trackers:[{...dashboard.trackers[0],source:'source',kind:'performer'}],
+    views:[{...savedFixture,filters:{tag:['a']}}]});await flush();
+  const bar=app.bar();
+  assert.equal(bar.source.scope.name,'Example');
+  assert.equal(bar.rules[0].value[0].name,'Example tag');
+  bar.open('tag');
+  assert.ok(app.find(app.render(),n=>n.type?.name==='FilterEditor'));
+  assert.equal(app.calls.length,1);
+  const request=bar.source.lookup('tag','',[],1);
+  assert.deepEqual(app.calls[1].args,{op:'facets',tracker:'t',kind:'tag'});
+  app.calls[1].finish('Busy');await assert.rejects(request,/Busy/);
+  const retry=bar.source.lookup('tag','',[],1);
+  const simultaneous=bar.source.lookup('tag','Example',[],1);
+  assert.equal(app.calls.length,3);
+  app.calls[2].finish(null,[{kind:'tag',id:'a',name:'Example tag'}]);
+  assert.equal((await retry).items[0].id,'a');
+  assert.equal((await simultaneous).items[0].id,'a');
+  await bar.source.lookup('tag','Other',[],1);
+  assert.equal(app.calls.length,3);
 });
 test('failed startup offers an in-place retry and only a successful empty load shows setup',async()=>{
   const app=interactiveApp({startUrl});app.render();app.loadEffect();
@@ -381,21 +435,52 @@ test('Save updates the active view while Save as omits its ID',async()=>{
 });
 test('leaving an edited saved view requires a discard or save decision',()=>{
   const app=interactiveApp({savedView:savedFixture,filters:{search:'edited'}});
-  app.find(app.render(),n=>n.type==='button'&&n.children[0]==='♡ Wishlisted').props.onClick();
-  let tree=app.render();assert.ok(app.find(tree,n=>n.type?.name==='Modal'&&n.props.title==='Unsaved changes'));
+  app.openWishlist();
+  let tree=app.render();assert.ok(app.find(tree,n=>n.type?.name==='FilterDialog'&&n.props.title==='Unsaved changes'));
   assert.ok(app.find(tree,n=>n.type?.name==='EditableTitle'));
   app.find(tree,n=>n.type==='button'&&n.children[0]==='Keep editing').props.onClick();
-  assert.equal(app.find(app.render(),n=>n.type?.name==='Modal'&&n.props.title==='Unsaved changes'),undefined);
-  app.find(app.render(),n=>n.type==='button'&&n.children[0]==='♡ Wishlisted').props.onClick();
+  assert.equal(app.find(app.render(),n=>n.type?.name==='FilterDialog'&&n.props.title==='Unsaved changes'),undefined);
+  app.openWishlist();
   app.find(app.render(),n=>n.type==='button'&&n.children[0]==='Discard changes').props.onClick();
   assert.ok(app.find(app.render(),n=>n.type==='h1'&&n.children[0]==='Wishlisted'));
 });
-test('inline rename calls the name-only operation without saving pending filters',async()=>{
-  const app=interactiveApp({savedView:savedFixture,filters:{search:'edited'}});
-  app.find(app.render(),n=>n.type?.name==='EditableTitle').props.save('Renamed');await flush();
-  assert.equal(app.calls.length,0);
-  app.find(app.render(),n=>n.type==='button'&&n.children[0]==='Save').props.onClick();await flush();
-  assert.equal(app.calls[0].args.op,'save_view');assert.equal(app.calls[0].args.name,'Renamed');assert.equal(app.calls[0].args.filters.search,'edited');
+test('inline rename persists immediately without marking a clean view dirty',async()=>{
+  const app=interactiveApp({savedView:savedFixture,filters:savedFixture.filters});
+  const header=()=>app.find(app.render(),n=>n.type?.name==='EditableTitle').props;
+  const done=header().rename('Renamed');
+  assert.equal(app.calls.length,1);
+  assert.deepEqual(app.calls[0].args,{op:'rename_view',id:'v',name:'Renamed'});
+  app.calls[0].finish(null,{ok:true});await done;
+  assert.equal(header().title,'Renamed');
+  assert.equal(app.browser().config.pageTitle,'Renamed');
+  assert.equal(app.browser().index.byId.get('v').name,'Renamed');
+  assert.equal(app.find(app.render(),n=>n.props?.className==='vf-unsaved'),undefined);
+  assert.ok(app.find(app.render(),n=>n.type==='button'&&n.children[0]==='Save').props.disabled);
+  assert.equal(app.calls.length,1,'renaming should not reload the scene list or dashboard');
+});
+
+test('header and library renames leave pending filters for a separate Save',async()=>{
+  for(const fromBrowser of [false,true]){
+    const app=interactiveApp({savedView:savedFixture,filters:{search:'edited'}});
+    const done=fromBrowser?app.browser().config.change('rename',{id:'v',name:'Renamed'}):
+      app.find(app.render(),n=>n.type?.name==='EditableTitle').props.rename('Renamed');
+    assert.deepEqual(app.calls[0].args,{op:'rename_view',id:'v',name:'Renamed'});
+    app.calls[0].finish(null,{ok:true});await done;
+    assert.ok(app.find(app.render(),n=>n.props?.className==='vf-unsaved'));
+    app.find(app.render(),n=>n.type==='button'&&n.children[0]==='Save').props.onClick();
+    assert.equal(app.calls[1].args.op,'save_view');
+    assert.equal(app.calls[1].args.name,'Renamed');
+    assert.equal(app.calls[1].args.filters.search,'edited');
+  }
+});
+
+test('a failed rename shows an error and keeps the existing name',async()=>{
+  const app=interactiveApp({savedView:savedFixture,filters:savedFixture.filters});
+  const done=app.find(app.render(),n=>n.type?.name==='EditableTitle').props.rename('Cannot save');
+  app.calls[0].finish('Save failed');await done;
+  assert.equal(app.browser().config.pageTitle,savedFixture.name);
+  assert.equal(app.find(app.render(),n=>n.props?.role==='alert').children[0],'Save failed');
+  assert.equal(app.find(app.render(),n=>n.props?.className==='vf-unsaved'),undefined);
 });
 
 
@@ -411,36 +496,32 @@ test('sort controls expose cached fields and send independent direction',async()
   assert.equal(app.calls[0].args.sort,'duration');assert.equal(app.calls[0].args.direction,'asc');
 });
 
-test('studio branches select descendants and preserve siblings when a child is cleared',async()=>{
+test('studio branches expand, edited subtrees save explicit IDs and exclusions',async()=>{
   const facets=[{kind:'studio',id:'parent',name:'Parent'},{kind:'studio',id:'a',name:'Child A',parent_id:'parent'},{kind:'studio',id:'b',name:'Child B',parent_id:'parent'},{kind:'studio',id:'g',name:'Grandchild',parent_id:'a'}];
-  const app=interactiveApp({facets});
-  const checkbox=(tree,id)=>app.find(tree,n=>n.type==='label'&&n.props.key===id).children[0];
-  let tree=app.open('studio');
-  assert.equal(app.find(tree,n=>n.props?.id==='sc-child-studios'),undefined);
-  checkbox(tree,'parent').props.onChange();tree=app.render();
-  for(const id of ['parent','a','b','g'])assert.equal(checkbox(tree,id).props.checked,true);
-  checkbox(tree,'a').props.onChange();tree=app.render();
-  assert.equal(checkbox(tree,'b').props.checked,true);
-  assert.equal(checkbox(tree,'g').props.checked,false);
-  assert.equal(checkbox(tree,'parent').props['aria-checked'],'mixed');
-  const node={};checkbox(tree,'parent').props.ref(node);assert.equal(node.indeterminate,true);
-  app.browseEffect();await flush();
-  assert.equal(app.calls[0].args.filters.studio_descendants,false);
-  assert.deepEqual(Array.from(app.calls[0].args.filters.studio).sort(),['b','parent']);
-  app.calls[0].finish(null,{scenes:[],total:0,counters:{k:0,m:0,n:0},facets});await flush();tree=app.render();
-  checkbox(tree,'parent').props.onChange();tree=app.render();
-  assert.equal(checkbox(tree,'parent').props.checked,true);
-  checkbox(tree,'parent').props.onChange();tree=app.render();
-  for(const id of ['parent','a','b','g'])assert.equal(checkbox(tree,id).props.checked,false);
+  const app=interactiveApp({facets,filters:{studio:['parent'],studio_descendants:true}});
+  const {rules,source,apply}=app.bar();
+  const tree=(await source.lookup('studio','',[],1)).tree;
+  assert.deepEqual(Array.from(rules[0].value,i=>i.id),['parent']);
+  const expanded=source.expandStudio(rules[0],tree);
+  assert.deepEqual(Array.from(expanded.value,i=>i.id).sort(),['a','b','g','parent']);
+  assert.deepEqual(Array.from(tree.branch('a')),['a','g']);
+  const children=tree.branch('a');
+  const next={...rules[0],value:expanded.value.filter(x=>!children.includes(x.id)),exclude:expanded.value.filter(x=>children.includes(x.id))};
+  apply([next]);
+  app.render();app.browseEffect();await flush();
+  const f=app.calls[0].args.filters;
+  assert.equal(f.studio_descendants,false);
+  assert.deepEqual(Array.from(f.studio).sort(),['b','parent']);
+  assert.deepEqual(Array.from(f.studio_exclude),['a','g']);
 });
-
-test('legacy saved studio subtree filters display every descendant as selected',()=>{
+test('editing another rule preserves legacy studio subtree membership',()=>{
   const app=interactiveApp({filters:{studio:['p'],studio_descendants:true},facets:[{kind:'studio',id:'p',name:'Parent'},{kind:'studio',id:'c',name:'Child',parent_id:'p'}]});
-  const tree=app.open('studio');
-  const child=app.find(tree,n=>n.type==='label'&&n.props.key==='c').children[0];
-  assert.equal(child.props.checked,true);
+  const bar=app.bar();
+  bar.apply([...bar.rules,{field:'title',op:'INCLUDES',value:'Example'}]);
+  app.render();app.browseEffect();
+  assert.equal(app.calls[0].args.filters.studio_descendants,true);
+  assert.deepEqual(Array.from(app.calls[0].args.filters.studio),['p']);
 });
-
 
 test('bottom pagination omits count and page size while top retains both',()=>{
   const app=interactiveApp();const tree=app.render();
@@ -454,23 +535,21 @@ test('bottom pagination omits count and page size while top retains both',()=>{
   assert.ok(app.find(upper,n=>n.type?.name==='PageSize'));
 });
 
-test('studio and tag filters use dropdowns and new tracker filters hide ignored',()=>{
-  const app=interactiveApp();let tree=app.render();
-  assert.ok(app.find(tree,n=>n.type?.name==='FacetDropdown'&&n.props.kind==='studio'));
-  assert.ok(app.find(tree,n=>n.type?.name==='FacetDropdown'&&n.props.kind==='tag'));
-  assert.equal(app.find(tree,n=>n.props?.['aria-label']==='Show ignored').props['aria-pressed'],false);
+test('shared filters show supported fields and hide ignored by default',()=>{
+  const app=interactiveApp();
+  assert.deepEqual(Array.from(app.bar().source.fields,f=>f.key).sort(),['date','performer','studio','tag','title']);
+  assert.equal(app.find(app.render(),n=>n.props?.['aria-label']==='Show ignored').props['aria-pressed'],false);
 });
-
-
-test('scene pairings dropdown contains gender and match controls',()=>{
-  const app=interactiveApp();const tree=app.open('performer');
-  const dropdown=app.find(tree,n=>n.type?.name==='FacetDropdown'&&n.props.kind==='performer');
-  assert.ok(dropdown);
-  assert.ok(app.find(dropdown,n=>n.props?.['aria-label']==='Scene pairing genders'));
-  assert.ok(app.find(dropdown,n=>n.props?.['aria-label']==='performer match mode'));
-  assert.equal(app.find(dropdown,n=>n.props?.['aria-label']==='Search performer filters'),undefined);
+test('chip opens the selected rule, cancel leaves the tracker and results untouched',()=>{
+  const app=interactiveApp({filters:{search:'Festival'}});
+  app.bar().open('title');
+  const editor=app.find(app.render(),n=>n.type?.name==='FilterEditor');
+  assert.equal(editor.props.focus,'title');
+  assert.equal(editor.props.rules[0].value,'Festival');
+  editor.props.close();
+  assert.equal(app.calls.length,0);
+  assert.equal(app.bar().rules[0].value,'Festival');
 });
-
 
 test('status icon toggles combine independently and are sent to browse',async()=>{
   const app=interactiveApp();let tree=app.render();
@@ -498,50 +577,38 @@ test('scene details show cached metadata, tag pills and a safe remote link',()=>
 });
 
 
-test('gender icon filters allow combinations and preserve selected pairings',()=>{
+test('performer suggestion gender shortcuts narrow results without editing rules',async()=>{
   const facets=[{kind:'performer',id:'f',name:'Female performer',gender:'FEMALE'},{kind:'performer',id:'m',name:'Male performer',gender:'MALE'},{kind:'performer',id:'u',name:'Unknown performer',gender:null}];
-  const app=interactiveApp({facets,filters:{performer:['f']}});let tree=app.open('performer');
-  const toggle=(label)=>app.find(tree,n=>n.props?.['aria-label']===`Show ${label} pairings`);
-  assert.equal(toggle('Female').props['aria-pressed'],true);
-  toggle('Female').props.onClick();tree=app.render();
-  assert.equal(app.find(tree,n=>n.type==='label'&&n.props.key==='f'),undefined);
-  assert.ok(app.find(tree,n=>n.type==='label'&&n.props.key==='m'));
-  assert.ok(app.find(tree,n=>n.type==='label'&&n.props.key==='u'));
-  toggle('Unknown').props.onClick();tree=app.render();
-  assert.equal(app.find(tree,n=>n.type==='label'&&n.props.key==='u'),undefined);
-  toggle('Female').props.onClick();tree=app.render();
-  assert.equal(app.find(tree,n=>n.type==='label'&&n.props.key==='f').children[0].props.checked,true);
+  const app=interactiveApp({facets,filters:{performer:['f']}});
+  const search=async hidden=>Array.from((await app.bar().source.lookup('performer','',hidden,1)).items,x=>x.id);
+  assert.deepEqual(await search(['FEMALE']),['m','u']);
+  assert.deepEqual(await search(['FEMALE','UNKNOWN']),['m']);
+  assert.deepEqual(await search(app.bar().source.genders),[]);
+  assert.deepEqual(await search([]),['f','m','u']);
+  assert.equal(app.bar().rules[0].value[0].id,'f');
 });
-
-
-test('Any All switches toggle the match mode for pairings and tags',()=>{
-  const app=interactiveApp();let tree=app.render();
-  for(const kind of ['performer','tag']) {
-    tree=app.open(kind);
-    const control=app.find(tree,n=>n.type?.name==='MatchSwitch'&&n.props.kind===kind);
-    const rendered=control.type(control.props);
-    const toggle=app.find(rendered,n=>n.props?.role==='switch');
-    assert.equal(toggle.props['aria-checked'],false);
-    toggle.props.onClick();tree=app.render();
-    const updated=app.find(tree,n=>n.type?.name==='MatchSwitch'&&n.props.kind===kind);
-    assert.equal(updated.props.value,'all');
-    app.find(updated.type(updated.props),n=>n.props?.role==='switch').props.onClick();tree=app.render();
-    assert.equal(app.find(tree,n=>n.type?.name==='MatchSwitch'&&n.props.kind===kind).props.value,'any');
-  }
+test('Any and All selections survive preview and apply with statuses unchanged',async()=>{
+  const app=interactiveApp({filters:{statuses:['wishlisted'],performer:['1','2'],tag:['t','z']}});
+  const {source,rules,apply}=app.bar();
+  const next=rules.map(r=>({...r,op:'all'}));
+  const result=source.preview(next,new AbortController().signal);
+  assert.equal(app.calls[0].args.op,'match_count');
+  assert.equal(app.bar().rules[0].op,'any');
+  app.calls[0].finish(null,{count:3});assert.equal(await result,3);
+  apply(next);app.render();app.browseEffect();
+  const f=app.calls[1].args.filters;
+  assert.deepEqual(f,app.calls[0].args.filters);
+  assert.equal(f.performer_mode,'all');assert.equal(f.tag_mode,'all');
+  assert.deepEqual(f.statuses,['wishlisted']);
 });
-
-test('dropdown background clicks retain focus while buttons remain focusable',()=>{
-  const app=interactiveApp();const dropdown=app.find(app.render(),n=>n.type?.name==='FacetDropdown');
-  const rendered=dropdown.type({...dropdown.props,children:dropdown.children});
-  const panel=app.find(rendered,n=>n.props?.className==='sc-facet-dropdown-menu');
-  let prevented=false;
-  panel.props.onMouseDown({target:{closest:()=>null},preventDefault:()=>{prevented=true;}});
-  assert.equal(prevented,true);
-  prevented=false;
-  panel.props.onMouseDown({target:{closest:selector=>selector==='label'?null:{}},preventDefault:()=>{prevented=true;}});
-  assert.equal(prevented,false);
+test('reverting edited filters restores the original criteria and clean state',()=>{
+  const app=interactiveApp({savedView:savedFixture,filters:{search:'changed'}});
+  const menu=app.find(app.render(),n=>n.type?.name==='ActionsMenu');
+  menu.props.items.find(i=>i.label==='Revert changes').run();
+  assert.equal(app.bar().rules.length,0);
+  assert.equal(app.find(app.render(),n=>n.props?.className==='vf-unsaved'),undefined);
+  assert.equal(app.calls.length,0);
 });
-
 
 test('selection controls appear only after selecting and clear with the cross',()=>{
   const app=interactiveApp();let tree=app.render();
@@ -590,31 +657,22 @@ test('URL navigation restores saved views, tracker pages and rejects stale IDs',
 });
 
 
-test('gender shortcuts enable and disable every gender without clearing selections',()=>{
-  const app=interactiveApp({filters:{performer:['p']},facets:[{kind:'performer',id:'p',name:'Person',gender:'FEMALE'}]});
-  let tree=app.open('performer');
-  const control=label=>app.find(tree,n=>n.props?.['aria-label']===label);
+test('editor picker has gender shortcuts that preserve keyboard focus',()=>{
+  const app=interactiveApp();
+  let selected=[];
+  const ctx={window:{PluginApi:{React:{Component:class{},memo:f=>f,createElement:(type,props,...children)=>({type,props,children})},register:{route(){}},patch:{before(){}}}}};
+  runInNewContext(readFileSync(new URL('../ui/completionist.js',import.meta.url),'utf8').replace("register('Completionist'", "globalThis.picker=PickerGenders;register('Completionist'"),ctx);
+  const control=label=>app.find(ctx.picker({genders:['FEMALE','MALE'],excluded:selected,setExcluded:v=>selected=v}),n=>n.props?.['aria-label']===label);
   assert.equal(control('Enable all genders').props.disabled,true);
-  assert.equal(control('Disable all genders').props.disabled,false);
-  control('Disable all genders').props.onClick();tree=app.render();
-  assert.equal(control('Disable all genders').props.disabled,true);
-  assert.equal(app.find(tree,n=>n.type==='label'&&n.props.key==='p'),undefined);
-  control('Enable all genders').props.onClick();tree=app.render();
-  assert.equal(control('Enable all genders').props.disabled,true);
-  assert.equal(app.find(tree,n=>n.type==='label'&&n.props.key==='p').children[0].props.checked,true);
-});
-
-
-test('gender shortcuts retain input focus when disabling themselves',()=>{
-  const app=interactiveApp();const tree=app.open('performer');
-  for(const label of ['Enable all genders','Disable all genders']){
-    const control=app.find(tree,n=>n.props?.['aria-label']===label);
-    let prevented=false;control.props.onMouseDown({preventDefault:()=>{prevented=true;}});
+  for(const label of ['Disable all genders','Enable all genders']){
+    let prevented=false;
+    control(label).props.onMouseDown({preventDefault:()=>{prevented=true;}});
     assert.equal(prevented,true);
-    assert.equal(control.children[0].type,'svg');
+    control(label).props.onClick();
+    assert.equal(control(label).props.disabled,true);
   }
+  assert.equal(selected.length,0);
 });
-
 
 test('folders collapse, show breadcrumb, and support drag drop and Move dialog',async()=>{
   const view={...savedFixture,folder:'folder'};
@@ -643,18 +701,72 @@ test('folders collapse, show breadcrumb, and support drag drop and Move dialog',
 });
 
 
-test('only the open filter creates options, and closing it clears search',()=>{
+test('large catalogs only render picker pages and search across all entries',async()=>{
   const facets=Array.from({length:2000},(_,i)=>({kind:i%2?'tag':'studio',id:String(i),name:'Item '+i}));
   const app=interactiveApp({facets});
-  const option=tree=>app.find(tree,n=>n.type==='label');
-  const tag=tree=>app.find(tree,n=>n.type?.name==='FacetDropdown'&&n.props.kind==='tag');
-  assert.equal(option(app.render()),undefined);
-  const open=tag(app.open('tag'));
-  assert.equal(option(open).props.key,'1');
-  open.props.onSearch('Item 1999');
-  const filtered=tag(app.render());
-  assert.equal(option(filtered).props.key,'1999');
-  filtered.type(filtered.props).props.onBlur({currentTarget:{contains:()=>false}});
-  assert.equal(option(app.render()),undefined);
-  assert.equal(option(tag(app.open('tag'))).props.key,'1');
+  const {source}=app.bar();
+  const first=await source.lookup('tag','',[],1);
+  assert.equal(first.more,true);
+  assert.equal(first.items.length,80);
+  assert.equal(first.items[0].id,'1');
+  const last=await source.lookup('tag','Item 1999',[],1);
+  assert.equal(last.items.length,1);
+  assert.equal(last.items[0].id,'1999');
+  assert.equal((await source.lookup('tag','',[],1)).items[0].id,'1');
+});
+
+test('opening a Completed link preserves its breadcrumb and uses the real parent for Save as',()=>{
+  const savedView={...savedFixture,folder:'real',counters:{k:1,m:0,n:1}};
+  const app=interactiveApp({savedView,folders:[{id:'real',name:'Original'}]});
+  const b=app.browser();
+  b.open(b.index.children.get('completed')[0],'completed');
+  assert.equal(app.browser().here('saved'),'completed');
+  const menu=app.find(app.render(),n=>n.type?.name==='ActionsMenu');
+  menu.props.items.find(item=>item.label==='Save as…').run();
+  const dialog=app.find(app.render(),n=>n.type?.name==='NameDialog');
+  assert.equal(dialog.props.initialFolder,'real');
+  dialog.props.submit('Copy');
+  assert.equal(app.calls[0].args.folder,'real');
+});
+
+test('Add view creates in the current folder and opens without waiting for counts',async()=>{
+  const app=interactiveApp({savedView:{...savedFixture,folder:'nested'},filters:savedFixture.filters,
+    folders:[{id:'nested',name:'New releases'}]});
+  app.browser().createView('saved');
+  const dialog=app.find(app.render(),n=>n.type?.name==='FilterEditor');
+  assert.equal(dialog.props.create.folder,'nested');
+  assert.equal(dialog.props.source.scope.name,'Sample Artist');
+  const next=[{field:'tag',op:'any',value:[{id:'a',name:'Live'}]}];
+  const title=dialog.props.source.suggest(next);
+  assert.equal(title,'All Sample Artist scenes tagged Live');
+  const create=dialog.props.create.submit(title,'nested',next);
+  assert.equal(app.calls.length,1);
+  const write=app.calls[0];
+  assert.equal(write.args.op,'save_view');
+  assert.equal(write.args.id,undefined);
+  assert.equal(write.args.tracker,'t');
+  assert.equal(write.args.folder,'nested');
+  assert.deepEqual(write.args.filters.tag,['a']);
+  write.finish(null,{id:'created'});await create;
+  assert.equal(app.browser().config.pageTitle,title);
+  assert.ok(app.browser().index.byId.get('created').active);
+  assert.equal(app.bar().rules[0].value[0].name,'Live');
+  assert.equal(app.calls.length,1);
+  assert.equal(app.find(app.render(),n=>n.type?.name==='FilterEditor'),undefined);
+});
+
+test('accepting a new title stages it with filter changes and revert restores both',()=>{
+  const app=interactiveApp({savedView:savedFixture,filters:savedFixture.filters});
+  const rules=[{field:'title',op:'INCLUDES',value:'Festival'}];
+  const title=app.bar().source.suggest(rules);
+  app.bar().apply(rules,title);
+  assert.equal(app.calls.length,0);
+  assert.equal(app.browser().config.pageTitle,title);
+  app.find(app.render(),n=>n.type?.name==='ActionsMenu').props.items.find(i=>i.label==='Revert changes').run();
+  assert.equal(app.browser().config.pageTitle,savedFixture.name);
+  assert.equal(app.find(app.render(),n=>n.props?.className==='vf-unsaved'),undefined);
+  app.bar().apply(rules,title);
+  app.find(app.render(),n=>n.type==='button'&&n.children[0]==='Save').props.onClick();
+  assert.equal(app.calls[0].args.name,title);
+  assert.equal(app.calls[0].args.filters.search,'Festival');
 });

@@ -7,51 +7,10 @@ function GenderIcon({gender}:any) {
   return h('span',{className:'sc-gender-icon',title:genderLabel(gender)},h(api.libraries.ReactFontAwesome.FontAwesomeIcon,{icon:icons[name],className:'gender-icon','data-gender':gender,'aria-label':genderLabel(gender)}));
 }
 const button = (text: any, click: () => void, props: any = {}) => h('button', {type: 'button', className: 'btn btn-secondary btn-sm', onClick: click, ...props}, text);
-function MatchSwitch({kind,value,onChange}:any) {
-  return h('div',{className:'sc-match-switch'},h('span',null,'Any'),
-    h('button',{type:'button',role:'switch','aria-label':`${kind} match mode`,'aria-checked':value==='all',title:'Match any or all selected',className:'sc-match-track',onClick:()=>onChange(value==='all'?'any':'all')},h('span',{className:'sc-match-thumb'})),h('span',null,'All'));
-}
 
-function FacetDropdown({ kind, plural = kind + 's', count, search, onSearch, menuRef, trigger, children }: any) {
-  const open = search !== undefined;
-  const label = 'Filter by ' + plural;
-  const summary = count ? count + ' ' + (count === 1 ? plural.slice(0, -1) : plural) + ' selected' : '';
-  const prompt = trigger ? 'Search ' + plural : label;
-  const input = h('input', {
-    className: 'form-control', placeholder: prompt, value: open ? search : summary,
-    'aria-label': prompt, autoComplete: 'off', autoFocus: !!trigger,
-    'aria-expanded': trigger ? undefined : open,
-    onFocus: () => { if (!open) onSearch(''); },
-    onClick: () => { if (!open) onSearch(''); },
-    onChange: (e: any) => onSearch(e.target.value),
-  });
+function PickerGenders({genders, excluded, setExcluded}:any) {
+  const label='Performer genders', genderNoun='performers';
   return h('div', {
-    className: 'sc-facet-dropdown',
-    onBlur: (e: any) => { if (!trigger && !e.currentTarget.contains(e.relatedTarget)) onSearch(); },
-    onKeyDown: (e: any) => {
-      if (e.key === 'Escape' && open) {
-        e.stopPropagation();
-        e.currentTarget.firstElementChild.focus({ preventScroll: true });
-        onSearch();
-      }
-    },
-  },
-    trigger ? h('button', {
-      type: 'button', className: 'sc-facet-trigger', 'aria-label': label, 'aria-expanded': open,
-      'aria-description': summary, onClick: () => onSearch(open ? undefined : ''),
-    }, trigger) : input,
-    h('div', {
-      className: 'sc-facet-dropdown-menu', hidden: !open, ref: menuRef,
-      onMouseDown: (e: any) => {
-        if (e.target.closest('label') || !e.target.closest('button,input,select,textarea,a,[tabindex]'))
-          e.preventDefault();
-      },
-    }, trigger ? open && children(input) : children),
-  );
-}
-
-function facetMenu({ kind, searchField, options, mode, changeMode, genders, excluded, setExcluded, genderLabel: label, genderNoun }: any) {
-  const controls = kind === 'performer' && h('div', {
     className: 'sc-gender-toggles', role: 'group', 'aria-label': label,
   },
     ...genders.map((g: string) => {
@@ -73,14 +32,8 @@ function facetMenu({ kind, searchField, options, mode, changeMode, genders, excl
         });
     })),
   );
-  return h('div', { className: 'sc-facet-body' },
-    h('div', { className: 'sc-facet-controls' }, searchField, controls,
-      kind !== 'studio' && h(MatchSwitch, { kind, 'aria-label': kind + ' match mode', value: mode, onChange: changeMode })),
-    options,
-  );
 }
 
-const facetCheckbox = (checked: boolean, onChange: () => void) => h('input', { type: 'checkbox', checked, onChange });
 // Each studio's descendants occupy a single range, even when names repeat across branches.
 function studioTree(studios: any[]) {
   const byId = new Map<string, any>(studios.map(row => [row.id, { ...row, depth: undefined }]));
@@ -105,30 +58,21 @@ function studioTree(studios: any[]) {
     const row = byId.get(id);
     return row ? rows.slice(row.start, row.end).map(item => item.id) : [id];
   }
-  function checkbox(id: string, selected: Set<string>, change: (ids: string[]) => void) {
-    const ids = branch(id), checked = ids.every(key => selected.has(key));
-    const mixed = !checked && ids.some(key => selected.has(key));
-    return h('input', { type: 'checkbox', checked, 'aria-checked': mixed ? 'mixed' : checked,
-      ref: (node: any) => { if (node) node.indeterminate = mixed; },
-      onChange: () => {
-        const next = new Set(selected);
-        ids.forEach(key => checked ? next.delete(key) : next.add(key));
-        change([...next]);
-      },
-    });
-  }
-  return { rows, byId, branch, checkbox };
+  return { rows, byId, branch };
 }
 
-function facetOptions(rows: any[], kind: string, checkbox: (row: any) => any, detail: (row: any) => any, footer?: any, onScroll?: any) {
-  return h('div', { className: 'sc-facet-options', 'data-kind': kind, onScroll },
-    ...rows.map(row => h('label', {
-      key: row.id, 'data-depth': row.depth, style: row.depth ? { paddingLeft: 12 + row.depth * 16 } : undefined,
-    }, checkbox(row),
-    h('span', null, kind === 'performer' && h(GenderIcon, { gender: row.gender }),
-      row.name,
-      row.disambiguation && ' (' + row.disambiguation + ')'),
-    detail(row))),
-    footer,
-  );
+function searchStudios(rows: any[], query: string) {
+  if (!query) return rows;
+  const term = query.toLocaleLowerCase(), visible = new Set(), path: any[] = [];
+  let end = 0;
+  for (const row of rows) {
+    path.length = row.depth;
+    path.push(row);
+    if (row.start < end) visible.add(row);
+    else if (row.name.toLocaleLowerCase().includes(term)) {
+      path.forEach(parent => visible.add(parent));
+      end = row.end;
+    }
+  }
+  return rows.filter(row => visible.has(row));
 }

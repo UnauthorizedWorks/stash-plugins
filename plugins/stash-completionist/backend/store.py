@@ -4,6 +4,7 @@ import json
 import sqlite3
 import time
 import uuid
+from datetime import date
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
@@ -24,6 +25,67 @@ def encode(value):
 
 
 STATUSES = ('available', 'wishlisted', 'ignored', 'unreviewed')
+ENTITIES = ('performer', 'studio', 'tag')
+PREDICATES = ('search', 'rules', *ENTITIES, *(kind + '_exclude' for kind in ENTITIES))
+FIELDS = {
+    'title': "NULLIF(json_extract(s.metadata,'$.title'),'') COLLATE NOCASE",
+    'details': "NULLIF(json_extract(s.metadata,'$.details'),'') COLLATE NOCASE",
+    'code': "NULLIF(json_extract(s.metadata,'$.code'),'') COLLATE NOCASE",
+    'duration': "CAST(NULLIF(json_extract(s.metadata,'$.duration'),'') AS REAL)",
+    'date': "NULLIF(s.date,'')",
+}
+COMPARISONS = {'EQUALS': '=', 'NOT_EQUALS': '!=', 'LESS_THAN': '<', 'GREATER_THAN': '>'}
+
+
+def catalog_rules(rules, legacy_title):
+    if not isinstance(rules, list):
+        raise ValueError('Invalid filter rules')
+    seen = {'title'} if legacy_title else set()
+    result = []
+    for rule in rules:
+        if not isinstance(rule, dict):
+            raise ValueError('Invalid filter rule')
+        field, op = rule.get('field'), rule.get('op')
+        if not isinstance(field, str) or field not in FIELDS or field in seen:
+            raise ValueError('Unknown or repeated filter field')
+        seen.add(field)
+        row = dict(field=field, op=op)
+        result.append(row)
+        if op in ('IS_NULL', 'NOT_NULL'):
+            continue
+        ordered = field in ('date', 'duration')
+        if op not in ('EQUALS', 'NOT_EQUALS') and op not in (
+                ('GREATER_THAN', 'LESS_THAN', 'BETWEEN') if ordered else ('INCLUDES', 'EXCLUDES')):
+            raise ValueError('Invalid filter comparison')
+        for key in ('value', 'value2') if op == 'BETWEEN' else ('value',):
+            value = rule.get(key)
+            if field == 'duration':
+                if type(value) is not int or not 0 <= value <= 2147483647:
+                    raise ValueError('Expected duration in seconds')
+            elif not isinstance(value, str) or not value.strip() or len(value) > 300:
+                raise ValueError('Invalid filter value')
+            elif field == 'date' and date.fromisoformat(value).isoformat() != value:
+                raise ValueError('Expected YYYY-MM-DD')
+            row[key] = value
+        if op == 'BETWEEN' and row['value2'] < row['value']:
+            raise ValueError('Invalid filter range')
+    return result
+
+
+def scalar_predicate(rule, args):
+    # Field expressions and operators are allowlisted. User input is always bound.
+    column, op = FIELDS[rule['field']], rule['op']
+    if op in ('IS_NULL', 'NOT_NULL'):
+        return column + (' IS NULL' if op == 'IS_NULL' else ' IS NOT NULL')
+    args.append(rule['value'])
+    if op == 'BETWEEN':
+        args.append(rule['value2'])
+        return column + ' BETWEEN ? AND ?'
+    if op in ('INCLUDES', 'EXCLUDES'):
+        return f"instr(lower({column}),lower(?)) " + ('> 0' if op == 'INCLUDES' else '= 0')
+    return f"{column} {COMPARISONS[op]} ?"
+
+
 OWNED = 'EXISTS(SELECT 1 FROM availability a WHERE a.source=s.source AND a.scene=s.id)'
 MEMBERS = 'JOIN memberships m ON m.source=s.source AND m.scene=s.id'
 COUNTS = """COUNT(*) FILTER (WHERE status='available') k,
@@ -108,15 +170,22 @@ class Store:
     def filters(self, f):
         f = f or {}
         clean = {}
-        for kind in ('performer', 'studio', 'tag'):
-            ids = f.get(kind, [])
-            if not isinstance(ids, list) or len(ids) > 100:
-                raise ValueError('Invalid filter selection')
-            clean[kind] = list(dict.fromkeys(str(x) for x in ids))
+        for kind in ENTITIES:
+            for key in (kind, kind + '_exclude'):
+                ids = f.get(key, [])
+                if not isinstance(ids, list) or len(ids) > 100:
+                    raise ValueError('Invalid filter selection')
+                if ids or key == kind:
+                    clean[key] = list(dict.fromkeys(str(x) for x in ids))
+            if set(clean[kind]).intersection(clean.get(kind + '_exclude', [])):
+                raise ValueError('Cannot both include and exclude an item')
         clean.update({k: f.get(k, 'any') if f.get(k) in ('any', 'all') else 'any' for k in ('performer_mode', 'tag_mode')})
         clean['studio_descendants'] = bool(f.get('studio_descendants', True))
         clean['hide_ignored'] = bool(f.get('hide_ignored', False))
         clean['search'] = str(f.get('search', ''))[:300]
+        rules = catalog_rules(f.get('rules', []), clean['search'])
+        if rules:
+            clean['rules'] = rules
         clean['status'] = f.get('status', '') if f.get('status') in (*STATUSES, 'missing') else ''
         if 'statuses' in f:
             statuses = f['statuses']
@@ -133,15 +202,23 @@ class Store:
             scope, clauses, args = 'scenes s', ["s.preference='wishlisted'", 'NOT ' + OWNED], []
             status = "'wishlisted'"
         else:
-            index = '' if 'metadata' in field else 'INDEXED BY scene_summary'
+            index = '' if 'metadata' in field or f.get('rules') else 'INDEXED BY scene_summary'
             scope = f'scenes s {index} {MEMBERS}'
             clauses, args = ['m.tracker=?'], [tracker]
             status = f"CASE WHEN {OWNED} THEN 'available' ELSE s.preference END"
-        for kind in ('performer', 'studio', 'tag'):
+        for rule in f.get('rules', []):
+            clauses.append(scalar_predicate(rule, args))
+        for kind in ENTITIES:
+            ek = 'studio_tree' if kind == 'studio' and f['studio_descendants'] else kind
+            excluded = f.get(kind + '_exclude')
+            if excluded:
+                marks = ','.join('?' for _ in excluded)
+                clauses.append(f'NOT EXISTS (SELECT 1 FROM entities e WHERE e.source=s.source '
+                               f'AND e.scene=s.id AND e.kind=? AND e.id IN ({marks}))')
+                args.extend([ek, *excluded])
             ids = f[kind]
             if not ids:
                 continue
-            ek = 'studio_tree' if kind == 'studio' and f['studio_descendants'] else kind
             marks = ','.join('?' for _ in ids)
             count = len(ids) if f.get(kind + '_mode') == 'all' else 1
             if source is not None:
@@ -224,6 +301,10 @@ class Store:
             row['local_ids'] = json.loads(row['local_ids'])
         return {'scenes': rows, 'total': total, 'counters': counters}
 
+    def match_count(self, tracker, filters):
+        sql, args, visible = self.matches(tracker, filters)
+        return self.one(f"SELECT COUNT(*) n FROM ({sql}) WHERE {visible}", args)['n']
+
     def review_count(self, tracker, filters):
         sql, args, visible = self.matches(tracker, filters)
         return self.one(f"SELECT COUNT(*) n FROM ({sql}) WHERE {visible} AND status!='available'", args)['n']
@@ -247,8 +328,16 @@ class Store:
             result = self.db.execute(f'UPDATE scenes SET preference=? WHERE rowid IN (SELECT rid FROM ({sql}) WHERE {where})', [preference, *args])
         return result.rowcount
 
-    def facets(self, tracker, filters=None):
+    def facets(self, tracker, filters=None, kind=None):
         sql, args, _ = self.matches(tracker, filters)
+        if kind is not None and kind not in ENTITIES:
+            raise ValueError('Unknown picker')
+        # A picker needs one kind. Restrict the indexed join before grouping to
+        # avoid reading thousands of unrelated names and studio metadata blobs.
+        types = "e.kind IN ('performer','studio_tree','tag')"
+        if kind:
+            types = 'e.kind=?'
+            args.append('studio_tree' if kind == 'studio' else kind)
         # Resolve availability before the entity join. Group on the covering
         # index, then fetch names and studio chains once per group.
         rows = self.rows(f"""SELECT e.kind,e.id,e.name,e.gender,k,m,n,total,
@@ -256,7 +345,7 @@ class Store:
                 (SELECT json_extract(metadata,'$.studio') FROM scenes WHERE rowid=g.rid) END studio
             FROM (SELECT e.rowid entity,m.rid,{COUNTS}
                   FROM ({sql} LIMIT -1) m JOIN entities e ON e.source=m.source AND e.scene=m.id
-                  WHERE e.kind IN ('performer','studio_tree','tag') GROUP BY e.kind,e.id) g
+                  WHERE {types} GROUP BY e.kind,e.id) g
             JOIN entities e ON e.rowid=g.entity ORDER BY e.kind,total DESC,e.name""", args)
         for row in rows:
             studio = row.pop('studio')

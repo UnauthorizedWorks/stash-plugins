@@ -116,7 +116,7 @@ class Store:
                 self.query("UPDATE folders SET parent=? WHERE id=?", target, entry)
             for entry in views:
                 changed = self.query("UPDATE views SET folder=? WHERE kind=? AND id=?", target, kind, entry)
-                need(changed.rowcount, "Unknown saved view.")
+                need(changed.rowcount, "Unknown tier list.")
         elif op != "library":
             folder = op.endswith("Folder")
             table = "folders" if folder else "views"
@@ -287,7 +287,7 @@ class Store:
             return self.library(a, kind)
         view = a.get("view", "all")
         if view not in ("all", "draft"):
-            need(self.one("SELECT 1 FROM views WHERE kind=? AND id=?", kind, view), "View was removed.")
+            need(self.one("SELECT 1 FROM views WHERE kind=? AND id=?", kind, view), "Tier list was removed.")
         if op == "revision":
             return dict(self.one("SELECT rev FROM boards WHERE kind=?", kind))
         board = self.one("SELECT * FROM boards WHERE kind=?", kind)
@@ -306,12 +306,18 @@ class Store:
             order = a.get("order", "")
             need(isinstance(order, str) and (not order or order.removeprefix("-") in SORTS[kind]),
                  "Invalid candidate order.")
-            if op == "sort":
+            # Applying a filter creates a separate working board. The previous
+            # draft may belong to a different saved view with a different sort.
+            origin = a.get("orderFrom") if op == "open" and view == "draft" else None
+            if origin:
+                need(order == self.order(kind, origin), "Source order changed. Reload this tier list.")
+            new_order = bool(origin and order != self.order(kind, view))
+            if op == "sort" or new_order:
                 self.query("INSERT OR REPLACE INTO candidate_orders VALUES(?,?,?)", kind, view, order)
             else:
-                need(order == self.order(kind, view), "Candidate order changed. Reload this view.")
+                need(order == self.order(kind, view), "Candidate order changed. Reload this tier list.")
             signature = a["signature"]
-            need(isinstance(signature, str) and len(signature) <= 200000, "Invalid view.")
+            need(isinstance(signature, str) and len(signature) <= 200000, "Invalid tier list.")
             # Dict order preserves Stash's sort. A shuffled draw only needs a set.
             ids = map(item, a["ids"])
             eligible = dict.fromkeys(ids) if order else set(ids)
@@ -321,7 +327,7 @@ class Store:
                     eligible.pop(key, None)
             else:
                 eligible.difference_update(ranked)
-            restart = not session or session["signature"] != signature
+            restart = new_order or not session or session["signature"] != signature
             if restart:
                 hand, deferred = [], []
             else:
@@ -363,7 +369,7 @@ class Store:
             if not hand and (restart or op in ("next", "sort") or (bag and session["bag"] == "[]")):
                 hand, bag = bag[:BATCH], bag[BATCH:]
             contents = (signature, encode(hand), encode(bag), encode(deferred))
-            if op == "sort" or not session or contents != tuple(session[k] for k in ("signature", "hand", "bag", "deferred")):
+            if op == "sort" or restart or contents != tuple(session[k] for k in ("signature", "hand", "bag", "deferred")):
                 generation += 1
                 self.query("INSERT OR REPLACE INTO sessions VALUES(?,?,?,?,?,?,?)",
                            kind, view, signature, generation, *contents[1:])

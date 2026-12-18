@@ -486,7 +486,7 @@ function Board({ kind, board, visible, playTimes, act, busy, opening, saving, sh
         'div',
         {
           className: tier.name.length > 4 ? 'tm-label tm-long-label' : 'tm-label',
-          title: tier.name + ' · ' + range,
+          title: tier.name + ', ' + range,
           tabIndex: 0,
           style: { background: tier.color, color: contrast(tier.color) },
         },
@@ -533,7 +533,7 @@ function Board({ kind, board, visible, playTimes, act, busy, opening, saving, sh
           },
           icon('GripVertical'),
           h('span', { className: field === 'name' || field === 'title' ? 'tm-sorted-title' : '' }, title),
-          value && h('div', { className: 'tm-sort-value', title: sortLabel + ' · ' + value },
+          value && h('div', { className: 'tm-sort-value', title: sortLabel + ', ' + value },
             h('small', null, field === 'created_at' ? 'Added' : sortLabel), h('strong', null, value)),
         ),
         btn('Skip ' + title, () => act('skip', { item: id }), 'Forward', '', locked, true),
@@ -655,23 +655,26 @@ function Board({ kind, board, visible, playTimes, act, busy, opening, saving, sh
             h('strong', null, dragging && !board.hand.includes(dragging) ? 'Drop here to unplace' : 'Candidates'),
             h('span', { className: 'tm-count' }, pending && !hand.length ? '…' : hand.length),
           ),
-          h('div', { className: 'tm-docks', role: 'group', 'aria-label': 'Candidate position' },
+          canDock && h('div', { className: 'tm-docks', role: 'group', 'aria-label': 'Candidate position' },
             ...['left', 'bottom', 'right'].map((pos) => {
               const name = 'Dock candidates ' + pos;
-              const disabled = pos !== 'bottom' && !canDock;
               return h('button', {
-                key: pos, type: 'button', className: 'tm-pos-' + pos, disabled,
+                key: pos, type: 'button', className: 'tm-pos-' + pos,
                 'aria-label': name, 'aria-pressed': dock === pos,
-                title: disabled ? 'Widen the board to dock on the side' : name,
+                title: name,
                 onClick: () => changeDock(pos),
               });
             }),
           ),
+          canDock && h('label', { className: 'tm-dock-picker tm-pos-' + dock, title: 'Candidate position' },
+            select(dock, [['left','Left'],['bottom','Bottom'],['right','Right']], changeDock,
+              { 'aria-label': 'Dock candidates', className: 'tm-dock-select' }),
+          ),
           !closed && h('div', { className: 'tm-order' },
-            h('label', null, 'Sort by',
+            h('label', null, h('span', null, 'Sort by'),
               select(field, orders, (key) =>
                 draw(key && key !== 'title' && key !== 'name' ? '-' + key : key),
-                { 'aria-label': 'Sort candidates', disabled: locked, className: 'tm-sort' }),
+                { 'aria-label': 'Sort candidates', title: 'Sort by ' + sortLabel, disabled: locked, className: 'tm-sort' }),
             ),
             field && sortDirection(descending, () => draw(descending ? field : '-' + field), locked),
           ),
@@ -683,7 +686,7 @@ function Board({ kind, board, visible, playTimes, act, busy, opening, saving, sh
               if (board.back === 'single') restore.current = { generation: board.generation, ids: new Set(hand) };
               else strip.current?.scrollTo({ left: 0, top: 0 });
               act('unskip', {});
-            }, 'Undo', 'tm-back', locked),
+            }, 'Undo', 'tm-back', locked, 'adaptive'),
             btn(
               pending ? 'Next 25' : board.remaining
                 ? 'Next 25'
@@ -695,7 +698,7 @@ function Board({ kind, board, visible, playTimes, act, busy, opening, saving, sh
               () => draw(),
               board.remaining ? order ? 'ArrowRight' : 'Shuffle' : 'RotateRight',
               'tm-primary',
-              busy || opening || (saving && !board.upcoming?.length),
+              busy || opening || (saving && !board.upcoming?.length), 'adaptive',
             ),
           ),
         ),
@@ -717,7 +720,7 @@ function Board({ kind, board, visible, playTimes, act, busy, opening, saving, sh
                     ? 'Only skipped candidates remain.'
                     : count
                       ? 'All matching items ranked.'
-                      : 'No matches for this view.',
+                      : 'No matches for this tier list.',
                 !visible.size && btn('Edit filters', showFilters, 'Filter'),
               ),
           ),

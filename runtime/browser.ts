@@ -1,9 +1,14 @@
 // Shared library browser. An adapter supplies the entries and owns navigation
 // and mutations. Folder IDs and saved IDs are stable across renames and moves.
+const listNoun = pluginId === 'stash-tier-maker' ? 'tier list' : 'view';
+const listLabel = listNoun[0].toUpperCase()+listNoun.slice(1);
 type LibraryEntry = {
   id: string; group: string; name: string; parent?: string | null;
   directory?: boolean; subjects?: ArtSubject[]; search?: string;
-  detail?: string; complete?: boolean; partial?: boolean; active?: boolean;
+  // Special entries are read-only. Their children reference the original
+  // entries without changing the index of real parents or search results.
+  special?: {icon:any; links?:LibraryEntry[]; empty?:string};
+  detail?: string; meter?: any; complete?: boolean; partial?: boolean; active?: boolean;
 };
 type LibraryGroup = {
   id: string; label: string; glyph: string; fixed?: LibraryEntry;
@@ -11,10 +16,10 @@ type LibraryGroup = {
 };
 type LibraryPath = Record<string, string>;
 type LibraryConfig = {
-  title: string; home: boolean; ready: boolean; locked: boolean;
+  title: string; pageTitle?: string; home: boolean; ready: boolean; locked: boolean;
   entries: LibraryEntry[]; groups: LibraryGroup[]; path: LibraryPath;
   navigate: (path: LibraryPath, replace?: boolean) => void;
-  open: (entry: LibraryEntry) => void;
+  open: (entry: LibraryEntry, via?: string) => void;
   switchTab?: (tab:string) => void;
   change: (op: string, args: any) => Promise<void>;
 };
@@ -36,9 +41,12 @@ const libraryCollator = new Intl.Collator(undefined, { numeric: true, sensitivit
 function libraryIndex(entries: LibraryEntry[], reverse = false) {
   const byId = new Map(entries.map(x => [x.id, x]));
   const children = new Map<string, LibraryEntry[]>();
-  const sort = (a: LibraryEntry, b: LibraryEntry) => Number(!!b.directory) - Number(!!a.directory)
+  // Keep pinned files above expandable virtual folders in either sort direction.
+  const rank = (x: LibraryEntry) => x.special ? (x.directory ? 1 : 0) : (x.directory ? 2 : 3);
+  const sort = (a: LibraryEntry, b: LibraryEntry) => rank(a) - rank(b)
     || (reverse ? -1 : 1) * libraryCollator.compare(a.name, b.name);
   for (const x of entries) {
+    if(x.special?.links)children.set(x.id,[...x.special.links]);
     const key = x.parent && byId.get(x.parent)?.directory ? x.parent : x.group;
     if (!children.has(key)) children.set(key, []);
     children.get(key)!.push(x);
@@ -67,12 +75,12 @@ function moveRoots(index: BrowserIndex, ids: string[]) {
   // Moving a folder already takes all selected descendants along with it.
   const selected = new Set(ids);
   return ids.map(id => index.byId.get(id)).filter((x): x is LibraryEntry =>
-    !!x && !index.trail(x.parent).some(parent => selected.has(parent.id)));
+    !!x && !x.special && !index.trail(x.parent).some(parent => selected.has(parent.id)));
 }
 function canFile(index: BrowserIndex, items: LibraryEntry[], group: string, target: string) {
-  if (!items.length || items.some(x => x.group !== group)) return false;
+  if (!items.length || items.some(x => x.special || x.group !== group)) return false;
   const folder = target && index.byId.get(target);
-  if (target && (!folder || !folder.directory || folder.group !== group)) return false;
+  if (target && (!folder || !folder.directory || folder.special || folder.group !== group)) return false;
   const ancestors = new Set(index.trail(target).map(f => f.id));
   return !items.some(x => ancestors.has(x.id)) && items.some(x => (x.parent || '') !== target);
 }
@@ -106,11 +114,16 @@ function sidebarCollapsed() {
   } catch {}
   return window.innerWidth < 900;
 }
+// Store exceptions to the default. Virtual folders start closed so links
+// don't duplicate the whole collection when a tree first opens.
+function isFolded(item:LibraryEntry, toggles:Set<string>) {
+  return item.special ? !toggles.has('open:'+item.id) : toggles.has(item.id);
+}
 function foldedFolders(): Set<string> {
   try {
     const legacy = pluginId === 'stash-tier-maker' ? 'tm-sidebar-folders' : 'stash-completionist.closedFolders';
     const ids = JSON.parse(getBrowserSetting('folded') ?? localStorage.getItem(legacy) ?? '[]');
-    if (Array.isArray(ids)) return new Set(ids.filter(id => typeof id === 'string' && /^[a-f0-9-]{32,36}$/.test(id)));
+    if (Array.isArray(ids)) return new Set(ids.filter(id => typeof id === 'string' && /^(?:[a-f0-9-]{32,36}|open:[\w-]+)$/.test(id)));
   } catch {}
   return new Set();
 }
@@ -131,6 +144,15 @@ function Sidebar({ ready, children, scope = '', className, ...props }: any) {
 }
 function libraryIcon(key: string, size = 17) {
   const paths: Record<string,string> = {
+    lock:'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3',
+    tag:'M3 3h8l10 10-8 8L3 11zM8 8h.1',
+    calendar:'M3 5h18v16H3zM7 3v4M17 3v4M3 10h18',
+    clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 7v5l4 2',
+    text:'M4 5h16M4 12h16M4 19h10',
+    star:'m12 3 3 6 6 1-4.5 4.5 1 6-5.5-3-5.5 3 1-6L3 10l6-1z',
+    count:'M10 3 6 21M18 3l-4 18M4 9h17M3 15h17',
+    filter:'M3 4h18l-7 8v7l-4 2v-9z',
+    pen:'M16 4l4 4M3 21l5-1L21 7a2 2 0 0 0 0-3l-1-1a2 2 0 0 0-3 0L4 16z',
     tree:'M4 3v15h5M4 7h5M10 4h10v6H10zM10 15h10v6H10z',
     covers:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
     right:'m9 6 6 6-6 6', down:'m6 9 6 6 6-6', check:'m4 12 5 5L20 6',
@@ -155,6 +177,35 @@ function libraryIcon(key: string, size = 17) {
 function lbButton(label: string, action: any, glyph: string, extra: any = {}) {
   return h('button', { type:'button', title:label, 'aria-label':label, className:'lb-btn', onClick:action, ...extra }, libraryIcon(glyph));
 }
+function EditableTitle({ title, locked, rename }: { title:string; locked:boolean; rename:(name:string)=>void }) {
+  const [editing, edit] = useState(false);
+  if (!editing)
+    return h('button', {
+      type: 'button', className: 'lb-rename', disabled: locked,
+      title: 'Click to rename '+listNoun, onClick: () => edit(true),
+    }, h('span', null, title), libraryIcon('pen', 14));
+  return h('input', {
+    className: 'lb-rename-input',
+    'aria-label': listLabel+' name',
+    autoFocus: true,
+    maxLength: 120,
+    defaultValue: title,
+    onFocus: (e: any) => e.currentTarget.select(),
+    onKeyDown: (e: any) => {
+      if (e.nativeEvent?.isComposing || !['Escape', 'Enter'].includes(e.key)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === 'Escape') e.currentTarget.value = title;
+      e.currentTarget.blur();
+    },
+    onBlur: (e: any) => {
+      const name = e.currentTarget.value.trim();
+      edit(false);
+      if (name && name !== title) rename(name);
+    },
+  });
+}
+
 function LayoutPicker({side, mode, change}: any) {
   const [open,set] = useState(false), picker=useRef(null);
   useEffect(()=>{
@@ -178,7 +229,7 @@ function LibraryDivider({width, save}: any) {
   const clamp = (n:number) => Math.round(Math.max(208, Math.min(n, 560, window.innerWidth * .48)));
   return h('div',{className:'lb-divider',role:'separator','aria-orientation':'vertical',tabIndex:0,
     'aria-label':'Resize sidebar','aria-valuenow':clamp(width),'aria-valuemin':208,'aria-valuemax':clamp(560),
-    title:'Drag to resize · Double-click to reset',
+    title:'Drag to resize or double-click to reset',
     onDoubleClick:()=>save('268'),
     onKeyDown:(e:any)=>{
       if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
@@ -223,10 +274,19 @@ function useLibraryBrowser(config: LibraryConfig) {
   const locked = working || config.locked || !config.ready;
   const path = config.path;
   const here = (group:string) => index.byId.get(path[group])?.group === group && index.byId.get(path[group])?.directory ? path[group] : '';
+  const page = config.home
+    ? path.tab === 'trackers' ? 'Trackers' : config.groups.map(g=>index.byId.get(here(g.id))?.name).filter(Boolean).join(', ')
+    : config.pageTitle;
+  usePluginTitle(config.title, page);
   function fold(ids: string[], close: boolean) {
     setFolded((prev:Set<string>)=>{
       const next = new Set(prev);
-      for(const id of ids) close ? next.add(id) : next.delete(id);
+      for(const id of ids) {
+        const special=index.byId.get(id)?.special;
+        const key=special?'open:'+id:id;
+        if(special?!close:close)next.add(key);
+        else next.delete(key);
+      }
       return next;
     });
   }
@@ -258,6 +318,9 @@ function useLibraryBrowser(config: LibraryConfig) {
     };
   },[]);
   useEffect(()=>{ clearSelection(); setFailure(''); },[libraryQuery(path),config.home,order]);
+  function createView(group:string){
+    adapter.current.groups.find((g:LibraryGroup)=>g.id===group)?.createView?.();
+  }
   function navigate(next:LibraryPath,replace=false) {
     clearSelection();
     adapter.current.navigate(next,replace);
@@ -269,7 +332,7 @@ function useLibraryBrowser(config: LibraryConfig) {
     navigate(next);
     if(window.innerWidth<=720)setCollapsed('true');
   }
-  function choose(e:any, x:LibraryEntry, rows:LibraryEntry[], canMove:boolean) {
+  function choose(e:any, x:LibraryEntry, rows:LibraryEntry[], canMove:boolean, via?:string) {
     if (canMove && (e?.metaKey || e?.ctrlKey || e?.shiftKey)) {
       e.preventDefault();
       const previous = selected.filter((id:string)=>index.byId.get(id)?.group===x.group);
@@ -279,18 +342,18 @@ function useLibraryBrowser(config: LibraryConfig) {
     }
     clearSelection();
     if (x.directory) visit(x.group,x.id);
-    else open(x);
+    else open(x,via);
   }
-  function open(x:LibraryEntry) {
+  function open(x:LibraryEntry, via?:string) {
     if(window.innerWidth<=720)setCollapsed('true');
-    if(!x.active)adapter.current.open(x);
+    if(!x.active || via || index.byId.get(here(x.group))?.special)adapter.current.open(x,via);
   }
   function promptFor(action:string, group:string, item?:LibraryEntry, parent='') {
     setFailure('');
     show({action,group,item,parent,ids:item?[item.id]:selected});
   }
   async function mutate(action:string, group:string, args:any) {
-    if(locked)return;
+    if(locked||index.byId.get(args.folder)?.special||index.byId.get(args.id)?.special)return;
     setWorking(true); setFailure('');
     try {
       await adapter.current.change(action,{...args,kind:group});
@@ -308,7 +371,7 @@ function useLibraryBrowser(config: LibraryConfig) {
       folders:items.filter(x=>x.directory).map(x=>x.id),views:items.filter(x=>!x.directory).map(x=>x.id)});
   }
   function startDrag(e:any, x:LibraryEntry) {
-    if(locked){e.preventDefault();return;}
+    if(locked||x.special){e.preventDefault();return;}
     const ids=selected.includes(x.id)?selected:[x.id];
     const items=moveRoots(index,ids);
     if(!items.length)return;
@@ -334,6 +397,7 @@ function useLibraryBrowser(config: LibraryConfig) {
     scroll.current={node,speed,frame:requestAnimationFrame(tick)};
   }
   function drop(group:string, target='', expand?:()=>void) {
+    if(index.byId.get(target)?.special)return {};
     const over=(e:any)=>{
       if(locked||!drag.current||!canFile(index,drag.current,group,target))return;
       e.preventDefault(); e.dataTransfer.dropEffect='move';
@@ -357,7 +421,7 @@ function useLibraryBrowser(config: LibraryConfig) {
   }
   const expand = collapsed==='true' && lbButton('Show sidebar',()=>setCollapsed('false'),'panel',{'aria-expanded':false});
   return {config,index,locked,here,sidebar,setSidebar,home,setHome,width,setWidth,order,setOrder,
-    hidden:collapsed==='true',setCollapsed,folded,fold,selected,clearSelection,visit,choose,navigate,open,
+    hidden:collapsed==='true',setCollapsed,folded,fold,selected,clearSelection,visit,choose,navigate,open,createView,
     promptFor,dialog,show,working,failure,setFailure,move,mutate,startDrag,finishDrag,autoScroll,stopScroll,drop,expand};
 }
 type LibraryBrowser = ReturnType<typeof useLibraryBrowser>;
@@ -377,7 +441,7 @@ function LibraryDialog({browser:b}: {browser:LibraryBrowser}) {
   const items=moveRoots(b.index,ids);
   const title=action==='move'?(items.length===1?'Move “'+items[0].name+'”':'Move '+items.length+' items')
     :action==='create'?'New folder':action==='remove'?'Remove “'+item.name+'”?'
-    :action==='actions'?item.name:item.directory?'Rename folder':'Rename saved view';
+    :action==='actions'?item.name:item.directory?'Rename folder':'Rename '+listNoun;
   function close(){if(!b.working){b.show(null);b.setFailure('');}}
   const submit=(e:any)=>{
     e.preventDefault();
@@ -385,7 +449,7 @@ function LibraryDialog({browser:b}: {browser:LibraryBrowser}) {
     else b.mutate(action, group, {id:item?.id,folder:parent,name:name.trim()});
   };
   const change=(next:string)=>b.promptFor(next,group,item,next==='create'?item.id:'');
-  const choices = action==='move' ? [...b.index.byId.values()].filter((x:any)=>x.directory && x.group===group)
+  const choices = action==='move' ? [...b.index.byId.values()].filter((x:any)=>x.directory && !x.special && x.group===group)
     .map((x:any)=>[x.id,b.index.trail(x.id).map((f:any)=>f.name).join(' / ')])
     .sort((a,b)=>libraryCollator.compare(a[1],b[1])) : [];
   const root=b.config.groups.find(g=>g.id===group)?.label;
@@ -430,22 +494,33 @@ function libraryTab(b:LibraryBrowser, tab:string, label:string) {
     onClick:()=>b.config.switchTab?.(tab),...(!tab?b.drop('saved'):{} )},label);
 }
 function visibleEntries(index:BrowserIndex, group:string, folder:string, tree:boolean, folded:Set<string>, search:string) {
+  const links=index.byId.get(folder)?.special?.links;
   if(search) {
-    return [...index.byId.values()].filter(x=>x.group===group&&[x.name,x.search,...(x.subjects||[]).flatMap(s=>
+    return (links?[...links]:[...index.byId.values()]).filter(x=>x.group===group&&[x.name,x.search,...(x.subjects||[]).flatMap(s=>
       [s.name,artCache.get(artKey(s))?.record?.name])].filter(Boolean).join(' ').toLocaleLowerCase().includes(search))
-      .sort(index.sort).map(x=>({x,depth:0}));
+      .sort(index.sort).map(x=>({x,depth:0,via:links?folder:undefined}));
   }
-  const rows:{x:LibraryEntry,depth:number}[]=[];
-  const stack=(index.children.get(tree?group:folder||group)||[]).map(x=>({x,depth:0})).reverse();
+  type Row={x:LibraryEntry;depth:number;via?:string};
+  const rows:Row[]=[];
+  const root=tree?group:folder||group;
+  const stack:Row[]=(index.children.get(root)||[]).map(x=>({x,depth:0,via:index.byId.get(root)?.special?root:undefined})).reverse();
   while(stack.length) {
     const row=stack.pop()!;
     rows.push(row);
-    if(tree && row.x.directory && !folded.has(row.x.id)) {
+    if(tree && row.x.directory && !isFolded(row.x,folded)) {
       const children=index.children.get(row.x.id)||[];
-      for(let i=children.length-1;i>=0;i--)stack.push({x:children[i],depth:row.depth+1});
+      const via=row.x.special?row.x.id:undefined;
+      for(let i=children.length-1;i>=0;i--)stack.push({x:children[i],depth:row.depth+1,via});
     }
   }
   return rows;
+}
+
+function entryArt(x:LibraryEntry, tree:boolean, open:boolean, glyph:string) {
+  if(!x.directory&&!x.special)return h(LibraryArt,{subjects:x.subjects,small:tree,glyph});
+  const symbol=x.special?.icon||libraryIcon(tree&&open?'open':'folder');
+  if(tree)return symbol;
+  return h('span',{className:'lb-art lb-symbol','data-count':'0','aria-hidden':true},symbol);
 }
 
 function LibraryPane({browser:b,side=false,empty}: {browser:LibraryBrowser;side?:boolean;empty?:any}) {
@@ -478,48 +553,48 @@ function LibraryPane({browser:b,side=false,empty}: {browser:LibraryBrowser;side?
     // The sidebar tree is always the full hierarchy, even inside a folder.
     const start=tree&&!side&&!search&&folder?folder:g.id;
     const rows=visibleEntries(index,start,folder,tree,b.folded,search);
-    return {g, folder, rows, order:rows.map(r=>r.x)};
+    return {g, folder, rows, order:rows.filter(r=>!r.via&&!r.x.special).map(r=>r.x)};
   }),[index,visibleGroupIds,tree,locationKey,peek,b.folded,search,revision]);
   const selected=new Set(b.selected);
   const addFolder=(g:LibraryGroup,parent:string)=>lbButton('New folder in '+(index.byId.get(parent)?.name||g.label),
     ()=>b.promptFor('create',g.id,undefined,parent),'newFolder',{disabled:b.locked});
   function renderGroup({g,folder,rows,order}:any) {
-    const canMove=!g.trackers;
+    const current=index.byId.get(folder);
+    const writable=!g.trackers&&!current?.special;
+    const activeLink=current?.special&&rows.find(({x,via}:any)=>via===folder&&x.active)?.x;
     const currentFolder=side&&tree&&!c.home ? null : b.here(g.id);
     const fixed=g.fixed && h('button',{type:'button',className:'lb-all','aria-current':g.fixed.active?'page':undefined,
       onClick:()=>b.open(g.fixed),...b.drop(g.id)},side&&libraryIcon(g.glyph),g.fixed.name,!side&&libraryIcon('right',13));
-    const row=({x,depth}:any)=>{
-      const dir=x.directory, open=dir&&!b.folded.has(x.id);
+    const row=({x,depth,via}:any)=>{
+      const canMove=!g.trackers&&!x.special&&!via;
+      const dir=x.directory, open=dir&&!isFolded(x,b.folded);
       const n=dir?(index.children.get(x.id)?.length||0):0;
-      const active=dir?currentFolder===x.id:x.active;
+      const active=dir?currentFolder===x.id:x.active&&(via?via===folder:x!==activeLink);
       const currentPath=search?[g.label,...index.trail(x.parent).map((p:any)=>p.name)].join(' / '):'';
       const subtitle=currentPath||(dir?(tree?String(n):n+(n===1?' item':' items')):x.detail);
       const edit=()=>b.promptFor('actions',g.id,x);
-      const over=dir?b.drop(g.id,x.id,()=>{
+      const over=dir&&canMove?b.drop(g.id,x.id,()=>{
         if(search)return;
         if(tree)b.fold([x.id],false);
         else setPeek((prev:LibraryPath)=>({...prev,[g.id]:x.id}));
       }):{};
-      const selectedHere=selected.has(x.id);
-      return h('div',{key:x.id, className:'lb-entry'+(dir?' lb-directory':'')+(selectedHere?' lb-selected':'')+(active?' lb-current':''),
+      const selectedHere=canMove&&selected.has(x.id);
+      return h('div',{key:via?via+':'+x.id:x.id, className:'lb-entry'+(dir?' lb-directory':'')+(selectedHere?' lb-selected':'')+(active?' lb-current':''),
           style:tree?{paddingInlineStart:Math.min(depth*16,side?72:200)+'px'}:undefined,
           onContextMenu:canMove?(e:any)=>{e.preventDefault();edit();}:undefined,...over},
         tree&&dir&&!search&&lbButton((open?'Collapse ':'Expand ')+x.name,()=>b.fold([x.id],open),open?'down':'right',
           {className:'lb-btn lb-twist','aria-expanded':open}),
-        h('button',{type:'button',className:'lb-open',title:[x.name,subtitle].filter(Boolean).join(' · '),
+        h('button',{type:'button',className:'lb-open',title:[x.name,subtitle].filter(Boolean).join(', '),
           'aria-current':active?'page':undefined,'aria-pressed':canMove?selectedHere:undefined,
-          draggable:canMove&&!b.locked,onClick:(e:any)=>b.choose(e,x,order,canMove),
-          onDragStart:(e:any)=>b.startDrag(e,x),onDragEnd:b.finishDrag},
-          dir?libraryIcon(tree&&open?'open':'folder'):h(LibraryArt,{subjects:x.subjects,small:tree,glyph:g.glyph}),
-          h('span',{className:'lb-caption'},h('span',{className:'lb-name'},x.name),
-            subtitle&&h('small',{className:currentPath?'lb-path':x.complete?'lb-done':x.partial?'lb-partial':''},subtitle))),
+          draggable:canMove&&!b.locked,onClick:(e:any)=>b.choose(e,x,order,canMove,via),
+          onDragStart:canMove?(e:any)=>b.startDrag(e,x):undefined,onDragEnd:b.finishDrag},
+          entryArt(x,tree,open,g.glyph),
+          h('span',{className:'lb-caption'+(x.meter?' lb-metered':'')},h('span',{className:'lb-name'},x.name),
+            subtitle&&h('small',{className:currentPath?'lb-path':x.complete?'lb-done':x.partial?'lb-partial':''},subtitle),
+            x.meter)),
         canMove&&lbButton('Actions for '+x.name,edit,'more',{className:'lb-btn lb-more',disabled:b.locked}));
     };
-    const folders=tree?[]:rows.filter(({x}:any)=>x.directory);
-    const views=rows.slice(folders.length);
-    const grid=(label:string,list:any[],cls:string)=>list.length>0&&h(React.Fragment,null,
-      !side&&g.id==='saved'&&h('div',{className:'lb-divider-label'},label,h('small',null,list.length)),
-      h('div',{className:'lb-grid '+cls},...list.map(row)));
+
     // After spring-loading a cover folder, the space between its children
     // remains a drop target even if the original folder tile is gone.
     const preview=peek[g.id] && b.drop(g.id,folder);
@@ -528,36 +603,38 @@ function LibraryPane({browser:b,side=false,empty}: {browser:LibraryBrowser;side?
     };
     return h('section',{key:g.id,className:'lb-group','aria-label':g.label,
       ...(preview?{onDragOver:background('onDragOver'),onDragLeave:preview.onDragLeave,onDrop:background('onDrop')}:{})},
-      h('div',{className:'lb-heading',...(canMove?b.drop(g.id):{})},
+      h('div',{className:'lb-heading',...(!g.trackers?b.drop(g.id):{})},
         !side&&libraryIcon(g.glyph),h('button',{type:'button',onClick:()=>{setQuery('');b.visit(g.id,'');}},g.label),
         h('span',{className:'lb-rule'}),!side&&fixed,
-        g.createView&&lbButton('New '+g.glyph+' view',g.createView,'plus',{disabled:b.locked}),
-        canMove&&addFolder(g,folder)),
+        g.createView&&lbButton(listNoun==='view'?'Add view':'New '+g.glyph+' tier list',()=>b.createView(g.id),'plus',{disabled:b.locked}),
+        writable&&addFolder(g,folder)),
       side&&fixed,
       folder&&(!tree||!side)&&!search?libraryBread(b,g,folder):null,
-      tree?h('div',{className:'lb-tree'},...rows.map(row)):
-        h(React.Fragment,null,grid('Folders',folders,'lb-directories'),grid(search?'Results':'Views',views,'lb-covers')),
-      !rows.length&&h('div',{className:'lb-empty',...(canMove&&!search?b.drop(g.id,folder):{})},search?'No matches':folder?'Empty folder':g.trackers?'No trackers yet':'No saved views yet'));
+      rows.length?h('div',{className:tree?'lb-tree':'lb-grid lb-covers'},...rows.map(row)):
+        h('div',{className:'lb-empty',...(writable&&!search?b.drop(g.id,folder):{})},
+          search?'No matches':index.byId.get(folder)?.special?.empty||
+            (folder?'Empty folder':g.trackers?'No trackers yet':'No '+listNoun+'s yet')));
   }
   // A board drag, scene selection or filter edit needn't recreate the entire
   // sidebar. Lists change on search, sorting, folder navigation and edits.
   const sections=useMemo(()=>c.ready&&lists.map(renderGroup),[c.ready,c.home,lists,b.selected,b.locked]);
+  const navigation=tabs&&h('div',{className:'lb-navigation'},
+    h('div',{className:'lb-tabs'},libraryTab(b,'','Views'),libraryTab(b,'trackers','Trackers')));
   const header=h('div',{className:'lb-bar'},
     !side&&b.expand,
     h(LayoutPicker,{side,mode,change:(v:string)=>{b.clearSelection();(side?b.setSidebar:b.setHome)(v);}}),
     h('button',{type:'button',className:'lb-home',title:'Library home','aria-label':c.title+' home',
       onClick:()=>{setQuery('');b.navigate({});if(side&&window.innerWidth<=720)b.setCollapsed('true');}},!side&&libraryIcon('home'),side?c.title:'Library'),
     side&&lbButton('Hide sidebar',()=>b.setCollapsed('true'),'panel',{'aria-expanded':true}),
-    !side&&tabs&&h('div',{className:'lb-tabs'},libraryTab(b,'','Saved views'),libraryTab(b,'trackers','Trackers')));
+    !side&&navigation);
   const filters=h('div',{className:'lb-filter'},
-    h('label',null,libraryIcon('search',15),h('input',{type:'search',placeholder:scope==='trackers'?'Search trackers':'Search views',
+    h('label',null,libraryIcon('search',15),h('input',{type:'search',placeholder:scope==='trackers'?'Search trackers':'Search '+listNoun+'s',
       'aria-label':'Search '+(side?'sidebar':'library'),value:query,onChange:(e:any)=>{b.clearSelection();setQuery(e.target.value);}})),
     lbButton(b.order==='desc'?'Sort A–Z':'Sort Z–A',()=>b.setOrder(b.order==='desc'?'asc':'desc'),b.order));
   const first=index.byId.get(b.selected[0]);
   return h('div',{className:'lb-pane '+(side?'lb-narrow':'lb-wide')+' lb-'+mode+'-mode',
     onKeyDown:(e:any)=>{if(e.key==='Escape'){b.clearSelection();setQuery('');}}},
-    h('div',{className:'lb-toolbar'},header,
-      side&&tabs&&h('div',{className:'lb-tabs'},libraryTab(b,'','Saved views'),libraryTab(b,'trackers','Trackers')),filters),
+    h('div',{className:'lb-toolbar'},header,side&&navigation,filters),
     first&&h('div',{className:'lb-selection'},b.selected.length+' selected',
       button('Move…',()=>b.promptFor('move',first.group),{className:'lb-btn',disabled:b.locked}),
       lbButton('Clear selection',b.clearSelection,'close')),

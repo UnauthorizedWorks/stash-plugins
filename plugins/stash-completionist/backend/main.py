@@ -9,7 +9,7 @@ import uuid
 from pathlib import Path
 from clients import Stash
 from jobs import schedule, tick
-from store import Store, encode, endpoint, source_key
+from store import Store, encode, endpoint, source_key, PREDICATES
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -30,6 +30,19 @@ def source_list(store, stash, refresh):
 
 def bootstrap(store, stash, refresh_sources=True, include_counts=True):
     sources = source_list(store, stash, refresh_sources)
+    capabilities = {s['id']: json.loads(s['capabilities'] or '{}').get('fields', [])
+                    for s in store.rows('SELECT id,capabilities FROM sources')}
+    for source in sources:
+        source['fields'] = capabilities.get(source['id'], [])
+    # Read job state before computing counts. A job that finishes during this
+    # read must still be observed completing by the UI.
+    jobs = job_status(store)
+    synced = store.meta('library_synced')
+    library_count = store.meta('library_scene_count')
+    if synced and library_count is None:
+        # Existing installations already recorded this total on each sync.
+        last = store.one("SELECT total FROM jobs WHERE kind='sync' AND status='done' ORDER BY touched DESC LIMIT 1")
+        library_count = last['total'] if last else None
     trackers = store.rows('SELECT * FROM trackers ORDER BY name COLLATE NOCASE')
     totals = {}
     for tracker in trackers:
@@ -47,26 +60,26 @@ def bootstrap(store, stash, refresh_sources=True, include_counts=True):
     for view in views:
         view['folder'] = locations.get(view['id'])
         view['filters'] = json.loads(view['filters'])
+        # Chips are available before the deferred counters. Resolve just the
+        # selected IDs once per source using the entities_filter index.
+        source = tracker_sources.get(view['tracker'])
+        for kind in ('performer', 'studio', 'tag'):
+            for entity in view['filters'].get(kind, []) + view['filters'].get(kind + '_exclude', []):
+                key = (source, kind, entity)
+                if key not in labels:
+                    row = store.one('SELECT name FROM entities WHERE source=? AND kind=? AND id=? LIMIT 1',
+                                    (source, 'studio_tree' if kind == 'studio' else kind, entity))
+                    labels[key] = row['name'] if row else ''
         if include_counts:
-            # Enrich search and placeholders on the deferred read only. Each
-            # distinct ID is a single indexed lookup, never a tracker facet scan.
-            source = tracker_sources.get(view['tracker'])
-            for kind in ('performer', 'studio', 'tag'):
-                for entity in view['filters'].get(kind, []):
-                    key = (source, kind, entity)
-                    if key not in labels:
-                        row = store.one('SELECT name FROM entities WHERE source=? AND kind=? AND id=? LIMIT 1',
-                                        (source, 'studio_tree' if kind == 'studio' else kind, entity))
-                        labels[key] = row['name'] if row else ''
             # Status-only views have exactly the tracker's completion denominator.
-            filtered = any(view['filters'].get(k) for k in ('search', 'performer', 'studio', 'tag'))
+            filtered = any(view['filters'].get(k) for k in PREDICATES)
             total = totals.get(view['tracker'])
             view['counters'] = store.counters(view['tracker'], view['filters']) if filtered or total is None else total
     result = {'sources': sources, 'trackers': trackers, 'views': views, 'folders': folders,
-              'jobs': job_status(store), 'library_synced': store.meta('library_synced'),
+              'jobs': jobs, 'library_synced': synced, 'library_scene_count': library_count,
               'quiesced': store.meta('quiesced', False), 'request_interval': store.meta('request_interval', 1)}
+    result['filter_names'] = [[*key, value] for key, value in labels.items() if value]
     if include_counts:
-        result['filter_names'] = [[*key, value] for key, value in labels.items() if value]
         result['image_errors'] = store.one("SELECT COUNT(*) n FROM scenes WHERE image_error IS NOT NULL AND image_error!='outdated'")['n']
     else:
         result['counts_pending'] = True
@@ -76,7 +89,8 @@ def bootstrap(store, stash, refresh_sources=True, include_counts=True):
 def job_status(store):
     # Worker tokens and checkpoints (including entire ranking maps) stay in SQLite.
     rows = store.rows('''SELECT id,kind,tracker,status,processed,total,started,touched,error,value
-                         FROM jobs LEFT JOIN meta ON key='activity:' || jobs.id ORDER BY started DESC LIMIT 100''')
+                         FROM jobs LEFT JOIN meta ON key='activity:' || jobs.id
+                         ORDER BY status IN ('done','cancelled'), touched DESC, id LIMIT 100''')
     for job in rows:
         activity = json.loads(job.pop('value') or '{}')
         job['activity'] = activity.get('message') if job['status'] == 'running' else {'queued':'Waiting for Stash task queue', 'paused':'Paused', 'done':'Complete', 'cancelled':'Cancelled', 'error':'Needs attention'}.get(job['status'])
@@ -135,7 +149,9 @@ def dispatch(store, stash, args):
             result['facets'] = store.facets(args['tracker'])
         return result
     if op == 'facets':
-        return store.facets(args['tracker'], args.get('filters'))
+        return store.facets(args['tracker'], args.get('filters'), args.get('kind'))
+    if op == 'match_count':
+        return {'count': store.match_count(args['tracker'], args.get('filters'))}
     if op == 'review_preview':
         return {'count': store.review_count(args['tracker'], args.get('filters'))}
     if op == 'review_wishlist':
@@ -170,7 +186,7 @@ def dispatch(store, stash, args):
                     by_id[entry]['parent'] = target
                 for entry in views:
                     if not store.one('SELECT id FROM views WHERE id=?', (entry,)):
-                        raise ValueError('Saved view no longer exists')
+                        raise ValueError('View no longer exists')
                     set_location(locations, entry, target)
             elif op in ('create_folder', 'rename_folder'):
                 name = str(args.get('name', '')).strip()[:120]
@@ -221,7 +237,7 @@ def dispatch(store, stash, args):
         with store.db:
             changed = store.db.execute(f'UPDATE {table} SET name=? WHERE id=?', (name, args['id'])).rowcount
         if not changed and op == 'rename_view':
-            raise ValueError('Saved view no longer exists')
+            raise ValueError('View no longer exists')
         return {'ok': True}
     if op == 'delete_view':
         with store.db:

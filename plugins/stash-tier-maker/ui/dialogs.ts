@@ -54,22 +54,6 @@ async function loadStudios(saved: any[], signal: AbortSignal) {
   return { tree: studioTree(items), totals: new Map(), page: 1 };
 }
 
-function searchStudios(rows: any[], query: string) {
-  if (!query) return rows;
-  const term = query.toLocaleLowerCase(), visible = new Set(), path: any[] = [];
-  let end = 0;
-  for (const row of rows) {
-    path.length = row.depth;
-    path.push(row);
-    if (row.start < end) visible.add(row);
-    else if (row.name.toLocaleLowerCase().includes(term)) {
-      path.forEach(parent => visible.add(parent));
-      end = row.end;
-    }
-  }
-  return rows.filter(row => visible.has(row));
-}
-
 // The gender buttons narrow the picker only. They never alter the board's gender filter.
 async function pickerPage(entity: string, kind: Kind, q: string, excluded: string[], page: number, signal: AbortSignal) {
   const plural = entity + 's', key = 'find' + plural[0].toUpperCase() + plural.slice(1);
@@ -88,204 +72,7 @@ async function pickerPage(entity: string, kind: Kind, q: string, excluded: strin
   return (await gql(query, vars, signal))[key];
 }
 
-// Keep focus inside the picker when the activated button is replaced.
-const pickerAction = (name: string, run: () => void) => btn(name, run, '', 'tm-more', false, false, {
-  onMouseDown: (e: any) => e.preventDefault(),
-  onClick: (e: any) => {
-    e.currentTarget.closest('.sc-facet-dropdown').querySelector('input').focus({ preventScroll: true });
-    run();
-  },
-});
-const pickerCount = (total: number, kind: Kind) => total != null &&
-  h('small', null, total.toLocaleString() + ' ' + (total === 1 ? kind.slice(0, -1) : kind));
-
-function StudioOptions({ tree, query, selected, onChange, kind, totals }: any) {
-  const [limit, setLimit] = useState(pickerPageSize);
-  const matches = useMemo(() => searchStudios(tree.rows, query), [tree, query]);
-  const rows = matches.slice(0, limit);
-  const [, setCount] = useState(totals.size);
-  useEffect(() => {
-    const ids = rows.map(row => row.id).filter(id => !totals.has(id));
-    if (!ids.length) return;
-    const controller = new AbortController();
-    const load = () => records('studios', ids, 'id total:' + (kind === 'scenes' ? 'scene_count' : 'performer_count'), controller.signal)
-      .then(items => {
-        if (controller.signal.aborted) return;
-        for (const row of items) totals.set(row.id, row.total);
-        setCount(totals.size);
-      }).catch(() => {}); // Missing counts shouldn't block a selection.
-    const timer = setTimeout(load, query ? 150 : 0);
-    return () => { clearTimeout(timer); controller.abort(); };
-  }, [matches, limit, kind, totals]);
-  const change = (ids: string[]) => onChange(ids.map(id => ({ id, name: tree.byId.get(id).name })));
-  const more = () => setLimit(limit + pickerPageSize);
-  return facetOptions(rows, 'studio', row => tree.checkbox(row.id, selected, change),
-    row => pickerCount(totals.get(row.id), kind),
-    !rows.length ? h('div', { className: 'tm-picker-note', role: 'status' }, 'No matching studios')
-      : limit < matches.length && pickerAction('Show more', more),
-    limit < matches.length ? (event: any) => {
-      const el = event.currentTarget;
-      if (el.scrollHeight - el.scrollTop - el.clientHeight < 120) more();
-    } : undefined);
-}
-
-function PickerResults({ entity, kind, query, excluded, values, onChange, cache }: any) {
-  // Pin saved choices on opening. Ticking a box should never move it under the pointer.
-  const studio = entity === 'studio';
-  const [pinned] = useState(() => !studio && !query && !excluded.length ? values : []);
-  const [page, setPage] = useState(1), [attempt, retry] = useState(0);
-  const key = studio ? 'studios' : JSON.stringify([query, excluded, page]);
-  const [results, setResults] = useState(() => {
-    const first = cache.get(key);
-    if (first?.tree) return first;
-    return first ? { items: first.items, more: first.items.length < first.count, page }
-      : { items: [], more: false, page: 0 };
-  });
-  const [error, setError] = useState('');
-  useEffect(() => {
-    if (page === results.page) return;
-    const controller = new AbortController();
-    const load = async () => {
-      try {
-        const data = cache.get(key) || await (studio ? loadStudios(values, controller.signal)
-          : pickerPage(entity, kind, query, excluded, page, controller.signal));
-        if (controller.signal.aborted) return;
-        if (cache.size >= 12 && !cache.has(key)) cache.delete(cache.keys().next().value);
-        cache.set(key, data);
-        if (studio) setResults(data);
-        else setResults((prev: any) => {
-          const items = [...prev.items, ...data.items];
-          return { page, items, more: data.items.length > 0 && items.length < data.count };
-        });
-      } catch (e) {
-        if (!controller.signal.aborted) setError(errorText(e));
-      }
-    };
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    if (!studio && query && page === 1 && !cache.has(key)) timer = setTimeout(load, 150);
-    else load();
-    return () => { clearTimeout(timer); controller.abort(); };
-  }, [page, attempt]);
-  const selected = new Set(values.map((v: any) => v.id));
-  if (results.tree) return h(StudioOptions, { key: query, ...results, query, selected, onChange, kind });
-  const rows = new Map<string, any>();
-  for (const item of [...pinned, ...results.items]) rows.set(item.id, item);
-  const toggle = ({ id, name }: any) => onChange(selected.has(id)
-    ? values.filter((v: any) => v.id !== id) : [...values, { id, name }]);
-  let status;
-  if (error) status = h('div', { className: 'tm-picker-note', role: 'alert' }, error,
-    pickerAction('Retry', () => { setError(''); retry(attempt + 1); }));
-  else if (page !== results.page || !rows.size)
-    status = h('div', { className: 'tm-picker-note', role: 'status' },
-      page !== results.page ? 'Loading…' : 'No matching ' + entity + 's');
-  else if (results.more) status = pickerAction('Show more', () => setPage(page + 1));
-  return facetOptions([...rows.values()], entity,
-    row => facetCheckbox(selected.has(row.id), () => toggle(row)),
-    row => pickerCount(row.total, kind),
-    status);
-}
-
-const pickerIcons = { studio: 'Building', performer: 'UserFriends', tag: 'Tags' };
-function Picker({ entity, kind, values, onChange, mode, changeMode, search, onSearch }: any) {
-  const [excluded, setExcluded] = useState([]);
-  const menuRef = useRef(null), cache = useMemo(() => new Map(), []);
-  const open = search !== undefined;
-  useLayoutEffect(() => {
-    if (!open) return;
-    const menu = menuRef.current, modal = menu.closest('.tm-modal');
-    // Keep the search and results above the sticky actions on short screens.
-    const bottom = modal.querySelector('footer').getBoundingClientRect().top;
-    const overflow = menu.getBoundingClientRect().bottom + 8 - bottom;
-    if (overflow > 0) modal.scrollTop += overflow;
-  }, [open]);
-  const query = search?.trim();
-  const trigger = h(React.Fragment, null, icon(pickerIcons[entity]),
-    entity[0].toUpperCase() + entity.slice(1) + 's',
-    values.length > 0 && h('span', { className: 'tm-count' }, values.length),
-    icon('ChevronDown', 'tm-caret'));
-  return h(FacetDropdown, { kind: entity, count: values.length, search, onSearch, menuRef, trigger },
-    (input: any) => facetMenu({
-      kind: entity, mode, changeMode, genders: pickerGenders, excluded, setExcluded,
-      genderLabel: 'Performer genders', genderNoun: 'performers',
-      searchField: h('div', { className: 'tm-picker-search' }, icon('Search'), input),
-      options: h(PickerResults, { key: entity === 'studio' ? entity : JSON.stringify([query, excluded]), query, excluded, entity, kind, values, onChange, cache }),
-    }));
-}
-
-function EntityFilters({ kind, filters, set }: any) {
-  const [active, setActive] = useState({});
-  const entities = Object.keys(pickerIcons);
-  const chips = entities.flatMap(entity => {
-    const key = entity + 's', selected = filters[key] || [];
-    return selected.map((row: any) => h('button', {
-      key: key + row.id, type: 'button', title: 'Remove ' + entity + ' · ' + row.name,
-      'aria-label': 'Remove ' + entity + ' ' + row.name,
-      onClick: () => set({ ...filters, [key]: selected.filter((item: any) => row.id !== item.id) }),
-    }, icon(pickerIcons[entity]), h('span', null, row.name), icon('Times')));
-  });
-  return h('div', { className: 'tm-facets' },
-    ...entities.map(entity => {
-      const key = entity + 's', mode = entity + '_mode';
-      return h(Picker, {
-        entity, key, kind, values: filters[key] || [], onChange: (rows: any[]) => set({ ...filters, [key]: rows }),
-        search: active[entity], onSearch: (q?: string) => setActive(q === undefined ? {} : { [entity]: q }),
-        mode: filters[mode], changeMode: (next: string) => {
-          const { [mode]: _, ...rest } = filters;
-          set(next === 'all' ? { ...rest, [mode]: next } : rest);
-        },
-      });
-    }),
-    chips.length > 0 && h('div', { className: 'tm-facet-chips' }, ...chips),
-  );
-}
-
-function GenderFilter({ filters, onChange }: any) {
-  const editable = editableGenderFilters(filters);
-  const selected: string[] = editable.genders || [];
-  return h(
-    'div',
-    { role: 'group', 'aria-label': 'Gender' },
-    h('div', { className: 'tm-gender-label' }, 'Gender'),
-    h(
-      'div',
-      { className: 'tm-genders' },
-      ...Object.entries({ '': 'Any', ...genderLabels }).map(([value, name]) => {
-        const active = value ? selected.includes(value) : !selected.length;
-        return btn(
-          name,
-          () => onChange(toggleGender(editable, value)),
-          '',
-          active ? 'tm-active' : '',
-          false,
-          false,
-          { key: value, 'aria-pressed': active },
-        );
-      }),
-    ),
-  );
-}
 const titleEntities = ['performers', 'studios', 'tags'] as const;
-// Stash imports carry IDs. Resolve only the names used in the title, leaving the query intact.
-function useImportedNames(base: any) {
-  const [names, setNames] = useState({});
-  useEffect(() => {
-    if (!base || base.OR || base.NOT) return;
-    const controller = new AbortController();
-    for (const key of titleEntities) {
-      const filter = base[key];
-      if (!['INCLUDES', 'INCLUDES_ALL'].includes(filter?.modifier) || !Array.isArray(filter.value)) continue;
-      const ids = filter.value.slice(0, 20).map(String);
-      records(key, ids, 'id name', controller.signal)
-        .then(rows => {
-          if (!controller.signal.aborted && rows.length === ids.length)
-            setNames((prev: any) => ({ ...prev, [key]: rows.map(r => r.name) }));
-        })
-        .catch(() => {}); // A missing label must not block editing or saving the search.
-    }
-    return () => controller.abort();
-  }, [base]);
-  return names;
-}
 function suggestedTitle(kind: Kind, filters: any, imported: any = {}) {
   const f = kind === 'performers' ? editableGenderFilters(filters) : filters;
   const alternatives = (names: string[]) =>
@@ -319,110 +106,14 @@ function suggestedTitle(kind: Kind, filters: any, imported: any = {}) {
   if (f.o) parts.push(f.o === 'yes' ? 'with an O-count of at least 1' : 'with an O-count of 0');
   if (Object.keys(base).length) parts.push('in the Stash search');
   if (f.q?.trim()) parts.push('matching “' + f.q.trim() + '”');
+  if(f.rules?.length)parts.push('where ' + titleConditions(boardFields(kind),f.rules));
+  for(const field of filterEntityKeys){
+    const exclude=f[field+'_exclude'];
+    if(exclude?.length)parts.push('except',alternatives(exclude.map((x:any)=>x.name)));
+  }
   const title = parts.filter(Boolean).join(' ').replace(/\s+/g, ' ');
   const chars = Array.from(title);
   return chars.length <= 120 ? title : chars.slice(0, 119).join('').trimEnd() + '…';
-}
-function ViewEditor({ kind, view, draft, folders, defaultFolder, filters, save, close, manage, apply, locked }: any) {
-  const [name, setName] = useState(draft?.name ?? view?.name ?? ''),
-    [folder, setFolder] = useState(draft?.folder ?? (view ? view.folder || '' : defaultFolder || '')),
-    [f, set] = useState(filters);
-  const suggestion = suggestedTitle(kind, f, useImportedNames(f.base));
-  const custom = name.trim();
-  const values = { name: custom || suggestion, folder, filters: f };
-  const field = (k: string) => (v: any) => set({ ...f, [k]: v });
-  return h(
-    Modal,
-    { title: (view ? 'Edit ' : 'New ') + label(kind).toLowerCase() + ' view', close, locked, wide: true },
-    h(
-      'div',
-      { className: 'tm-view-fields' },
-      h(
-        'label',
-        null,
-        'Name',
-        input(name, setName, {
-          maxLength: 120,
-          placeholder: suggestion,
-          title: suggestion,
-          'aria-describedby': custom !== suggestion ? 'tm-name-hint' : undefined,
-          onKeyDown: (e: any) => {
-            if (!custom && e.key === 'Tab' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
-              e.preventDefault();
-              setName(suggestion);
-            }
-          },
-        }),
-      ),
-      h(
-        'label',
-        null,
-        'Folder',
-        select(
-          folder,
-          [['', 'No folder'], ...folderChoices(folders, kind)],
-          setFolder,
-        ),
-      ),
-    ),
-    custom !== suggestion && h(
-      'div',
-      { className: 'tm-name-hint', id: 'tm-name-hint' },
-      !custom && 'Leave blank to use the suggested name. Press Tab in the name field to edit it.',
-      (custom || suggestion.length > 60) &&
-        h('button', { type: 'button', onClick: () => setName(suggestion) },
-          icon('Pen'), ' Use ', suggestion),
-    ),
-    h('div', { className: 'tm-filter-head' }, h('strong', null, 'Filters'),
-      btn('Clear filters', () => set({}), 'Eraser', '', locked)),
-    h(
-      'label',
-      null,
-      'Search',
-      input(f.q || '', field('q'), { autoFocus: true, type: 'search', placeholder: 'Search ' + kind }),
-    ),
-    f.base &&
-      Object.keys(f.base).length > 0 &&
-      h(
-        'div',
-        { className: 'tm-base' },
-        'Stash criteria · ' + Object.keys(f.base).join(', '),
-        btn('Remove Stash criteria', () => set({ ...f, base: {} }), 'Times', '', false, true),
-      ),
-    h(
-      'div',
-      { className: 'tm-trio' },
-      ...[
-        ['played', 'Plays', 'Played', 'Unplayed'],
-        ['rating', 'Rating', 'Rated', 'Unrated'],
-        ['o', 'O-count', 'At least 1', 'Zero'],
-      ].map(([k, title, yes, no]) =>
-        h(
-          'label',
-          { key: k },
-          title,
-          select(
-            f[k] || '',
-            [
-              ['', 'Any'],
-              ['yes', yes],
-              ['no', no],
-            ],
-            field(k),
-          ),
-        ),
-      ),
-    ),
-    kind === 'performers' && h(GenderFilter, { filters: f, onChange: set }),
-    h(EntityFilters, { kind, filters: f, set }),
-    footer(
-      view && btn('Delete view', () => manage('deleteView', view), 'Trash', 'tm-danger', locked),
-      h('span', { className: 'tm-space' }),
-      btn('Show results', () => apply(f, { name, folder }), 'Filter', '', locked),
-      view && btn('Save as copy', () => save(values), 'Copy', '', locked),
-      btn('Save', () => save({ ...values, id: view?.id }), 'Check', 'tm-primary', locked),
-    ),
-  );
 }
 function addTier(tiers: Tier[], i: number) {
   const high = i ? tiers[i - 1].low - 1 : 100;
@@ -699,13 +390,13 @@ function Ratings({ kind, board, eligible, close }: any) {
             'p',
             null,
             summary.saved +
-              ' saved · ' +
+              ' saved, ' +
               summary.unchanged +
-              ' already current · ' +
+              ' already current, ' +
               summary.conflicts +
-              (summary.conflicts === 1 ? ' conflict · ' : ' conflicts · ') +
+              (summary.conflicts === 1 ? ' conflict, ' : ' conflicts, ') +
               summary.failed +
-              ' unconfirmed · ' +
+              ' unconfirmed, ' +
               summary.stopped +
               ' stopped',
           ),
@@ -725,7 +416,7 @@ function Ratings({ kind, board, eligible, close }: any) {
           select(
             scope,
             [
-              ['view', 'Current filtered view'],
+              ['view', 'Current tier list'],
               ['all', 'All ranked ' + kind],
             ],
             setScope,
@@ -750,9 +441,9 @@ function Ratings({ kind, board, eligible, close }: any) {
               'p',
               null,
               changes.length +
-                (changes.length === 1 ? ' change · ' : ' changes · ') +
+                (changes.length === 1 ? ' change, ' : ' changes, ') +
                 overwrites +
-                (overwrites === 1 ? ' overwrite · ' : ' overwrites · ') +
+                (overwrites === 1 ? ' overwrite, ' : ' overwrites, ') +
                 data.missing +
                 ' unavailable. Scores use global tier positions.',
             ),

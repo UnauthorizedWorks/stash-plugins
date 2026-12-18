@@ -15,7 +15,7 @@ function app(fetch, react = {}, globals = {}) {
   runInNewContext(
     source.replace(
       /api\.register\.route\(PATH,\s*App\);/,
-      'globalThis.t={Workspace,Board,useItems,pickerPage,loadStudios,searchStudios,StudioOptions,FacetDropdown,stashCard,candidateValue,withPerformerPlays,criteria,filterKey,layout,previewPosition,moveRows,insertion,proposals,rating,addTier,writeRatings,matching,describe,toggleGender,editableGenderFilters,matchFilters,viewPath,readView,suggestedTitle,Sidebar,sidebarCollapsed,foldedFolders,window};',
+      'globalThis.t={Workspace,Board,useItems,pickerPage,loadStudios,searchStudios,boardSource,boardRules,boardFilters,boardCount,filterIdentity,filterSeconds,changeSelection,cleanRule,boardFields,FilterEditor,FilterBar,stashCard,candidateValue,withPerformerPlays,criteria,filterKey,layout,previewPosition,moveRows,insertion,proposals,rating,addTier,writeRatings,matching,describe,toggleGender,editableGenderFilters,matchFilters,viewPath,readView,suggestedTitle,Sidebar,sidebarCollapsed,foldedFolders,window};',
     ),
     ctx,
   );
@@ -389,7 +389,7 @@ test('studios join across pages, search with context, and save exact branches wi
   }, {createElement: (type,props,...children) => ({type,props,children}),
     useState: v=>[v,()=>{}], useMemo: fn=>fn(), useEffect(){}});
   const saved = [{id:'1',name:'Old name'},{id:'6',name:'Unavailable'}];
-  const {tree,totals}=await ui.loadStudios(saved);
+  const {tree}=await ui.loadStudios(saved);
   assert.equal(requests,3);
   assert.deepEqual(Array.from(tree.rows,r=>[r.name,r.depth]),[
     ['North',0],['East',1],['West',1],['Vault',2],['South',0],['Unavailable',0],
@@ -398,26 +398,19 @@ test('studios join across pages, search with context, and save exact branches wi
   assert.deepEqual(search('VAult'),['1','3','4']);
   assert.deepEqual(search('north'),['1','2','3','4']);
   assert.deepEqual(search('absent'),[]);
-  let values = saved;
-  const checkbox = (id,query='') => {
-    const panel=ui.StudioOptions({tree,totals,query,kind:'scenes',selected:new Set(values.map(v=>v.id)),onChange:v=>values=v});
-    assert.equal(panel.props['data-kind'],'studio');
-    return panel.children.find(row=>row.props?.key===id).children[0].props;
-  };
-  assert.equal(checkbox('1')['aria-checked'],'mixed');
-  assert.equal(checkbox('3').checked,false);
-  assert.equal(values,saved);
-  checkbox('1','Vault').onChange();
-  assert.ok(checkbox('1').checked && checkbox('2').checked && checkbox('4').checked);
-  checkbox('3').onChange();
-  assert.equal(checkbox('1')['aria-checked'],'mixed');
-  assert.equal(checkbox('4').checked,false);
-  assert.deepEqual(JSON.parse(JSON.stringify(values)),[
-    {id:'1',name:'North'},{id:'6',name:'Unavailable'},{id:'2',name:'East'},
-  ]);
+  let rule={field:'studio',op:'any',value:saved};
+  const move=(id,side)=>{rule=ui.changeSelection(rule,tree.branch(id).map(v=>tree.byId.get(v)),side);};
+  move('1','value');
+  assert.equal(rule.value.length,5);
+  move('3','remove');
+  assert.deepEqual(Array.from(rule.value,x=>x.id).sort(),['1','2','6']);
+  move('3','exclude');
+  assert.deepEqual(Array.from(rule.exclude,x=>x.id),['3','4']);
+  const values=rule.value;
+  assert.ok(values.every(x=>Object.keys(x).sort().join(',')==='id,name'));
   const path = ui.viewPath('scenes','draft',{studios:values});
   const reopened = ui.readView(new URL(path,'https://example.test'));
-  assert.deepEqual(Array.from(ui.criteria(reopened.filters).studios.value),['1','6','2']);
+  assert.deepEqual(Array.from(ui.criteria(reopened.filters).studios.value).sort(),['1','2','6']);
 });
 test('studio cycles and duplicate names produce one result per ID', async () => {
   const studios=[{id:'1',name:'A',parent_studio:{id:'2'}},{id:'2',name:'A',parent_studio:{id:'1'}},
@@ -451,19 +444,73 @@ test('picker searches page Stash, scope gender to suggestions and request the ri
   assert.equal((await ui.pickerPage('performer','scenes','',genders,1)).count,0);
   assert.equal(calls.length,3);
 });
-test('Escape closes the active inline filter and restores focus without dismissing the modal', () => {
-  const {FacetDropdown} = app(null, {createElement: (type,props,...children) => ({type,props,children})});
-  let term, focused, stopped;
-  const props = {kind:'tag',count:2,trigger:'Tags',onSearch:value=>term=value,children:input=>input};
-  const trigger = FacetDropdown(props).children[0];
-  assert.equal(trigger.props['aria-description'], '2 tags selected');
-  trigger.props.onClick();
-  assert.equal(term,'');
-  const box=FacetDropdown({...props,search:term});
-  box.props.onKeyDown({key:'Escape',stopPropagation:()=>stopped=true,
-    currentTarget:{firstElementChild:{focus:()=>focused=true}}});
-  assert.ok(stopped && focused);
-  assert.equal(term,undefined);
+test('four scene rules compile to the native Stash query and preview only requests count',async()=>{
+  const calls=[];
+  const ui=app(async(_,opts)=>{
+    calls.push(JSON.parse(opts.body));
+    return {ok:true,json:async()=>({data:{findScenes:{count:7570}}})};
+  });
+  const criteria={o_counter:{modifier:'EQUALS',value:0},orientation:{value:['LANDSCAPE']},
+    play_count:{modifier:'LESS_THAN',value:3},play_duration:{modifier:'LESS_THAN',value:10}};
+  const rules=ui.boardRules('scenes',{base:criteria});
+  assert.equal(rules.length,4);
+  const f=ui.boardFilters(rules);
+  assert.equal(f.base,undefined);
+  assert.equal(await ui.boardCount('scenes',f),7570);
+  assert.equal(calls.length,1);
+  assert.doesNotMatch(calls[0].query,/runPluginOperation|scenes\s*\{/);
+  assert.deepEqual(calls[0].variables.where,criteria);
+  const url=ui.viewPath('scenes','draft',f);
+  assert.equal(ui.filterKey(ui.readView(new URL(url,'https://stash.test')).filters),ui.filterKey(f));
+  assert.equal(ui.readView(new URL(url.replace('/scenes/','/performers/'),'https://stash.test')),null);
+  assert.equal(ui.filterSeconds('0:10'),10);
+  assert.equal(ui.filterSeconds('1:02:03'),3723);
+  assert.ok(Number.isNaN(ui.filterSeconds('0:62')));
+});
+test('new rules validate ranges and choices, and preserve legacy quick filter semantics',()=>{
+  const valid=f=>t.readView(new URL(t.viewPath('scenes','draft',f),'https://stash.test'));
+  const r={field:'play_count',op:'BETWEEN',value:0,value2:3};
+  assert.ok(valid({rules:[r]}));
+  for (const bad of [null,{...r,value:4},{...r,field:'age'},{...r,value:1.5},
+    {...r,value:-1},{...r,op:'bogus'},{field:'rating100',op:'EQUALS',value:101},
+    {field:'orientation',op:'choose',value:['MISSING']}]){
+    assert.equal(valid({rules:[bad]}),null);
+  }
+  assert.equal(valid({rules:[r,r]}),null);
+  assert.equal(valid({rules:[r],played:'yes'}),null);
+  const old={rating:'no',o:'yes',played:'no',q:'Example'};
+  const rules=t.boardRules('scenes',old);
+  assert.equal(t.filterKey(t.criteria(t.boardFilters(rules))),t.filterKey(t.criteria(old)));
+  assert.equal(t.filterIdentity(rules),t.filterIdentity([...rules].reverse()));
+});
+test('native imports keep unsupported criteria intact and honor exclusions',()=>{
+  const base={tags:{modifier:'INCLUDES_ALL',value:['1','2'],excludes:['3']},video_codec:{modifier:'EQUALS',value:'h264'}};
+  const rules=t.boardRules('scenes',{base});
+  assert.equal(rules.length,2);
+  assert.equal(rules[0].op,'all');
+  assert.equal(rules[1].field,'native');
+  const compiled=t.criteria(t.boardFilters(rules));
+  assert.equal(t.filterKey(compiled.tags),t.filterKey(base.tags));
+  assert.deepEqual(compiled.AND.video_codec,base.video_codec);
+  for(const key of ['OR','NOT','AND']){
+    const whole={...base,[key]:{play_count:{value:0,modifier:'EQUALS'}}};
+    assert.equal(t.filterKey(t.boardFilters(t.boardRules('scenes',{base:whole})).base),t.filterKey(whole));
+  }
+  const paired=t.boardRules('performers',{base:{performers:base.tags}});
+  assert.equal(paired[0].field,'native');
+  assert.equal(t.boardRules('performers',{base:{filter_favorites:false}})[0].value,false);
+  assert.equal(t.criteria(t.boardFilters([{field:'studio',value:[],exclude:[{id:'2'}],op:'any'}])).studios.modifier,'EXCLUDES');
+});
+test('performer preview sums disjoint gender counts without opening a board',async()=>{
+  const calls=[];
+  const ui=app(async(_,opts)=>{
+    const {variables}=JSON.parse(opts.body);
+    calls.push(variables);
+    return {ok:true,json:async()=>({data:{findPerformers:{count:variables.where.gender.modifier==='IS_NULL'?2:5}}})};
+  });
+  assert.equal(await ui.boardCount('performers',{genders:['UNSET','FEMALE'],rules:[{field:'scene_count',op:'GREATER_THAN',value:1}]}),7);
+  assert.equal(calls.length,2);
+  assert.ok(calls.every(c=>c.where.scene_count.value===1));
 });
 test('performer gender selections have stable signatures, clear to Any and never affect scene queries', () => {
   const choose = t.toggleGender;
@@ -721,4 +768,26 @@ test('moving in one tier leaves other rows reusable, including self-adjacent ins
   assert.deepEqual(rows.S,['1','2','3']);
   assert.equal(t.insertion(rows.S,1,'2','S').anchor,'3');
   assert.equal(t.insertion(rows.S,3,'3','S').anchor,'2');
+});
+
+test('compact candidate toolbar retains sorting, docking, and batch actions', () => {
+  const actions = [], controls = new Map(), values = new Map();
+  const { Board } = app(undefined, {
+    createElement(type, props, ...children) {
+      if (props?.['aria-label']) controls.set(props['aria-label'], props);
+      return { type, props, children };
+    },
+    useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}],
+    useRef: current => ({current}), useMemo: fn => fn(), useEffect() {}, useLayoutEffect() {},
+  }, {localStorage:{getItem:key=>values.get(key), setItem:(key,value)=>values.set(key,value)}});
+  const board = {tiers:[], rows:{}, hand:[], remaining:20, skipped:1, back:'single', order:'-play_duration'};
+  Board({kind:'scenes',board,visible:new Set(),act:(op,args)=>actions.push([op,args.order])});
+  assert.equal(controls.get('Sort candidates').value,'play_duration');
+  controls.get('Sort candidates').onChange({target:{value:'date'}});
+  controls.get('Sort ascending').onClick();
+  controls.get('Dock candidates').onChange({target:{value:'right'}});
+  assert.equal(values.get('tm-dock'),'right');
+  controls.get('Next 25').onClick();
+  controls.get('Undo skip').onClick();
+  assert.deepEqual(actions,[['sort','-date'],['sort','play_duration'],['next',undefined],['unskip',undefined]]);
 });

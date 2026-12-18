@@ -1,6 +1,7 @@
 function describe(kind: Kind, filters: any) {
   const tags = [
-    filters.q,
+    filters.q, ruleSummary(boardFields(kind),filters.rules||[]),
+    ...filterEntityKeys.flatMap(k=>(filters[k+'_exclude']||[]).map((x:any)=>'except '+x.name)),
     kind === 'performers' && filters.genders?.map((g: string) => genderLabels[g]).join(' or '),
     filters.rating === 'yes' ? 'Rated' : filters.rating === 'no' ? 'Unrated' : '',
     filters.played === 'yes' ? 'Played' : filters.played === 'no' ? 'Unplayed' : '',
@@ -8,7 +9,7 @@ function describe(kind: Kind, filters: any) {
     ...['studios', 'performers', 'tags'].flatMap((k) => (filters[k] || []).map((x: any) => x.name)),
     Object.keys(filters.base || {}).length ? 'Stash search' : '',
   ].filter(Boolean);
-  return tags.join(' · ') || 'All ' + kind;
+  return tags.join(', ') || 'All ' + kind;
 }
 // A history traversal can happen while a drag is being saved. Let it finish before
 // opening the next board, keeping each board's optimistic state local to its route.
@@ -18,34 +19,7 @@ function orderedRequest(task: () => Promise<any>) {
   pendingWrites = result.then(() => {}, () => {});
   return result;
 }
-function EditableTitle({ title, locked, rename }: any) {
-  const [editing, edit] = useState(false);
-  if (!editing)
-    return h('button', {
-      type: 'button', className: 'tm-rename', disabled: locked,
-      title: 'Click to rename saved view', onClick: () => edit(true),
-    }, h('span', null, title), icon('Pen'));
-  return h('input', {
-    className: 'tm-rename-input',
-    'aria-label': 'Saved view name',
-    autoFocus: true,
-    maxLength: 120,
-    defaultValue: title,
-    onFocus: (e: any) => e.currentTarget.select(),
-    onKeyDown: (e: any) => {
-      if (e.nativeEvent.isComposing || !['Escape', 'Enter'].includes(e.key)) return;
-      e.preventDefault();
-      e.stopPropagation();
-      if (e.key === 'Escape') e.currentTarget.value = title;
-      e.currentTarget.blur();
-    },
-    onBlur: (e: any) => {
-      const name = e.currentTarget.value.trim();
-      edit(false);
-      if (name && name !== title) rename(name);
-    },
-  });
-}
+
 function tierEntries(library: any, kind: Kind, view: string): LibraryEntry[] {
   if (!library) return [];
   const folders = (library.folders || []).map((f: any) => ({...f, group:f.kind, directory:true}));
@@ -53,17 +27,20 @@ function tierEntries(library: any, kind: Kind, view: string): LibraryEntry[] {
     const subjects: ArtSubject[] = [];
     for (const entity of ['performer','studio','tag'] as const) {
       const field = entity + 's', criterion = v.filters.base?.[field];
-      for (const item of v.filters[field] || []) subjects.push({kind:entity,id:String(item.id),name:item.name});
+      const excluded=new Set([...(v.filters[entity+'_exclude']||[]).map((x:any)=>x.id),
+        ...(Array.isArray(criterion?.excludes)?criterion.excludes.map(String):[]),
+        ...(criterion?.modifier==='EXCLUDES'&&Array.isArray(criterion.value)?criterion.value.map(String):[])]);
+      for (const item of v.filters[field] || []) if(!excluded.has(String(item.id)))subjects.push({kind:entity,id:String(item.id),name:item.name});
       // Only explicit positive criteria from imported Stash searches can feature in the cover.
       if (['INCLUDES','INCLUDES_ALL'].includes(criterion?.modifier) && Array.isArray(criterion.value)) {
-        const excluded = new Set((criterion.excludes || []).map(String));
         for (const id of criterion.value.map(String)) {
           if (!excluded.has(id)) subjects.push({kind:entity,id});
         }
       }
     }
+    const search=ruleSummary(boardFields(v.kind),boardRules(v.kind,v.filters));
     return {id:v.id, name:v.name, group:v.kind, parent:v.folder, active:v.kind===kind && v.id===view,
-      subjects:uniqueSubjects(subjects), search:describe(v.kind,v.filters)};
+      subjects:uniqueSubjects(subjects), search};
   }));
 }
 function App() {
@@ -136,7 +113,8 @@ function Workspace({history, home = false, selection, library, setLibrary}: any)
       }
 
       const query = found?.filters || filters;
-      const order = lib.orders?.[view] || '';
+      const orderFrom = view==='draft' && history.location.state?.orderFrom;
+      const order = lib.orders?.[orderFrom || view] || '';
       if (snapshot) {
         const ids = new Set<string>(snapshot.hand);
         for (const tier of snapshot.tiers)
@@ -154,9 +132,14 @@ function Workspace({history, home = false, selection, library, setLibrary}: any)
         const base = confirmed.current, ticket = sequence.current;
         const data = await rpc({
           op: 'open', kind, view, order, ids: [...pool.ids], signature: filterKey(query),
+          ...(orderFrom && {orderFrom}),
           ...(base && { resume: true, rev: base.rev, generation: base.generation, include_rows: false }),
         }).catch(stopWrites);
         if (!data) return;
+        if(orderFrom&&!signal.aborted){
+          const {orderFrom:_,...state}=history.location.state;
+          history.replace({...history.location,state});
+        }
         confirmed.current = { ...base, ...data };
         if (signal.aborted) return;
         setMatches(pool);
@@ -172,7 +155,13 @@ function Workspace({history, home = false, selection, library, setLibrary}: any)
       });
     return () => controller.abort();
   }, [attempt]);
-  useUnloadWarning(saving);
+  const names=useNativeLabels(activeFilters.base);
+  const rules=useMemo(()=>boardRules(kind,activeFilters,names),[kind,activeFilters,names]);
+  const [proposedTitle,setProposedTitle]=useState(history.location.state?.proposedTitle || '');
+  const dirty=!!editing&&!saved&&filterIdentity(rules)!==filterIdentity(boardRules(kind,editing.filters));
+  const [leaving,setLeaving]=useState(null);
+  const proceed=useViewGuard(history,dirty,resume=>setLeaving(()=>resume));
+  useUnloadWarning(saving||dirty);
   function optimistic(b: any, m: Move) {
     const hand = b.hand.filter((id: string) => id !== m.item);
     if (!m.tier) hand.unshift(m.item);
@@ -231,52 +220,77 @@ function Workspace({history, home = false, selection, library, setLibrary}: any)
       })
       .catch(stopWrites);
   }
-  async function manage(op: string, args: any) {
+  async function manage(op: string, args: any, stay=false, fresh=false) {
     if (locked) return;
     if (
       op === 'deleteView' &&
-      !confirm('Delete this view and its candidate progress? All placements will remain.')
+      !confirm('Delete this tier list and its candidate progress? All placements will remain.')
     )
       return;
 
     setError('');
     setBusy(true);
     const source = history.location;
+    const targetKind = args.kind || kind;
     try {
       const data = await orderedRequest(() => rpc({
         ...args,
         op,
-        kind: args.kind || kind,
-        fromView: home || (args.kind && args.kind !== kind) ? undefined : view,
+        kind: targetKind,
+        fromView: fresh || home || targetKind !== kind ? undefined : view,
         signature: op === 'saveView' ? filterKey(args.filters) : signature,
       }));
       if (source !== history.location) return;
       setLibrary(data);
       close();
-      if (op === 'saveView') {
-        if (data.id !== view) history.push(viewPath(args.kind || kind, data.id), {libraryPath:path});
-        else if (filterKey(args.filters) !== signature) retry((n: number) => n + 1);
+      if(op==='renameView' || op==='saveView') resetTitle();
+      if (op==='saveView'&&!stay) {
+        const libraryPath={...path,[targetKind]:args.folder||''};
+        proceed(()=>history[!fresh&&view==='draft'?'replace':'push'](viewPath(targetKind,data.id),{libraryPath}));
       }
-      if (op === 'deleteView') history.replace(viewPath(kind));
-
+      if (op==='deleteView') proceed(()=>history.replace(viewPath(kind)));
+      return true;
     } catch (e) {
-      close();
+      if(op!=='saveView')close();
       report(e);
     } finally {
       setBusy(false);
     }
   }
   const path: LibraryPath = home ? readLibraryPath(history.location.search)
-    : history.location.state?.libraryPath || (saved?.folder ? {[kind]:saved.folder} : {});
-  const entries = useMemo(() => tierEntries(library,kind,view),[library,kind,view]);
+    : history.location.state?.libraryPath || (editing?.folder ? {[kind]:editing.folder} : {});
+  const entries = useMemo(() => tierEntries(library,kind,editing?.id||view),[library,kind,view,editing?.id]);
   const newKind = dialog === 'new-performers' ? 'performers' : dialog === 'new-scenes' ? 'scenes' : kind;
   const creating = dialog.startsWith('new');
+  const title = (editing && proposedTitle) || editing?.name || (filters.base && rules.length ? ruleSummary(boardFields(kind),rules) : describe(kind,filters));
+  const [focused,setFocused]=useState('');
+  const source=boardSource(kind);
+  function resetTitle(){
+    setProposedTitle('');
+    if(history.location.state?.proposedTitle){
+      const {proposedTitle:_,...state}=history.location.state;
+      history.replace({...history.location,state});
+    }
+  }
+  function showFilters(key=''){setError('');setFocused(key);setDialog('view');}
+  function createView(group:Kind) {
+    const start=()=>{setError('');setFocused('');setDialog('new-'+group);};
+    if(dirty)setLeaving(()=>()=>proceed(()=>history.replace(viewPath(kind,editing.id),{libraryPath:path,newList:group})));
+    else start();
+  }
+  useEffect(()=>{
+    const group=history.location.state?.newList;
+    if(group==='scenes'||group==='performers'){
+      history.replace({...history.location,state:{libraryPath:path}});
+      setDialog('new-'+group);
+    }
+  },[]);
   const browser = useLibraryBrowser({
-    title:'Tier Maker', home, path, entries, ready:!!library, locked,
+    title:'Tier Maker', pageTitle:title, home, path, entries, ready:!!library, locked,
     groups: (['scenes','performers'] as Kind[]).map(k=>({
       id:k,label:label(k)+'s',glyph:k==='scenes'?'scene':'performer',
       fixed:{id:'all',group:k,name:'All '+k,active:kind===k&&view==='all'},
-      createView:()=>setDialog('new-'+k),
+      createView:()=>createView(k),
     })),
     navigate(next, replace) {
       if(replace&&!home) {
@@ -297,37 +311,50 @@ function Workspace({history, home = false, selection, library, setLibrary}: any)
         : action==='rename' && !entries.find(x=>x.id===args.id)?.directory ? 'renameView' : 'saveFolder';
       const lib = await orderedRequest(()=>rpc({...args,op}));
       setLibrary(lib);
+      if(op==='renameView' && args.id===editing?.id)resetTitle();
     },
   });
   const sidebar = librarySidebar(browser, !home && h('div',{className:'lb-footer'},
-    btn('New view',()=>setDialog('new'),'Plus','tm-new',locked)));
-  const editor = (dialog === 'view' || creating) && library && h(ViewEditor, {
-    kind:newKind, view:creating ? undefined : editing,
-    draft:dialog==='view' && view==='draft' ? history.location.state?.tierMaker : undefined,
-    folders:library.folders, defaultFolder:browser.here(newKind),
-    filters:creating ? {} : activeFilters, locked,
-    apply:(f:any, draft:any)=>{
-      const source = creating ? undefined : editing;
-      const unchanged = (source?.name || '') === draft.name && (source?.folder || '') === draft.folder;
-      const target = unchanged && source && filterKey(source.filters) === filterKey(f)
-        ? viewPath(newKind,source.id)
-        : unchanged && describe(newKind,f) === 'All '+newKind && !source
-          ? viewPath(newKind) : viewPath(newKind,'draft',f,source?.id);
-      close();
-      const state = {tierMaker:draft,libraryPath:path};
-      if (target !== history.location.pathname + history.location.hash) history.push(target,state);
-      else if (view === 'draft') history.replace(target,state);
-    },
-    save:(a:any)=>manage('saveView',{...a,kind:newKind}),manage,close,
+    btn('New tier list',()=>createView(kind),'Plus','tm-new',locked)));
+  function applyRules(next:FilterRule[], suggested?:string){
+    if(filterIdentity(next)===filterIdentity(rules)){close();return;}
+    const f=boardFilters(next);
+    if(filterKey(f).length>200000){setError('This filter is too large. Remove some selections.');return;}
+    const same=editing&&filterIdentity(next)===filterIdentity(boardRules(kind,editing.filters));
+    const target=same?viewPath(kind,editing.id):!editing&&!next.length?viewPath(kind):
+      viewPath(kind,'draft',f,editing?.id);
+    close();
+    if(target!==history.location.pathname+history.location.hash)
+      proceed(()=>history[view==='draft'?'replace':'push'](target,{libraryPath:path,
+        ...(suggested && !same && {proposedTitle:suggested}),
+        ...(view!=='draft'&&!same&&{orderFrom:view})}));
+  }
+  const editor=(dialog==='view'||creating)&&library&&h(FilterEditor,{
+    source:creating?boardSource(newKind):source,rules:creating?[]:rules,focus:focused,
+    apply:applyRules,close,error,busy:locked,currentName:editing&&title,
+    create:creating?{
+      title:'New '+label(newKind).toLowerCase()+' tier list',kind:newKind,
+      folders:library.folders,folder:browser.here(newKind),
+      submit:(name:string,folder:string,next:FilterRule[])=>
+        manage('saveView',{kind:newKind,name,folder,filters:boardFilters(next)},false,true),
+    }:undefined,
   });
+  const update=async(stay=false)=>!!(await manage('saveView',{id:editing.id,name:proposedTitle||editing.name,
+    folder:editing.folder||'',filters:activeFilters},stay));
+  const saveAs=()=>{setError('');setDialog('save');};
+  const items=editing?[
+    {label:'Save as…',run:saveAs,disabled:locked},
+    ...(dirty?[{label:'Revert changes',run:()=>proceed(()=>history.replace(viewPath(kind,editing.id),{libraryPath:path})),disabled:locked}]:[]),
+    {label:'Move…',run:()=>browser.promptFor('move',kind,browser.index.byId.get(editing.id)),disabled:locked},
+    {label:'Delete tier list…',run:()=>manage('deleteView',{id:editing.id}),danger:true,disabled:locked},
+  ]:[];
   if (home) return h('div',{className:'tm-root'},sidebar,
     h('main',null,error && h('div',{className:'tm-error',role:'alert'},error,
       btn('Retry',()=>retry(attempt+1),'Sync','',locked)),
       (!error || library) && h(LibraryPane,{browser})),
     libraryDialogs(browser),editor);
-  const title = saved?.name || describe(kind, filters);
   const disabled = locked || readOnly;
-  const hasFilters = describe(kind, activeFilters) !== 'All ' + kind;
+
   return h(
     'div',
     { className: 'tm-root' },
@@ -340,24 +367,21 @@ function Workspace({history, home = false, selection, library, setLibrary}: any)
         { className: 'tm-head' },
         browser.expand,
         browser.hidden && lbButton('Library home',()=>browser.navigate(path),'home'),
-        h('div', { className: 'tm-title' }, saved?.folder ? libraryBread(browser,browser.config.groups.find(g=>g.id===kind)!,saved.folder) : h('small', null, kind),
-          h('h1', { title }, saved ? h(EditableTitle, {
-            title, locked, rename: (name: string) => manage('renameView', { id: saved.id, name }),
+        h('div', { className: 'tm-title' }, editing?.folder ? libraryBread(browser,browser.config.groups.find(g=>g.id===kind)!,editing.folder) : h('small', null, kind),
+          h('h1', { title }, editing ? h(EditableTitle, {
+            title, locked, rename: (name: string) => manage('renameView', { id: editing.id, name }),
           }) : title)),
         saving && h('small', { role: 'status' }, 'Saving…'),
-        btn(
-          editing ? 'Edit view' : 'Filter & save',
-          () => setDialog('view'),
-          'Filter',
-          hasFilters ? 'tm-active' : '',
-          locked,
-        ),
+        dirty&&h('small',{className:'vf-unsaved'},'Unsaved'),
+        filterButton('Save',()=>editing?update():saveAs(),dirty||!editing?'vf-primary':'',{disabled:locked||!!editing&&!dirty}),
+        editing&&h(ActionsMenu,{items,id:'tm-view-actions'}),
         btn('Refresh board', () => retry(attempt + 1), 'Sync', '', locked, true),
-        btn('Undo', () => commit('undo', {}), 'Undo', '', disabled || !board?.undo),
-        btn('Edit tiers', () => setDialog('tiers'), 'SlidersH', '', disabled),
-        btn('Review ratings…', () => setDialog('ratings'), 'Eye', 'tm-review', disabled, false,
+        btn('Undo', () => commit('undo', {}), 'Undo', '', disabled || !board?.undo, 'adaptive'),
+        btn('Edit tiers', () => setDialog('tiers'), 'SlidersH', '', disabled,'adaptive'),
+        btn('Review ratings…', () => setDialog('ratings'), 'Eye', 'tm-review', disabled, 'adaptive',
           { 'aria-haspopup': 'dialog' }),
       ),
+      h('div',{className:'tm-filters'},h(FilterBar,{source,rules,open:showFilters,apply:applyRules,disabled:locked})),
       error &&
         h(
           'div',
@@ -377,7 +401,7 @@ function Workspace({history, home = false, selection, library, setLibrary}: any)
             opening,
             saving,
             act: commit,
-            showFilters: () => setDialog('view'),
+            showFilters: () => showFilters(),
           })
         : !error &&
             h(
@@ -388,6 +412,12 @@ function Workspace({history, home = false, selection, library, setLibrary}: any)
             ),
     ),
     editor,
+    dialog==='save'&&h(NameDialog,{
+      title:'Save tier list as',initialName:suggestedTitle(kind,boardFilters(rules)),kind,folders:library.folders,
+      initialFolder:editing?editing.folder||'':browser.here(kind),close,busy,error,
+      submit:(name:string,folder:string)=>manage('saveView',{name,folder,filters:activeFilters}),
+    }),
+    leaving&&leaveDialog(leaving,()=>setLeaving(null),()=>update(true),locked,error),
     dialog === 'tiers' && board && h(Editor, { board, close, save: (a: any) => commit('configure', a) }),
     dialog === 'ratings' && board && h(Ratings, { kind, board, eligible, close }),
   );

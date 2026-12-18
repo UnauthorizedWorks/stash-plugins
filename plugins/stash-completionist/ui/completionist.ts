@@ -1,11 +1,11 @@
-  type Filters = {statuses?: string[];performer?: string[]; studio?: string[]; tag?: string[]; performer_mode?: string; tag_mode?: string; studio_descendants?: boolean; search?: string; status?: string; hide_ignored?: boolean};
-  type Count = {k: number; m: number; n: number};
+  type Filters = {rules?:FilterRule[];performer_exclude?:string[];studio_exclude?:string[];tag_exclude?:string[];statuses?: string[];performer?: string[]; studio?: string[]; tag?: string[]; performer_mode?: string; tag_mode?: string; studio_descendants?: boolean; search?: string; status?: string; hide_ignored?: boolean};
+  type Count = {k: number; m: number; n: number; total?:number};
   const emptyFilters = (): Filters => ({performer: [], studio: [], tag: [], performer_mode: 'any', tag_mode: 'any', studio_descendants: true, search: '', status: '', hide_ignored:true});
   const statusChoices=['available','wishlisted','ignored','unreviewed'];
   const selectedStatuses=(f:Filters):string[]=>f.statuses ?? statusChoices.filter(status=>(!f.status || (f.status==='missing'?status!=='available':status===f.status))&&(!f.hide_ignored||status!=='ignored'));
   const count = (c: Count) => c ? `${c.k}${c.m ? '+'+c.m : ''}/${c.n}` : '…';
   const countClass = (c:Count) => c?.n>0 && c.k===c.n ? 'sc-count-complete' : c?.k>0 ? 'sc-count-partial' : '';
-  const icon = (name: string) => h('svg', {viewBox:'0 0 24 24',width:18,height:18,fill:'none',stroke:'currentColor',strokeWidth:2,'aria-hidden':true}, ...({close:['M6 6l12 12','M18 6 6 18'],circle:['M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0'],heart:['M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z'],ban:['M5 5l14 14','M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0'],check:['m5 12 4 4L19 6'],info:['M12 11v6','M12 7v1','M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0'],collection:['M4 3h16v18H4Z','m8 12 3 3 5-6']}[name] || []).map((d:string)=>h('path',{key:d,d})));
+  const icon = (name: string) => h('svg', {viewBox:'0 0 24 24',width:18,height:18,fill:'none',stroke:'currentColor',strokeWidth:2,'aria-hidden':true}, ...({history:['M3 4v6h6','M3 10a9 9 0 1 1 1.8 7.4','M12 7v5l3 2'],sync:['M4 4v6h6','M20 20v-6h-6','M4 10a8 8 0 0 1 14.8-2M20 14a8 8 0 0 1-14.8 2'],close:['M6 6l12 12','M18 6 6 18'],circle:['M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0'],heart:['M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z'],ban:['M5 5l14 14','M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0'],check:['m5 12 4 4L19 6'],info:['M12 11v6','M12 7v1','M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0'],collection:['M4 3h16v18H4Z','m8 12 3 3 5-6']}[name] || []).map((d:string)=>h('path',{key:d,d})));
   const iconButton = (name:string,label:string,click:()=>void,active=false) => button(icon(name),click,{title:label,'aria-label':label,'aria-pressed':name==='info'?undefined:active,className:`sc-icon-button ${active?'is-active sc-'+name:''}`});
   const date = (t:number) => {if(!t)return 'Never';const seconds=Math.max(0,Math.floor(Date.now()/1000-t));if(seconds<60)return 'just now';for(const [unit,size] of [['year',31536000],['month',2592000],['day',86400],['hour',3600],['minute',60]] as const){if(seconds>=size){const n=Math.floor(seconds/size);return `${n} ${unit}${n===1?'':'s'} ago`;}}return 'just now';};
   const safeUrl = (url: string) => {try {return ['http:', 'https:'].includes(new URL(url).protocol) ? url : undefined;} catch {return undefined;}};
@@ -21,7 +21,7 @@
     return result;
   }
   // Only replay reads. A timed-out save or job submission may already have succeeded.
-  function loadCollection(op: 'dashboard' | 'browse' | 'facets', args: any, loaded: (data:any)=>void, failed: (message:string)=>void) {
+  function loadCollection(op: 'dashboard' | 'browse', args: any, loaded: (data:any)=>void, failed: (message:string)=>void) {
     let cancelled = false, retryTimer: ReturnType<typeof setTimeout>;
     let controller: AbortController;
     const attempt = async (retries: number) => {
@@ -47,12 +47,30 @@
     attempt(0);
     return () => {cancelled = true; clearTimeout(retryTimer); controller.abort();};
   }
+  function completionParts(c:Count) {
+    const total=c.total??c.n;
+    const amounts=[c.k,c.m,Math.max(0,c.n-c.k-c.m),Math.max(0,total-c.n)];
+    return ['available','wishlisted','unreviewed','ignored'].map((status,i)=>({
+      amount:amounts[i],status,width:(amounts[i]/(total||1)*100)+'%',label:amounts[i]+' '+status,
+    }));
+  }
+  // Compact meters are children of clickable browser rows, with no nested
+  // focus targets. They share the exact segment order and palette of the main bar.
+  function compactCompletion(c:Count) {
+    const parts=completionParts(c);
+    const label=parts.map(p=>p.label).join(', ');
+    return h('span',{className:'sc-completion-bar sc-mini-meter',role:'img','aria-label':label,title:label},
+      ...parts.map(p=>p.amount>0&&h('span',{key:p.status,className:'sc-segment sc-segment-'+p.status,style:{width:p.width}})));
+  }
   function CompletionBar({c}:any) {
     const [tip,setTip]=useState(null as any);
-    const total=c.total??c.n, ignored=Math.max(0,total-c.n),unreviewed=Math.max(0,c.n-c.k-c.m);
+
     const position=(e:any,label:string)=>setTip({label,x:Math.max(8,Math.min(e.clientX+12,window.innerWidth-170)),y:Math.max(8,Math.min(e.clientY+16,window.innerHeight-42))});
-    return h(React.Fragment,null,h('div',{className:'sc-completion-bar',role:'group','aria-label':'Catalog breakdown',onMouseLeave:()=>setTip(null)},...[[c.k,'available'],[c.m,'wishlisted'],[unreviewed,'unreviewed'],[ignored,'ignored']].map(([amount,status]:any)=>amount>0&&h('span',{key:status,className:`sc-segment sc-segment-${status}`,style:{width:`${amount/(total||1)*100}%`},'aria-label':`${amount} ${status}`,tabIndex:0,
-      onMouseEnter:(e:any)=>position(e,`${amount} ${status}`),onMouseMove:(e:any)=>position(e,`${amount} ${status}`),onFocus:(e:any)=>{const r=e.currentTarget.getBoundingClientRect();position({clientX:r.left,clientY:r.bottom},`${amount} ${status}`);},onBlur:()=>setTip(null)}))),
+    return h(React.Fragment,null,h('div',{className:'sc-completion-bar',role:'group','aria-label':'Catalog breakdown',onMouseLeave:()=>setTip(null)},...completionParts(c).map(({amount,status,width,label})=>
+      amount>0&&h('span',{key:status,className:'sc-segment sc-segment-'+status,style:{width},'aria-label':label,tabIndex:0,
+        onMouseEnter:(e:any)=>position(e,label),onMouseMove:(e:any)=>position(e,label),
+        onFocus:(e:any)=>{const r=e.currentTarget.getBoundingClientRect();position({clientX:r.left,clientY:r.bottom},label);},
+        onBlur:()=>setTip(null)}))),
       tip&&h('div',{className:'sc-pointer-tooltip',role:'tooltip',style:{left:tip.x,top:tip.y}},tip.label));
   }
   function Pagination({page,pageSize,total,changePage,changeSize,compact=false}:any) {
@@ -84,28 +102,6 @@
     return h('div', {className: 'sc-modal-shade', onClick: close}, h('section', {className: `sc-modal card ${className}`, role: 'dialog', 'aria-modal': true, 'aria-label': title, onClick: (e: Event) => e.stopPropagation()},
       h('header', null, h('div',null,h('h3', null, title),subtitle&&h('div',{className:'sc-modal-subtitle'},subtitle)), button(iconClose?'×':'Close', close,iconClose?{className:'sc-modal-close',title:'Close','aria-label':'Close'}:{})), children));
   }
-  function NameDialog({title,initialName,close,submit,busy,folders,initialFolder}:any) {
-    const [name,setName]=useState(initialName), [folder,setFolder]=useState(initialFolder||'');
-    return h(Modal,{title,close},h('form',{onSubmit:(e:any)=>{e.preventDefault();if(name.trim()&&!busy)submit(name.trim(),folder);}},
-      h('label',{htmlFor:'sc-view-name'},'Name'),h('input',{id:'sc-view-name',className:'form-control',autoFocus:true,maxLength:120,value:name,onChange:(e:any)=>setName(e.target.value)}),
-      folders&&h('label',{className:'sc-save-folder'},'Folder',h('select',{className:'form-control',value:folder,onChange:(e:any)=>setFolder(e.target.value)},
-        h('option',{value:''},'Saved views (top level)'),...folderChoices(folders).map(([id,path])=>h('option',{key:id,value:id},path)))),
-      h('div',{className:'sc-toolbar sc-name-actions'},button('Cancel',close,{disabled:busy}),h('button',{type:'submit',className:'btn btn-primary',disabled:busy||!name.trim()},'Save'))));
-  }
-  function EditableTitle({name,save,busy}:any) {
-    const [draft,setDraft]=useState(name);const cancelled=useRef(false);
-    useEffect(()=>setDraft(name),[name]);
-    return h('textarea',{rows:1,ref:(node:any)=>{if(node){node.style.height='auto';node.style.height=node.scrollHeight+'px';}},className:'sc-editable-title','aria-label':'Saved view name',title:'Click to rename saved view',value:draft,maxLength:120,disabled:busy,
-      onChange:(e:any)=>{setDraft(e.target.value);save(e.target.value);},onFocus:()=>{cancelled.current=false;},
-      onBlur:(e:any)=>{const next=e.target.value.trim();if(cancelled.current||!next){setDraft(name);return;}if(next!==name)save(next);},
-      onKeyDown:(e:any)=>{if(e.key==='Enter'){e.preventDefault();e.currentTarget.blur();}if(e.key==='Escape'){cancelled.current=true;setDraft(name);e.currentTarget.blur();}}});
-  }
-  function ActionsMenu({items,id='sc-view-actions'}:any) {
-    const D=api.libraries.Bootstrap.Dropdown;
-    return h(D,{className:'sc-actions-menu'},h(D.Toggle,{id,variant:'secondary','aria-label':'View actions',title:'View actions'},'⋯'),
-      h(D.Menu,{alignRight:true},...items.map((item:any)=>h(D.Item,{key:item.label,onClick:item.run,disabled:item.disabled,className:item.danger?'text-danger':undefined},item.label))));
-  }
-  const filterSignature=(filters:any)=>{const f={...emptyFilters(),...filters};return JSON.stringify([...[f.performer,f.studio,f.tag].map(ids=>[...(ids||[])].sort()),f.performer_mode,f.tag_mode,f.studio_descendants,f.search,[...selectedStatuses(filters)].sort()]);};
   function AddTracker({close, added, act}: any) {
     const [sources, setSources] = useState(null as any);
     const [kind, setKind] = useState('performer'), [source, setSource] = useState(''), [search, setSearch] = useState(''), [results, setResults] = useState([]), [descendants, setDescendants] = useState(true), [loading, setLoading] = useState(false), [error, setError] = useState('');
@@ -166,7 +162,7 @@
     if(source?.endpoint && safeUrl(source.endpoint)) {
       const url=new URL(source.endpoint);url.pathname=url.pathname.replace(/\/graphql\/?$/,'').replace(/\/$/,'')+'/scenes/'+encodeURIComponent(scene.id);url.search='';url.hash='';remote=url.href;
     }
-    return h(Modal, {title:scene.title,subtitle:[m.studio?.name,scene.date].filter(Boolean).join(' · '),close,iconClose:true,className:'sc-scene-details'},
+    return h(Modal, {title:scene.title,subtitle:[m.studio?.name,scene.date].filter(Boolean).join(', '),close,iconClose:true,className:'sc-scene-details'},
       thumb&&h('img',{className:'sc-detail-image',src:thumb,loading:'lazy',referrerPolicy:'no-referrer',alt:''}),
       h('div',{className:'sc-detail-summary'},h('div',{className:'sc-detail-performers'},...(m.performers||[]).map((p:any)=>h('span',{key:p.performer.id},h(GenderIcon,{gender:p.performer.gender}),p.performer.name))),
         h('div',{className:'sc-detail-facts'},m.code&&h('span',null,'Studio code: ',h('strong',null,m.code)),sceneDuration(m.duration)&&h('span',null,'Duration: ',h('strong',null,sceneDuration(m.duration))))),
@@ -176,31 +172,10 @@
           remote&&h('a',{href:remote,target:'_blank',rel:'noopener noreferrer',className:'btn btn-primary'},`Open in ${source.name||'StashBox'}`),
           ...(m.urls||[]).filter((u:any)=>safeUrl(u.url)).map((u:any)=>h('a',{key:u.url,href:u.url,target:'_blank',rel:'noopener noreferrer',className:'btn btn-secondary'},new URL(u.url).hostname)))));
   }
-  function Jobs({jobs:initialJobs,act,trackers}:any) {
-    const [jobs,setJobs]=useState(initialJobs);
-    useEffect(()=>{setJobs(initialJobs);},[initialJobs]);
-    const polling=jobs.some((job:any)=>['queued','running'].includes(job.status));
-    useEffect(()=>{if(!polling)return;let alive=true,inFlight=false;const timer=setInterval(async()=>{
-      if(inFlight||document.visibilityState!=='visible')return;
-      inFlight=true;
-      try{const next=await rpc('jobs');if(alive)setJobs((previous:any)=>JSON.stringify(previous)===JSON.stringify(next)?previous:next);}catch{}finally{inFlight=false;}
-    },2000);return()=>{alive=false;clearInterval(timer);};},[polling]);
 
-    const active=jobs.filter((j:any)=>!['done','cancelled'].includes(j.status));
-    const recent=jobs.filter((j:any)=>['done','cancelled'].includes(j.status)).slice(0,5);
-    const duration=(seconds:number)=>seconds<60?'under a minute':seconds<3600?`${Math.ceil(seconds/60)} min`:`${Math.floor(seconds/3600)}h ${Math.ceil(seconds%3600/60)}m`;
-    const row=(job:any)=>h('div',{className:'sc-job',key:job.id},
-      h('strong',null,trackers.find((t:any)=>t.id===job.tracker)?.name || 'Library'),
-      h('small',null,({full:'Refresh catalog',new:'Check for new scenes',sync:'Sync library',thumbnails:'Thumbnails',rankings:'Refresh rankings'}[job.kind]||job.kind),` · ${job.status}`),
-      h('span',null,`${job.processed}${job.total?'/'+job.total:''}`),
-      ['running','queued'].includes(job.status)&&h(React.Fragment,null,h('progress',{max:job.total||1,value:job.total?job.processed:undefined}),h('small',{className:'sc-job-activity',role:'status'},job.activity||'Starting…'),h('small',null,job.eta_seconds!=null?`About ${duration(job.eta_seconds)} remaining${job.kind==='new'?' (may finish earlier)':''}`:'Estimating remaining time…')),
-      job.error&&h('p',{className:'sc-error'},job.error),
-      !['done','cancelled'].includes(job.status)&&h('div',{className:'sc-toolbar'},['queued','running'].includes(job.status)&&button('Pause',()=>act(()=>rpc('control_job',{id:job.id,action:'pause'}))),
-      button(['queued','running'].includes(job.status)?'Recover':'Resume',()=>act(()=>rpc('control_job',{id:job.id,action:'resume'}))),button('Cancel',()=>act(()=>rpc('control_job',{id:job.id,action:'cancel'})))));
-    return h('section',{className:'sc-jobs'},h('h3',null,'Background jobs'),...active.map(row),!active.length&&h('small',{className:'text-muted'},'No active jobs'),recent.length>0&&h('details',null,h('summary',null,'Recent jobs'),...recent.map(row)));
-  }
+  const completedFolder='completed';
   const collectionGroups:LibraryGroup[]=[
-    {id:'saved',label:'Saved views',glyph:'scene'},
+    {id:'saved',label:'Views',glyph:'scene'},
     {id:'people',label:'Performers',glyph:'performer',trackers:true},
     {id:'companies',label:'Studios',glyph:'studio',trackers:true},
   ];
@@ -212,10 +187,11 @@
     const entries:LibraryEntry[]=(state.folders||[]).map((f:any)=>({...f,directory:true,group:'saved'}));
     function add(item:any,t:any,view:boolean) {
       const subjects:ArtSubject[]=[];
-      if(t?.local_id)subjects.push({id:String(t.local_id),kind:t.kind,name:t.name});
+      if(t?.local_id&&!item.filters?.[t.kind+'_exclude']?.includes(t.remote_id))subjects.push({id:String(t.local_id),kind:t.kind,name:t.name});
       const endpoint=endpoints.get(t?.source);
-      const search=[t?.name,item.filters?.search];
+      const search=[t?.name,item.filters?.search,ruleSummary(catalogFields,item.filters?.rules||[])];
       for(const kind of ['performer','studio','tag'] as const) {
+        for(const id of item.filters?.[kind+'_exclude']||[])search.push(names.get([t?.source,kind,id].join('|')));
         for(const id of item.filters?.[kind]||[]) {
           if(t?.kind===kind&&id===t.remote_id)continue;
           const name=names.get([t?.source,kind,id].join('|'));
@@ -227,14 +203,22 @@
       entries.push({id:item.id,name:item.name,group:view?'saved':t.kind==='studio'?'companies':'people',
         parent:view?item.folder:null,subjects:uniqueSubjects(subjects),search:search.filter(Boolean).join(' '),
         active:view?viewId===item.id:!viewId&&trackerId===item.id,
-        detail:count(c)+(t?.complete?'':' · partial'),complete:!!t?.complete&&c?.n>0&&c.k===c.n,partial:c?.k>0});
+        meter:c&&compactCompletion(c),detail:count(c)+(t?.complete?'':', partial'),complete:!!t?.complete&&c?.n>0&&c.k===c.n,partial:c?.k>0});
     }
     for(const t of state.trackers)add(t,t,false);
     for(const v of state.views)add(v,trackers.get(v.tracker),true);
+    const links=entries.filter(x=>x.group==='saved'&&x.complete);
+    entries.push(
+      {id:completedFolder,name:'Completed',group:'saved',directory:true,
+        special:{links,icon:h('span',{className:'sc-completed-folder'},libraryIcon('folder'),icon('check')),
+          empty:state.counts_pending?'Loading counts…':'Views appear here when you have every non-ignored scene.'}},
+      {id:'@wishlist',name:'Wishlisted',group:'saved',active:trackerId==='@wishlist',
+        special:{icon:h('span',{className:'sc-wish-file'},icon('heart'))}});
     return entries;
   }
   function collectionPath(nav:any) {
     const path=readLibraryPath(window.location?.search||'');
+    if(nav.tracker==='@wishlist')return {};
     if(nav.view?.folder && !path.saved)path.saved=nav.view.folder;
     if(nav.tracker && !nav.view && nav.tracker!=='@wishlist')path.tab='trackers';
     return path;
@@ -253,20 +237,25 @@
   function App() {
     const [state, setState] = useState(null as any);
     const [trackerId, setTrackerId] = useState(''), [viewId, setViewId] = useState('');
-    const [filters, setFilters] = useState(emptyFilters()), [facetData, setFacetData] = useState(null as any), [excludedGenders, setExcludedGenders] = useState([] as string[]);
-    const currentFacets = facetData?.tracker === trackerId ? facetData : null;
-    const facets = currentFacets?.rows || [];
-    const [pageSize,setPageSize] = useState(preferredPageSize), [facetSearch,setFacetSearch] = useState({} as any), [genders,setGenders] = useState(['FEMALE','MALE','TRANSGENDER_MALE','TRANSGENDER_FEMALE','INTERSEX','NON_BINARY','UNKNOWN']);
+    const [filters, setFilters] = useState(emptyFilters()), [workingNames,setWorkingNames] = useState(new Map<string,string>());
+    const [creating,setCreating]=useState(null as null|string);
+    const [proposedTitle,setProposedTitle]=useState('');
+    const [pageSize,setPageSize] = useState(preferredPageSize), [editor,setEditor] = useState(null as null|string), [genders,setGenders] = useState(['FEMALE','MALE','TRANSGENDER_MALE','TRANSGENDER_FEMALE','INTERSEX','NON_BINARY','UNKNOWN']);
     const [page, setPage] = useState(1), [sort, setSort] = useState('date'), [result, setResult] = useState({scenes: [], total: 0, counters: {k:0,m:0,n:0}});
     const [selected, setSelected] = useState([]), [locals, setLocals] = useState({});
     const native=useNativeCard('SceneCard');
     const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
-    const [add, setAdd] = useState(false), [details, setDetails] = useState(null), [settings, setSettings] = useState(false), [revision, setRevision] = useState(0);
+    const [add, setAdd] = useState(false), [details, setDetails] = useState(null), [activity,setActivity]=useState(false);
+    const [dismissedSync,dismissSync]=useState('');
+    const revision=resultsRevision(state?.jobs||[]);
+    const localCount=useSceneCount(state?.library_synced);
+    const mainRef=useRef(null);
+    useEffect(()=>{if(mainRef.current)mainRef.current.scrollTop=0;},[trackerId,viewId,page]);
     const [path,setPath] = useState({} as LibraryPath), [optimistic,setOptimistic] = useState({} as any);
     const reviewQueue=useRef(Promise.resolve()), pendingReviews=useRef(0), reviewSequence=useRef(0), reviewVersions=useRef({} as any), reviewTimer=useRef(null);
-    const pageCache=useRef(new Map()), facetCache=useRef(new Map()), nativeCache=useRef(new Map());
+    const pageCache=useRef(new Map()), nativeCache=useRef(new Map());
     const [loadingScenes,setLoadingScenes]=useState(false), [sceneError,setSceneError]=useState('');
-    const [loadAttempt,setLoadAttempt]=useState(0), [sceneAttempt,setSceneAttempt]=useState(0), [facetAttempt,setFacetAttempt]=useState(0);
+    const [loadAttempt,setLoadAttempt]=useState(0), [sceneAttempt,setSceneAttempt]=useState(0);
     const [countAttempt,setCountAttempt]=useState(0), [countError,setCountError]=useState('');
     const [reviewRevision,setReviewRevision]=useState(0);
     const displayedPage=useRef('');
@@ -279,9 +268,10 @@
     const sceneKey=(scene:any)=>wishlist?`${scene.source}:${scene.id}`:scene.id;
     const tracker = state?.trackers.find((t: any) => t.id === trackerId);
     const activeView = state?.views.find((v: any) => v.id === viewId);
-    const [draftName,setDraftName]=useState(null as string|null);
-    const dirty=!!activeView && (filterSignature(filters)!==filterSignature(activeView.filters)||(draftName!==null&&draftName!==activeView.name));
-    const RouterPrompt=api.libraries?.ReactRouterDOM?.Prompt;
+    const dirty=!!activeView && (filterSignature(filters)!==filterSignature(activeView.filters)
+      || !!proposedTitle && proposedTitle!==activeView.name);
+    const facetCache=useMemo(()=>new Map<string,Promise<any[]>>(),[revision,reviewRevision]);
+
     useUnloadWarning(dirty);
     useEffect(()=>{if(!toast)return;const timer=setTimeout(()=>setToast(''),3500);return()=>clearTimeout(timer);},[toast]);
     const refresh = async () => {const s = await rpc('dashboard'); setState(s); return s;};
@@ -320,12 +310,14 @@
       if(!state||!window.addEventListener)return;
       const navigate=()=>{
         if(window.location.pathname!==PATH)return;
-        if(dirty&&!window.confirm('Discard unsaved changes to this view?')){
-          window.history.pushState(window.history.state,'',lastNavigationUrl.current);return;
-        }
         const nav=restoreNavigation(window.location.href,state,preferredPageSize());
-        if(nav.tracker!==trackerId||nav.view?.id!==(viewId||undefined)||dirty){
-          setFilters(nav.view?.filters||emptyFilters());setDraftName(null);setSelected([]);setExcludedGenders([]);setFacetSearch({});
+        if(dirty&&nav.view?.id!==viewId){
+          window.history.pushState(window.history.state,'',lastNavigationUrl.current);
+          setLeaveTarget({id:nav.tracker,view:nav.view,destination:collectionPath(nav),page:nav.page,pageSize:nav.pageSize});
+          return;
+        }
+        if(nav.tracker!==trackerId||nav.view?.id!==(viewId||undefined)){
+          setFilters(nav.view?.filters||emptyFilters());setSelected([]);setEditor(null);setProposedTitle('');setWorkingNames(new Map());
         }
         setPath(collectionPath(nav));
         if(nav.tracker==='@wishlist'&&['popularity','trending'].includes(sort))setSort('date');setTrackerId(nav.tracker);setViewId(nav.view?.id||'');setPage(nav.page);setPageSize(nav.pageSize);
@@ -334,8 +326,8 @@
       };
       window.addEventListener('popstate',navigate);return()=>window.removeEventListener('popstate',navigate);
     },[state,trackerId,viewId,dirty]);
-    useEffect(()=>{pageCache.current.clear();facetCache.current.clear();},[revision,reviewRevision]);
-    useEffect(()=>{nativeCache.current.clear();},[revision]);
+    useEffect(()=>{pageCache.current.clear();},[revision,reviewRevision]);
+    useEffect(()=>{nativeCache.current.clear();},[state?.library_synced]);
     useEffect(() => {
       const seq=++request.current, version=reviewSequence.current;
       if(!state || !trackerId)return;
@@ -353,7 +345,7 @@
           if(nativeCache.current.has(id))known[id]=nativeCache.current.get(id);
           else missing.add(id);
         }
-        setLocals(known);
+        if(!samePage||!missing.size)setLocals(known);
         if(missing.size){try{
           const local=await gql(LOCAL_SCENES,{ids:[...missing].map(Number),perPage:missing.size},controller.signal);
           if(seq!==request.current)return;
@@ -375,19 +367,6 @@
       }
       return()=>{request.current++;controller.abort();cancel?.();};
     },[!!state,trackerId,JSON.stringify(filters),page,pageSize,sort,direction,revision,reviewRevision,sceneAttempt]);
-    // Building filter counts scans the whole tracker. It must not hold up the scene page.
-    useEffect(() => {
-      if (!state || !trackerId || wishlist) return;
-      const cached = facetCache.current.get(trackerId);
-      if (cached) {
-        setFacetData({tracker:trackerId, rows:cached});
-        return;
-      }
-      return loadCollection('facets', {tracker:trackerId}, rows => {
-        facetCache.current.set(trackerId, rows);
-        setFacetData({tracker:trackerId, rows});
-      }, error => setFacetData({tracker:trackerId, error}));
-    }, [!!state,trackerId,revision,reviewRevision,facetAttempt]);
     useEffect(() => {
       if (!state?.counts_pending) return;
       setCountError('');
@@ -398,16 +377,18 @@
     }, [state, countAttempt]);
     async function act(fn: () => Promise<any>) {
       setBusy(true); setError('');
-      try {await fn(); await refresh(); setRevision((n: number) => n+1); setSelected([]);} catch(e: any) {setError(e.message);} finally {setBusy(false);}
+      try {await fn(); await refresh();} catch(e: any) {setError(e.message);} finally {setBusy(false);}
     }
     function selectTracker(id:string,view?:any,force=false,destination?:LibraryPath) {
       if(dirty&&!force){setLeaveTarget({id,view,destination});return;}
       if(id==='@wishlist'&&['popularity','trending'].includes(sort))setSort('date');
       setPath(destination??{...path,tab:id&&!view&&id!=='@wishlist'?'trackers':''});
-      setDraftName(null);setTrackerId(id);setViewId(view?.id||'');setFilters(view?.filters||emptyFilters());
-      setPage(1);setSelected([]);setExcludedGenders([]);setFacetSearch({});
+      setProposedTitle('');setWorkingNames(new Map());setCreating(null);
+      setTrackerId(id);setViewId(view?.id||'');setFilters(view?.filters||emptyFilters());
+      setPage(1);setSelected([]);setEditor(null);
     }
     const router=api.libraries?.ReactRouterDOM?.useHistory?.();
+    useViewGuard(router,dirty,resume=>setLeaveTarget({resume}));
     useEffect(()=>router?.listen((location:any,action:string)=>{
       // The top-level plugin link can be clicked while this route is mounted.
       if(action==='PUSH'&&location.pathname===PATH&&!location.search){
@@ -418,7 +399,7 @@
     function changeFilter(update: any) {setFilters({...filters, ...update}); setPage(1); setSelected([]);}
     const startJob = (kind: string) => act(() => rpc('start_job', {kind, tracker: trackerId}));
     const review = useMemo(()=>(preference: string, ids: string[]) => {
-      pageCache.current.clear();facetCache.current.clear();
+      pageCache.current.clear();
       const version=++reviewSequence.current, source=tracker?.source;
       const items=wishlist?ids.map(key=>{const split=key.indexOf(':');return {source:key.slice(0,split),id:key.slice(split+1)};}):ids.map(id=>({source,id}));
       const keys=new Set<string>(items.map((item:any)=>`${item.source}:${item.id}`));
@@ -446,85 +427,109 @@
           local:(locals as any)[s.local_ids[0]],native,selected:checked.has(id),setSelected,review,setDetails,setNotice});
       }));
     },[result.scenes,selected,locals,native,optimistic,review]);
-    const suggestedName = () => {
-      const names = (kind:string) => ((filters as any)[kind] || []).map((id:string)=>facets.find((f:any)=>f.kind===kind&&f.id===id)?.name).filter(Boolean).join(', ');
-      const qualifier=(kind:string)=>((filters as any)[kind]||[]).length>1 && (kind==='studio'||(filters as any)[kind+'_mode']==='any')?'any of ':'';
-      return `All ${tracker?.name || ''} scenes${names('performer')?' with '+qualifier('performer')+names('performer'):''}${names('studio')?' from '+qualifier('studio')+names('studio'):''}${names('tag')?' tagged '+qualifier('tag')+names('tag'):''}${filters.search?' matching “'+filters.search+'”':''}`;
-    };
-    async function saveView(name=draftName??activeView?.name,asNew=false,folder=activeView?activeView.folder||'':browser.here('saved')) {
+    const suggestedName = () => filterSource.suggest(rules);
+    function saveFolder(){
+      if(activeView)return activeView.folder||'';
+      return path.saved===completedFolder?'':browser.here('saved');
+    }
+    async function saveView(name=proposedTitle||activeView?.name,asNew=false,folder=saveFolder(),target=trackerId,query=filters,labels=rules) {
       if(!name)return false;
       setBusy(true);setError('');
       try{
-        const saved=await rpc('save_view',{...(!asNew&&activeView?{id:activeView.id}:{}),tracker:trackerId,filters,name,...(asNew?{folder}:{})});
-        await refresh();
-        if(asNew)setPath({saved:folder});
-        setDraftName(null);setViewId(saved.id);setNaming(null);setToast(asNew?'Saved new view!':'Saved view!');return true;
+        const saved=await rpc('save_view',{...(!asNew&&activeView?{id:activeView.id}:{}),tracker:target,filters:query,name,...(asNew?{folder}:{})});
+        // The write has committed. Open immediately and refresh counters separately.
+        // A failed follow-up read must never invite a duplicate Create.
+        const entry={id:saved.id,name,folder,tracker:target,filters:query};
+        setState((s:any)=>{
+          const source=s.trackers.find((t:any)=>t.id===target)?.source;
+          const names=[...(s.filter_names||[])];
+          for(const row of labels)if(filterEntityKeys.includes(row.field))
+            for(const item of [...row.value,...(row.exclude||[])])names.push([source,row.field,item.id,item.name]);
+          return {...s,views:[...s.views.filter((v:any)=>v.id!==saved.id),entry],filter_names:names,counts_pending:true};
+        });
+        if(asNew)selectTracker(target,entry,true,{saved:folder});
+        else {setViewId(saved.id);setProposedTitle('');}
+        setNaming(null);setToast(asNew?'View created':'View updated');return true;
       }catch(e:any){setError(e.message);return false;}finally{setBusy(false);}
     }
+    async function renameView(id:string,name:string) {
+      // Only the name is persisted. Keep the current filters and any edits in memory.
+      await rpc('rename_view',{id,name});
+      if(id===viewId)setProposedTitle('');
+      setState((s:any)=>({...s,views:s.views.map((v:any)=>v.id===id?{...v,name}:v)}));
+    }
     async function rename(name:string) {
-      if(activeView){setDraftName(name);setNaming(null);return;}
-      setBusy(true);setError('');
-      try{await rpc('rename_tracker',{id:trackerId,name});await refresh();setNaming(null);setToast('Renamed tracker!');}
-      catch(e:any){setError(e.message);}finally{setBusy(false);}
+      setBusy(true);setError('');setNaming(null);
+      try {
+        if(activeView)await renameView(activeView.id,name);
+        else {
+          await rpc('rename_tracker',{id:trackerId,name});
+          await refresh();
+          setToast('Renamed tracker!');
+        }
+      } catch(e:any) {setError(e.message);}
+      finally {setBusy(false);}
     }
 
-    const studios=useMemo(()=>studioTree(facets.filter((f:any)=>f.kind==='studio')),[facets]);
-    const facetGroups=useMemo(()=>{
-      // Expand legacy descendant filters for display, then store explicit studio IDs on edit.
-      const ids=filters.studio||[];
-      const selectedStudios=new Set<string>(filters.studio_descendants===false?ids:ids.flatMap(studios.branch));
-      return ['performer', 'studio', 'tag'].map(kind => {
-        const search=facetSearch[kind];
-        const props={key:kind,kind,plural:kind==='performer'?'scene pairings':kind+'s',count:kind==='studio'?selectedStudios.size:((filters as any)[kind]?.length||0),
-          search,onSearch:(value?:string)=>setFacetSearch(value===undefined?{}:{[kind]:value})};
-        if(search===undefined)return h(FacetDropdown,props);
-        const genderOptions=kind==='performer'?Array.from(new Set([...genders,...facets.filter((f:any)=>f.kind==='performer').map((f:any)=>f.gender||'UNKNOWN')])).filter(Boolean):[];
-        let rows = kind === 'studio' ? studios.rows : facets.filter((f: any) => f.kind === kind && !(kind === 'performer' && tracker?.kind === 'performer' && f.id === tracker.remote_id));
-        if(kind === 'performer') rows = rows.filter((f:any)=>!excludedGenders.includes(f.gender||'UNKNOWN'));
-        const query=search.toLocaleLowerCase();
-        if(query)rows=rows.filter((f:any)=>f.name.toLocaleLowerCase().includes(query));
-        const ids = (filters as any)[kind] || [];
-        const options = facetOptions(rows, kind, (row:any) => kind === 'studio'
-          ? studios.checkbox(row.id,selectedStudios,studio=>changeFilter({studio,studio_descendants:false}))
-          : facetCheckbox(ids.includes(row.id), () => changeFilter({
-              [kind]:ids.includes(row.id)?ids.filter((id:string)=>id!==row.id):[...ids,row.id],
-            })), (row:any) => h('small',{className:countClass(row)},count(row)));
-        return h(FacetDropdown,props,facetMenu({
-          kind, options, mode:(filters as any)[kind+'_mode'],
-          changeMode:(value:string)=>changeFilter({[kind+'_mode']:value}),
-          genders:genderOptions, excluded:excludedGenders, setExcluded:setExcludedGenders,
-          genderLabel:'Scene pairing genders', genderNoun:'pairings',
-        }));
-      });
-    },[facets,studios,filters,facetSearch,excludedGenders,genders,tracker?.kind,tracker?.remote_id]);
+    const filterNames=useMemo(()=>{
+      const names=new Map<string,string>(workingNames);
+      for(const [source,kind,id,name] of state?.filter_names||[])
+        if(source===tracker?.source)names.set(kind+':'+id,name);
+      return names;
+    },[state?.filter_names,tracker?.source,workingNames]);
+    const rules=useMemo(()=>catalogRules(filters,filterNames),[filters,filterNames]);
+    const fieldsFor=(t:any)=>state?.sources.find((s:any)=>s.id===t?.source)?.fields||[];
+    const version=revision+'-'+reviewRevision;
+    const filterSource=catalogSource(tracker,fieldsFor(tracker),facetCache,genders,filters,rules,version);
+    function applyFilters(next:FilterRule[], suggested?:string){
+      setEditor(null);
+      const updated=catalogFilters(next,filters,rules);
+      if(filterSignature(updated)!==filterSignature(filters)){
+        const names=new Map<string,string>();
+        for(const row of next)if(filterEntityKeys.includes(row.field))
+          for(const item of [...row.value,...(row.exclude||[])])names.set(row.field+':'+item.id,item.name);
+        setWorkingNames(names);
+        setProposedTitle(suggested||'');
+        setFilters(updated);setPage(1);setSelected([]);
+      }
+    }
+    function addView(){
+      if(!state.trackers.length){setAdd(true);return;}
+      if(dirty){setLeaveTarget({create:true});return;}
+      beginView();
+    }
+    function beginView(){
+      setError('');
+      setCreating(tracker?.id || (state.trackers.length===1 ? state.trackers[0].id : ''));
+    }
     const entries=useMemo(()=>completionEntries(state,trackerId,viewId),[state,trackerId,viewId]);
     const atHome=!tracker&&!wishlist;
+    const title=wishlist?'Wishlisted':proposedTitle||activeView?.name||tracker?.name;
     const browser=useLibraryBrowser({
-      title:'Completionist',home:atHome,ready:!!state,locked:busy,
-      entries,groups:collectionGroups,path,switchTab:tab=>setPath({...path,tab}),
+      title:'Completionist',pageTitle:title,home:atHome,ready:!!state,locked:busy,
+      entries,groups:[{...collectionGroups[0],createView:state?.trackers.length?addView:undefined},...collectionGroups.slice(1)],path,switchTab:tab=>setPath({...path,tab}),
+
       navigate(next,replace){
         if(replace)historyInitialized.current=false;
         if(atHome||replace)setPath(next);
         else selectTracker('',undefined,false,next);
       },
-      open(item){
+      open(item,via){
+        if(item.id==='@wishlist')return selectTracker(item.id,undefined,false,{});
         const view=item.group==='saved'&&state.views.find((v:any)=>v.id===item.id);
-        if(view)selectTracker(view.tracker,view,false,{saved:view.folder||''});
+        if(view&&view.id===viewId)return setPath({saved:via||view.folder||''});
+        if(view)selectTracker(view.tracker,view,false,{saved:via||view.folder||''});
         else selectTracker(item.id);
       },
       async change(action,args){
-        if(action==='rename'&&!entries.find(x=>x.id===args.id)?.directory){
-          if(activeView?.id===args.id&&dirty)return rename(args.name);
-          await rpc('rename_view',{id:args.id,name:args.name});
-          if(activeView?.id===args.id)setDraftName(null);
-          setState((s:any)=>({...s,views:s.views.map((v:any)=>v.id===args.id?{...v,name:args.name}:v)}));
-          return;
-        }
+        if(action==='rename'&&!entries.find(x=>x.id===args.id)?.directory)
+          return renameView(args.id,args.name);
         const op=({move:'move_items',create:'create_folder',rename:'rename_folder',remove:'delete_folder'} as any)[action];
         const data=await rpc(op,args);
         setState((s:any)=>({...s,folders:data.folders,views:s.views.map((v:any)=>({...v,folder:data.locations[v.id]||null}))}));
       }
     });
+    const jobs=useCollectionJobs(state,setState,busy||browser.working,activity);
     if (!state) return h('div',{className:'sc-app'},
       librarySidebar(browser,null),
       h('main',{className:'sc-main'},error
@@ -532,49 +537,76 @@
             button('Retry',()=>{setError('');setLoadAttempt((n:number)=>n+1);}))
         : h('p',{role:'status'},'Loading collection…')));
     const folders=state.folders||[];
+    const base=state.trackers.find((t:any)=>t.id===creating);
+    const draftFilters=emptyFilters();
+    const viewFolder=activeView&&(path.saved===completedFolder?completedFolder:activeView.folder);
+    const activeJobs=jobs.filter(j=>!jobFinished(j));
+    const syncing=activeJobs.some(j=>j.kind==='sync');
+    const importing=activeJobs.some(j=>j.tracker===trackerId&&j.kind==='full'&&jobRunning(j));
+    const suggestion=syncSuggestion(state,localCount,syncing);
+    const sync=()=>startJob('sync');
+    const historyButton=button(icon('history'),()=>setActivity(true),{className:'sc-history',
+      title:'Library activity and recent jobs','aria-label':'Library activity and recent jobs'});
+    const source=state.sources.find((s:any)=>s.id===tracker?.source)?.name;
+    const rankingAge=tracker?.rankings_updated?'Rankings refreshed '+date(tracker.rankings_updated):'No cached rankings yet';
 
     const actions=[
       ...(activeView?[{label:'Move…',run:()=>browser.promptFor('move','saved',browser.index.byId.get(activeView.id)),disabled:busy}]:[]),
       {label:activeView?'Save as…':'Save view…',run:()=>setNaming({mode:'save',name:suggestedName()}),disabled:busy},
-      {label:'Rename…',run:()=>setNaming({mode:'rename',name:draftName??activeView?.name??tracker?.name}),disabled:busy},
+      ...(dirty?[{label:'Revert changes',run:()=>{setProposedTitle('');setWorkingNames(new Map());setFilters(activeView.filters);setPage(1);setSelected([]);},disabled:busy}]:[]),
+      {label:'Rename…',run:()=>setNaming({mode:'rename',name:title}),disabled:busy},
       {label:'Check for new scenes',run:()=>startJob('new'),disabled:busy||!tracker?.complete||state.quiesced},
       {label:'Refresh rankings',run:()=>startJob('rankings'),disabled:busy||!tracker?.complete||state.quiesced},
       {label:'Refresh catalog',run:()=>startJob('full'),disabled:busy||state.quiesced},
       {label:'Cache thumbnails for offline use',run:()=>startJob('thumbnails'),disabled:busy||state.quiesced},
-      {label:activeView?'Delete saved view…':'Remove tracker…',danger:true,disabled:busy,run:()=>{if(confirm(activeView?'Delete this saved view?':'Remove this tracker and its saved views? Cached metadata and review choices are retained.'))act(async()=>{await rpc(activeView?'delete_view':'remove_tracker',{id:activeView?.id||trackerId,confirmed:true});selectTracker('',undefined,true);});}}
+      {label:activeView?'Delete view…':'Remove tracker…',danger:true,disabled:busy,run:()=>{if(confirm(activeView?'Delete this view?':'Remove this tracker and its views? Cached metadata and review choices are retained.'))act(async()=>{await rpc(activeView?'delete_view':'remove_tracker',{id:activeView?.id||trackerId,confirmed:true});selectTracker('',undefined,true);});}}
     ];
     const statuses=selectedStatuses(filters);
     const pager={page,pageSize,total:result.total,changePage:setPage,changeSize:(n:number)=>{setPageSize(n);setPage(1);}};
     return h('div',{className:atHome?'sc-app sc-library':'sc-app'},
       librarySidebar(browser,h('div',{className:'lb-footer'},
-        h('div',{className:'sc-sidebar-tools'},
-          button('+ Add Tracker',()=>setAdd(true),{className:'btn btn-primary',disabled:busy||state.quiesced}),
-          button('♡ Wishlisted',()=>selectTracker('@wishlist'),{className:'btn btn-secondary'+(wishlist?' active':'')}),
-          button('Reload results',()=>act(async()=>{}),{disabled:busy}),
-          button('Sync Library',()=>startJob('sync'),{disabled:busy||state.quiesced}),
-          button('Storage & settings',()=>setSettings(true))),
+        h(Jobs,{jobs:activeJobs,act,trackers:state.trackers,busy}),
         state.counts_pending && (countError
           ? h('div',{role:'alert'},'Could not load counts. '+countError,' ',button('Retry',()=>setCountAttempt((n:number)=>n+1)))
           : h('small',{className:'text-muted',role:'status'},'Loading counts…')),
-        h(Jobs,{jobs:state.jobs,act,trackers:state.trackers}))),
-      h('main',{className:'sc-main'},
-        !atHome&&h('header',{className:'sc-header'},browser.expand,browser.hidden&&lbButton('Library home',()=>browser.navigate({}),'home'),
-          h('div',{className:'sc-heading'},activeView?.folder&&libraryBread(browser,collectionGroups[0],activeView.folder),activeView?h('h1',null,h(EditableTitle,{key:activeView.id,name:draftName??activeView.name,save:rename,busy})):h('h1',null,wishlist?'Wishlisted':tracker?.name||'Completionist'),
-          h('small',{className:'text-muted'},'Library synced ',date(state.library_synced)),tracker&&h('small',null,tracker.complete ? `Catalog refreshed ${date(tracker.refreshed)}` : 'Incomplete catalog — counters cover only scenes fetched so far.', ' from ', state.sources.find((s:any)=>s.id===tracker.source)?.name || 'Source unavailable'),tracker&&h('small',{className:'text-muted'},tracker.rankings_updated?`Rankings refreshed ${date(tracker.rankings_updated)} · unranked scenes appear last`:'No cached rankings yet. Choose Refresh rankings from the menu.')),tracker&&h('div',{className:'sc-header-actions'},h('small',{className:'sc-unsaved',style:{visibility:dirty?'visible':'hidden'},'aria-hidden':!dirty},'Unsaved changes'),button('Save',()=>activeView?saveView():setNaming({mode:'save',name:suggestedName()}),{className:'btn btn-primary',disabled:busy||(!!activeView&&!dirty)}),h(ActionsMenu,{items:actions}))),
+        h('div',{className:'sc-sidebar-tools'},
+          !!state.trackers.length&&button(h(React.Fragment,null,libraryIcon('plus',15),'Add view'),addView,
+            {className:'sc-add-tracker',disabled:browser.locked}),
+          button(h(React.Fragment,null,libraryIcon('plus',15),'Add tracker'),()=>setAdd(true),
+            {className:'sc-add-tracker',disabled:busy||state.quiesced}),historyButton))),
+      h('main',{className:'sc-main',ref:mainRef},
+        !atHome&&h('header',{className:'sc-header'},browser.expand,
+          browser.hidden&&lbButton('Library home',()=>browser.navigate({}),'home'),
+          h('div',{className:'sc-heading'},
+            viewFolder&&libraryBread(browser,collectionGroups[0],viewFolder),
+            h('h1',null,activeView?h(EditableTitle,{key:activeView.id,title,rename,locked:browser.locked}):title),
+            tracker&&h('div',{className:'sc-metadata',title:rankingAge+', Library synced '+date(state.library_synced)},
+              h('span',{className:tracker.complete?'':'sc-partial'},
+                (!tracker.complete?'Partial catalog':tracker.refreshed?'Updated '+date(tracker.refreshed):'Catalog imported')
+                +(source?' from '+source:'')),
+              ['popularity','trending'].includes(sort)&&h('span',null,rankingAge))),
+          h('div',{className:'sc-header-actions'},browser.hidden&&historyButton,
+            dirty&&h('small',{className:'vf-unsaved'},'Unsaved'),
+            tracker&&filterButton('Save',()=>activeView?saveView():setNaming({mode:'save',name:suggestedName()}),
+              dirty||!activeView?'vf-primary':'',{disabled:busy||(!!activeView&&!dirty)}),
+            tracker&&h(ActionsMenu,{items:actions}))),
+        suggestion&&suggestion!==dismissedSync&&h('div',{className:'sc-sync-suggestion',role:'status'},
+          icon('sync'),h('span',null,suggestion),button('Sync now',sync,{disabled:busy}),
+          button(icon('close'),()=>dismissSync(suggestion),{className:'sc-icon-button','aria-label':'Dismiss sync suggestion',title:'Dismiss'})),
         error && h('div',{className:'alert alert-danger',role:'alert'},error,button('Dismiss',()=>setError(''))),notice && h('div',{className:'alert alert-info',role:'status'},notice,button('Dismiss',()=>setNotice(''))),
-        state.quiesced && h('p',{className:'alert alert-warning'},'Prepared for removal. All background work is disabled. Reset to use Completionist again.'),
+        state.quiesced&&h('div',{className:'alert alert-warning'},'Prepared for removal. Background work is disabled.',
+          button('Reset Completionist',()=>{
+            if(confirm('Permanently erase Completionist data and start over? Your Stash library is unaffected.'))
+              act(async()=>{await rpc('reset',{confirmed:true});selectTracker('',undefined,true,{});});
+          },{disabled:busy})),
         atHome&&h(LibraryPane,{browser,empty:!state.trackers.length&&h('div',{className:'sc-empty card'},
           h('h2',null,'Start with someone worth collecting.'),h('p',null,'Track a performer or studio from your library. Their catalog stays here for offline browsing, with no changes to your Stash library.'),
           button('+ Add your first tracker',()=>setAdd(true),{className:'btn btn-primary',disabled:state.quiesced}))}),
         (tracker || wishlist) && h(React.Fragment,null,
-          wishlist && h('p',{className:'text-muted'},'Missing scenes you have wishlisted across all sources. Includes retained items from removed trackers.'),
-          tracker && h('section',{className:'sc-progress card'},h('div',null,h('strong',{className:'sc-count'},count(result.counters))),
-            h(CompletionBar,{c:result.counters}),
-            null),
-          h('section',{className:'sc-filters'},h('div',{className:'sc-toolbar sc-scene-toolbar'},!wishlist&&h('div',{className:'sc-facet-grid'},
-            !currentFacets ? h('span',{role:'status'},'Loading filters…') :
-            currentFacets.error ? h('span',{role:'alert'},'Could not load filters. '+currentFacets.error,' ',
-              button('Retry',()=>{setFacetData(null);setFacetAttempt((n:number)=>n+1);})) : facetGroups),
+          tracker&&h('section',{className:'sc-progress'},
+            h('strong',{className:'sc-count'},count(result.counters)),h(CompletionBar,{c:result.counters}),
+            h('small',{title:'Available share of non-ignored scenes'},result.counters.n?Math.round(100*result.counters.k/result.counters.n)+'%':'')),
+          h('section',{className:'sc-filters'},h('div',{className:'sc-toolbar sc-scene-toolbar'},tracker&&h(FilterBar,{source:filterSource,rules,open:(key='')=>setEditor(key),apply:applyFilters,disabled:busy}),
             h('div',{className:'sc-sort-control'},h('select',{className:'form-control','aria-label':'Sort scenes by',value:sort,onChange:(e:any)=>{setSort(e.target.value);setPage(1);setSelected([]);}},...Object.entries({date:'Release date',title:'Title',created:'Created at',updated:'Updated at',duration:'Duration',...(!wishlist?{popularity:'Popularity',trending:'Trending'}:{})}).map(([value,label])=>h('option',{key:value,value},label))),
               button(h('svg',{viewBox:'0 0 24 24',width:22,height:22,fill:'none',stroke:'currentColor',strokeWidth:2,'aria-hidden':true},h('path',{d:direction==='desc'?'M5 3v18m-3-3 3 3 3-3M12 5h10M12 10h7M12 15h4':'M5 21V3M2 6l3-3 3 3M12 5h4M12 10h7M12 15h10'})),()=>{setDirection(direction==='desc'?'asc':'desc');setPage(1);setSelected([]);},{className:'btn btn-secondary sc-sort-direction',title:`${direction==='desc'?'Descending':'Ascending'} — click to reverse`,'aria-label':`Sort ${direction==='desc'?'descending':'ascending'}; reverse direction` }))),
             null),
@@ -584,24 +616,46 @@
           loadingScenes&&h('p',{className:'sc-empty',role:'status'},'Loading scenes…'),
           sceneError&&h('div',{className:'alert alert-danger',role:'alert'},'Could not load scenes. '+sceneError,
             button('Retry',()=>{setLoadingScenes(true);setSceneAttempt((n:number)=>n+1);})),
-          !loadingScenes&&!sceneError&&!result.scenes.length&&h('p',{className:'sc-empty'},wishlist?'No wishlisted scenes match.':'No cached scenes match this view.'),
+          !loadingScenes&&!sceneError&&!result.scenes.length&&h('p',{className:'sc-empty',role:'status'},
+            importing?'Importing the catalog. Results will appear automatically.':
+              wishlist?'No wishlisted scenes match.':'No cached scenes match this view.'),
           h(Pagination,{compact:true,...pager}))),
-      RouterPrompt&&h(RouterPrompt,{when:dirty,message:'This saved view has unsaved changes. Leave and discard them?'}),
+
       toast&&h('div',{className:'sc-toast',role:'status'},toast),
       libraryDialogs(browser),
-      naming&&h(NameDialog,{title:naming.mode==='rename'?'Rename '+(activeView?'saved view':'tracker'):'Save view as',
-        initialName:naming.name,close:()=>setNaming(null),busy,folders:naming.mode==='save'?folders:undefined,
-        initialFolder:activeView?activeView.folder:browser.here('saved'),
+      creating!==null&&h(FilterEditor,{
+        source:catalogSource(base,fieldsFor(base),facetCache,genders,draftFilters,[],version),
+        rules:[],close:()=>setCreating(null),error,busy,
+        create:{title:'New view',folder:saveFolder(),folders,needsTracker:!base,
+          tracker:(reset:()=>void,hasRules:boolean)=>h('label',{className:'vf-tracker'},'Tracker',
+            h('select',{'aria-label':'Tracker',value:creating,...(!base&&{'data-focus':true}),
+              onChange:(e:any)=>{reset();setCreating(e.target.value);}},
+              !base&&h('option',{value:'',disabled:true},'Choose a tracker…'),
+              ...['performer','studio'].map(kind=>{
+                const choices=state.trackers.filter((t:any)=>t.kind===kind);
+                return choices.length?h('optgroup',{key:kind,label:kind==='performer'?'Performers':'Studios'},
+                  ...choices.map((t:any)=>h('option',{key:t.id,value:t.id},t.name+
+                    (kind==='studio'&&t.descendants?' (including sub-studios)':'')))):null;
+              }))),
+          submit:(name:string,folder:string,next:FilterRule[])=>saveView(name,true,folder,base.id,catalogFilters(next,draftFilters,[]),next)},
+      }),
+      editor!=null&&tracker&&h(FilterEditor,{source:filterSource,currentName:activeView&&title,rules,focus:editor,apply:applyFilters,close:()=>setEditor(null)}),
+      naming&&h(NameDialog,{title:naming.mode==='rename'?'Rename '+(activeView?'view':'tracker'):'Save view as',
+        initialName:naming.name,close:()=>setNaming(null),busy,error,folders:naming.mode==='save'?folders:undefined,
+        initialFolder:saveFolder(),
         submit:(name:string,folder:string)=>naming.mode==='rename'?rename(name):saveView(name,true,folder)}),
-      leaveTarget&&h(Modal,{title:'Unsaved changes',close:()=>setLeaveTarget(null)},h('p',null,'Save your changes to this view before leaving?'),h('div',{className:'sc-toolbar'},button('Keep editing',()=>setLeaveTarget(null),{disabled:busy}),button('Discard changes',()=>{const target=leaveTarget;setLeaveTarget(null);selectTracker(target.id,target.view,true,target.destination);},{disabled:busy}),button('Save and leave',async()=>{if(await saveView()){const target=leaveTarget;setLeaveTarget(null);selectTracker(target.id,target.view,true,target.destination);}},{disabled:busy,className:'btn btn-primary'}))),
+      leaveTarget&&leaveDialog((saved:boolean)=>{
+        if(leaveTarget.create){
+          if(!saved){
+            setFilters(activeView.filters);setProposedTitle('');setWorkingNames(new Map());setPage(1);setSelected([]);
+          }
+          return beginView();
+        }
+        if(leaveTarget.resume)return leaveTarget.resume();
+        selectTracker(leaveTarget.id,leaveTarget.view,true,leaveTarget.destination);
+        if(leaveTarget.page){setPage(leaveTarget.page);setPageSize(leaveTarget.pageSize);}
+      },()=>setLeaveTarget(null),()=>saveView(),busy,error),
       add&&h(AddTracker,{close:()=>setAdd(false),added:(id:string)=>selectTracker(id),act}),details&&h(Details,{scene:details,source:state.sources.find((s:any)=>s.id===details.source),close:()=>setDetails(null)}),
-      settings&&h(Modal,{title:'Storage & settings',close:()=>setSettings(false)},
-        h('p',null,'All persistent data lives inside stash-completionist/data/. Existing cached thumbnails are served by Stash; other images load directly from their remote host. Offline caching is optional per tracker. Library media and records are never modified.'),
-        h('label',null,'Minimum remote request interval (seconds)',h('input',{type:'number',min:1,max:60,defaultValue:state.request_interval||1,className:'form-control',onBlur:(e:any)=>act(()=>rpc('settings',{request_interval:Number(e.target.value)}))})),
-        h('p',{className:'text-muted'},'Conservative pacing, not a published StashDB allowance. Long server backoffs pause a job so other Stash tasks can run.'),!state.counts_pending&&h('p',null,`${state.image_errors||0} thumbnail errors. Use “Cache thumbnails for offline use” on a tracker to retry.`),
-        h('div',{className:'sc-storage-actions'},button('Clear thumbnail cache',()=>{if(confirm('Delete cached thumbnails? Metadata and choices remain. Cards will use remote images instead; offline caching will stay off until explicitly requested.'))act(()=>rpc('clear_thumbnails',{confirmed:true}));}),
-          button('Clean unreferenced data',()=>act(async()=>{const p=await rpc('cleanup_preview');if(confirm(`Permanently delete ${p.scenes} unreferenced scenes, their review choices, and ${p.thumbnails} thumbnails?`))await rpc('cleanup',{confirmed:true});})),
-          button('Prepare for removal',()=>{if(confirm('Cancel all Completionist work and disable new work? Then remove the plugin directory and reload plugins.'))act(()=>rpc('quiesce',{confirmed:true}));}),
-          button('Reset Completionist',()=>{if(confirm('Permanently erase all Completionist metadata, thumbnails, trackers, views, and review choices? Your Stash library is unaffected.'))act(async()=>{await rpc('reset',{confirmed:true});selectTracker('',undefined,true);setSettings(false);});},{className:'btn btn-danger'}))));
+      activity&&h(Activity,{jobs,trackers:state.trackers,act,busy,sync,syncing,state,close:()=>setActivity(false)}));
   }
   register('Completionist', 'faListCheck', 'faTasks');

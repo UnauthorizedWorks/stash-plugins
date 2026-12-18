@@ -32,6 +32,25 @@ class BoardTest(unittest.TestCase):
         self.kind, self.view = kind, view
         return self.call('open', ids=list(ids), signature=signature)
 
+    def test_editing_inherits_sort_without_touching_saved_hand_and_skips(self):
+        ids = list(range(1, 50))
+        saved = self.call('saveView', name='Saved', filters={})['id']
+        self.open(ids, saved)
+        current = dict(ids=ids, order='title', signature='{}')
+        self.call('sort', **current)
+        original = self.call('skip', item='1')
+        self.open(ids, 'draft', signature='old')
+        self.call('sort', ids=ids, order='-rating', signature='old')
+        edited = self.call('open', ids=ids[1:], orderFrom=saved, order='title', signature='edited')
+        self.assertEqual(edited['hand'][0], '2')
+        self.assertEqual(edited['order'], 'title')
+        self.call('skip', item='2')
+        self.view = saved
+        restored = self.call('open', **current)
+        self.assertEqual(restored['hand'], original['hand'])
+        self.assertEqual(restored['skipped'], 1)
+        self.assertEqual(self.call('unskip', **current)['hand'][0], '1')
+
     def test_sizes_and_resume(self):
         for kind,n in [('scenes',11310),('performers',3776),('scenes',50000)]:
             ids = range(1,n+1)
@@ -194,7 +213,7 @@ class BoardTest(unittest.TestCase):
             call('moveItems', folders=['old'], folder=child)
         with self.assertRaisesRegex(ValueError, 'Unknown folder'):
             call('moveItems', folders=[parent], folder=other)
-        with self.assertRaisesRegex(ValueError, 'Unknown saved view'):
+        with self.assertRaisesRegex(ValueError, 'Unknown tier list'):
             call('moveItems', folders=[child], views=[a, c])
         before = call('library')
         self.assertEqual([x['folder'] for x in before['views']], [parent, child, other])

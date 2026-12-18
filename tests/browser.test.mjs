@@ -4,23 +4,24 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 
 // Exercise the shared browser from each independently generated plugin bundle.
-function load(slug, storage = new Map(), fetch) {
+function load(slug, storage = new Map(), fetch, hooks = {}) {
   const bundle = readFileSync(new URL(`../plugins/stash-${slug}/ui/${slug}.js`, import.meta.url), 'utf8');
   const React = {
     Component: class {}, memo: f => f, useMemo: f => f(), useEffect() {},
     useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}],
     useRef: current => ({current}), createElement: (type, props, ...children) => ({type, props, children}),
+    ...hooks,
   };
   const ctx = {
-    URL, URLSearchParams, fetch, queueMicrotask,
-    window: {innerWidth: 1400, location: new URL('http://local/plugins/stash-' + slug),
+    URL, URLSearchParams, fetch, queueMicrotask, document:{title:'Stash'},
+    window: {innerWidth: 1400, innerHeight: 800, location: new URL('http://local/plugins/stash-' + slug),
       PluginApi: { React, register: {}, patch: {before() {}, after() {}} }},
     localStorage: {getItem: k => storage.get(k) ?? null, setItem: (k,v) => storage.set(k,v)},
   };
   const entries = slug === 'completionist' ? 'completionEntries' : 'tierEntries';
   runInNewContext(bundle.replace(/api\.register\.route\(PATH,\s*App\);/, `globalThis.lib = {
-    libraryIndex, visibleEntries, folderChoices, moveRoots, canFile, selectLibraryRange,
-    useLibraryBrowser, LibraryPane, readLibraryPath, libraryQuery, artUrl, artKey, artCache, lookupArt,
+    ruleText, FieldPicker, EntityPicker, dropdownPosition, remainingFields, FilterEditor, libraryIndex, visibleEntries, folderChoices, moveRoots, canFile, selectLibraryRange,
+    document, EditableTitle, useLibraryBrowser, LibraryPane, readLibraryPath, libraryQuery, artUrl, artKey, artCache, lookupArt,
     mosaicPieces, artworkBatch, requestArt, entries:${entries}
   };`), ctx);
   return ctx.lib;
@@ -70,7 +71,7 @@ test('the sidebar tree highlights the folder while browsing and only the child o
       }
       visit(pane);
       assert.deepEqual(highlighted,[home?'b':'v3']);
-      assert.deepEqual(current,[home?'Inbox · 1':'With a filter']);
+      assert.deepEqual(current,[home?'Inbox, 1':'With a filter']);
     }
   }
 });
@@ -158,4 +159,232 @@ test('both panes batch local image requests, and ambiguous StashBox matches stay
   assert.equal(matches.get('studio|'+endpoint+'|unique').id,'0');
   assert.ok(!matches.has('studio|'+endpoint+'|wrong'));
   assert.ok(!matches.has('studio|'+endpoint+'|duplicate'));
+});
+
+function elements(node, match) {
+  if(!node || typeof node!=='object')return [];
+  return [...(match(node)?[node]:[]),...(node.children||[]).flat().flatMap(child=>elements(child,match))];
+}
+test('Covers interleaves folder and view tiles in one grid per group in both plugins',()=>{
+  for(const slug of ['completionist','tier-maker']){
+    const lib=load(slug), group=slug==='completionist'?'saved':'scenes';
+    const entries=sample.map(x=>({...x,group}));
+    const browser=lib.useLibraryBrowser({...options,entries,groups:[{id:group,label:'Library',glyph:'scene'}]});
+    for(const side of [true,false]){
+      const pane=lib.LibraryPane({browser:{...browser,sidebar:'covers'},side});
+      const grids=elements(pane,n=>n.props?.className?.split(' ').includes('lb-grid'));
+      assert.equal(grids.length,1);
+      assert.deepEqual(Array.from(grids[0].children,t=>t.props.key),['a','v4','v2','v10']);
+      assert.ok(elements(grids[0].children[0],n=>n.props?.className==='lb-art lb-symbol').length);
+    }
+  }
+});
+
+test('Completed links to fully imported, nonempty saved views and leaves their real parent intact',()=>{
+  const lib=load('completionist');
+  const complete={k:3,m:0,n:3,total:4};
+  const data={sources:[],folders:[{id:'a',name:'A'},{id:'b',name:'B',parent:'a'}],
+    trackers:[{id:'t',complete:true,counters:complete},{id:'u',complete:false}],
+    views:[
+      {id:'ok',name:'Finished',tracker:'t',folder:'b',counters:complete},
+      {id:'empty',name:'Empty',tracker:'t',counters:{k:0,m:0,n:0}},
+      {id:'partial',name:'Partial',tracker:'u',counters:complete},
+      {id:'missing',name:'Missing',tracker:'t',counters:{k:2,m:1,n:3}},
+    ]};
+  const entries=lib.entries(data,'t','ok'), index=lib.libraryIndex(entries,true);
+  assert.deepEqual(ids(index.children.get('saved')).slice(0,3),['@wishlist','completed','a']);
+  assert.deepEqual(ids(index.children.get('completed')),['ok']);
+  assert.equal(index.children.get('completed')[0],index.byId.get('ok'));
+  assert.deepEqual(ids(index.trail(index.byId.get('ok').parent)),['a','b']);
+  const rows=(toggles,search='')=>lib.visibleEntries(index,'saved','',true,new Set(toggles),search);
+  assert.equal(rows([]).filter(r=>r.x.id==='ok').length,1);
+  assert.equal(rows(['open:completed']).filter(r=>r.x.id==='ok').length,2);
+  assert.equal(rows(['open:completed'],'finished').length,1);
+  assert.equal(lib.visibleEntries(index,'saved','completed',false,new Set(),'missing').length,0);
+  assert.deepEqual(ids(lib.moveRoots(index,['completed','@wishlist','ok'])),['ok']);
+  assert.ok(!lib.canFile(index,[index.byId.get('ok')],'saved','completed'));
+  assert.ok(!lib.canFile(index,[index.byId.get('@wishlist')],'saved','b'));
+  data.views[0].counters={k:2,m:0,n:3};
+  assert.equal(lib.libraryIndex(lib.entries(data,'','')).children.get('completed').length,0);
+});
+
+test('virtual links open the original, have no management actions and highlight only one tree row',()=>{
+  const lib=load('completionist',new Map([['stash-completionist.browser.folded','["open:completed"]']]));
+  const entries=lib.entries({sources:[],trackers:[{id:'t',complete:true}],
+    views:[{id:'a',name:'A',tracker:'t',counters:{k:1,m:0,n:1}}]},'t','a');
+  let opened;
+  const browser=lib.useLibraryBrowser({...options,entries,home:false,path:{saved:'completed'},
+    groups:[{id:'saved',label:'Saved views',glyph:'scene'}],open:(entry,via)=>{opened=[entry.id,via];}});
+  const tree=lib.LibraryPane({browser,side:true});
+  assert.deepEqual(elements(tree,n=>n.props?.className?.includes('lb-current')).map(n=>n.props.key),['completed:a']);
+  assert.equal(elements(tree,n=>n.props?.className==='lb-btn lb-more').length,1);
+  const covers=lib.LibraryPane({browser});
+  const [tile]=elements(covers,n=>n.props?.className==='lb-open');
+  assert.equal(tile.props.draggable,false);
+  assert.equal(elements(covers,n=>n.props?.title?.startsWith('New folder')||n.props?.title?.startsWith('Actions for')).length,0);
+  tile.props.onClick({});
+  assert.deepEqual(opened,['a','completed']);
+});
+
+test('plugin titles follow the current folder and view and release the title on navigation',()=>{
+  for(const [slug,title] of [['completionist','Completionist'],['tier-maker','Tier Maker']]){
+    const effects=[];
+    const lib=load(slug,new Map(),undefined,{useEffect:fn=>effects.push(fn)});
+    function show(props){
+      effects.length=0;
+      lib.useLibraryBrowser({...options,title,groups:[{id:'scenes'}],...props});
+      const cleanups=effects.map(fn=>fn());
+      return ()=>cleanups.forEach(fn=>fn?.());
+    }
+    const home=show({});
+    assert.equal(lib.document.title,title+' — Stash');
+    home();
+    const folder=show({path:{scenes:'b'}});
+    assert.equal(lib.document.title,'Inbox — '+title+' — Stash');
+    folder();
+    const view=show({home:false,pageTitle:'A & B'});
+    assert.equal(lib.document.title,'A & B — '+title+' — Stash');
+    view();
+    assert.equal(lib.document.title,'Stash');
+    const leave=show({home:false,pageTitle:'Renamed'});
+    lib.document.title='Another page';
+    leave();
+    assert.equal(lib.document.title,'Another page');
+  }
+});
+
+test('both title editors save on Enter or blur and cancel on Escape',()=>{
+  for(const slug of ['completionist','tier-maker']){
+    let editing=false;
+    const saved=[];
+    const lib=load(slug,new Map(),undefined,{useState:()=>[editing,next=>{editing=next;}]});
+    const render=()=>lib.EditableTitle({title:'Original',locked:false,rename:name=>saved.push(name)});
+    for(const [value,key] of [['Cancelled','Escape'],['  ','Enter'],['Original','Enter'],[' New ','Enter'],['Next',null]]){
+      const button=render();
+      assert.equal(button.type,'button');
+      assert.equal(button.children[1].type,'svg');
+      button.props.onClick();
+      const input=render();
+      assert.equal(input.type,'input');
+      const currentTarget={value,blur:()=>input.props.onBlur({currentTarget})};
+      if(key)input.props.onKeyDown({key,currentTarget,preventDefault(){},stopPropagation(){}});
+      else currentTarget.blur();
+      assert.equal(editing,false);
+    }
+    assert.deepEqual(saved,['New','Next']);
+  }
+});
+
+test('chips use entity names, choices and comparison symbols in both plugins',()=>{
+  for(const slug of ['completionist','tier-maker']){
+    const {ruleText}=load(slug);
+    assert.equal(ruleText({type:'choice',label:'Orientation',options:{LANDSCAPE:'Landscape'}},
+      {value:['LANDSCAPE']}),'Landscape');
+    const people={type:'entity',label:'Performers'};
+    assert.equal(ruleText(people,{value:[{name:'Alex'}]}),'Alex');
+    assert.equal(ruleText(people,{op:'all',value:[{name:'Alex'},{name:'Sam'}],exclude:[{name:'Kim'}]}),
+      'Alex and Sam, excluding Kim');
+    assert.equal(ruleText({type:'number',label:'Play count'},{op:'LESS_THAN',value:3}),'Play count < 3');
+    assert.equal(ruleText({type:'text',label:'Title'},{op:'INCLUDES',value:'Live'}),'Title contains Live');
+  }
+});
+
+test('one Add filter menu searches every unused field, supports keyboard choice and dismisses cleanly',()=>{
+  for (const slug of ['completionist','tier-maker']) {
+    let state=[],cursor=0,picked;
+    const ui=load(slug,new Map(),undefined,{
+      useLayoutEffect(){},
+      useState(initial){const i=cursor++;return [state[i]??initial,v=>{state[i]=v;}];}
+    });
+    const fields=ui.remainingFields(['performer','studio','tag','title','date','duration','orientation']
+      .map(key=>({key,label:key})),[{field:'tag'}]);
+    assert.deepEqual(Array.from(fields,f=>f.key),['date','duration','orientation','performer','studio','title']);
+    function render(){cursor=0;return ui.FieldPicker({fields,pick:f=>{picked=f.key;},onOpen(){}});}
+    const input=()=>render().children.find(el=>el?.props?.role==='combobox').props;
+    const options=()=>render().children.find(el=>el?.props?.role==='listbox').children.filter(Boolean);
+    const press=key=>input().onKeyDown({key,preventDefault(){},stopPropagation(){}});
+    assert.equal(input()['aria-expanded'],false);
+    input().onClick();
+    assert.equal(options().length,6);
+    press('ArrowDown');press('Enter');
+    assert.equal(picked,'duration');
+    assert.equal(input()['aria-expanded'],false);
+    input().onChange({target:{value:'TIT'}});
+    assert.equal(options().length,1);
+    press('Escape');
+    assert.equal(input().value,'');
+    assert.equal(picked,'duration');
+    input().onClick();options().at(-1).props.onClick();
+    assert.equal(picked,'title');
+  }
+});
+
+test('filter dropdowns stay anchored and fit the visible viewport above a mobile keyboard',()=>{
+  const {dropdownPosition}=load('tier-maker');
+  const anchor={top:100,bottom:136,left:740,right:970,width:230};
+  const body={bottom:540};
+  const down=dropdownPosition(anchor,body,true,null);
+  assert.equal(down.top,'140px');
+  assert.equal(parseFloat(down.left)+parseFloat(down.width),anchor.right);
+  const add=dropdownPosition(anchor,body,false,null);
+  assert.equal(add.left,'740px');
+  const viewport={offsetLeft:30,offsetTop:110,width:300,height:330};
+  for(const entity of [true,false]){
+    const up=dropdownPosition({...anchor,top:350,bottom:386},body,entity,viewport);
+    assert.equal(up.top,'auto');
+    assert.equal(up.bottom,'454px');
+    assert.ok(parseFloat(up.maxHeight)<350-viewport.offsetTop);
+    assert.ok(parseFloat(up.left)>=viewport.offsetLeft);
+    assert.ok(parseFloat(up.left)+parseFloat(up.width)<=viewport.offsetLeft+viewport.width);
+    const covered=dropdownPosition({...anchor,top:520,bottom:556},body,entity,viewport);
+    assert.ok(800-parseFloat(covered.bottom)<=viewport.offsetTop+viewport.height);
+    assert.ok(parseFloat(covered.maxHeight)<viewport.height);
+  }
+});
+
+test('entity chips open one floating picker and Escape leaves the draft intact',()=>{
+  for(const slug of ['completionist','tier-maker']){
+    const fields=['performer','studio','tag'].map(key=>({key,label:key,type:'entity'}));
+    const rules=fields.map(f=>({field:f.key,op:'any',value:[{id:'a',name:'Alex'}]}));
+    const source={fields,suggest:()=>'A'};
+    for(const {key} of fields){
+      let state=[],cursor=0;
+      const ui=load(slug,new Map(),undefined,{
+        useLayoutEffect(){},
+        useState(initial){const i=cursor++;return [state[i]??initial,v=>{state[i]=v;}];}
+      });
+      function render(){cursor=0;return ui.FilterEditor({rules,source,focus:key,close:assert.fail,apply:assert.fail});}
+      const dialog=render();
+      const [button]=elements(dialog,n=>n.props?.['aria-expanded']);
+      const pickers=elements(dialog,n=>n.type===ui.EntityPicker);
+      assert.equal(pickers.length,1);
+      const menu=ui.EntityPicker(pickers[0].props);
+      assert.equal(button.props['aria-label'],'Choose '+key);
+      assert.equal(button.props['aria-controls'],menu.props.id);
+      assert.equal(menu.props.popover,'manual');
+      menu.props.onKeyDown({key:'Escape',preventDefault(){},stopPropagation(){}});
+      const closed=render();
+      assert.equal(elements(closed,n=>n.type===ui.EntityPicker).length,0);
+      assert.equal(elements(closed,n=>n.props?.['data-rule']).length,3);
+    }
+  }
+});
+
+test('bulk removal only appears for multiple filters, and never removes the tracker',()=>{
+  const state=[];
+  let cursor=0;
+  const ui=load('completionist',new Map(),undefined,{
+    useLayoutEffect(){},
+    useState(initial){const i=cursor++;return [state[i]??initial,v=>{state[i]=v;}];}
+  });
+  const fields=['title','details'].map(key=>({key,label:key,type:'text'}));
+  const source={fields,scope:{kind:'studio',name:'Orbit'},suggest:()=>'Suggested name'};
+  const rules=fields.map(f=>({field:f.key,op:'INCLUDES',value:'Festival'}));
+  const editor=rows=>{cursor=0;return ui.FilterEditor({source,rules:rows});};
+  assert.equal(editor(rules.slice(0,1)).props.clearFilters,undefined);
+  editor(rules).props.clearFilters();
+  const cleared=editor(rules);
+  assert.equal(cleared.props.clearFilters,undefined);
+  assert.match(JSON.stringify(cleared),/Orbit/);
+  assert.doesNotMatch(JSON.stringify(cleared),/Festival/);
 });

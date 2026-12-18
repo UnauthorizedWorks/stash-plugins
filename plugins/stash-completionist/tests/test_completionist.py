@@ -60,6 +60,55 @@ class CompletionistTests(unittest.TestCase):
             self.s.db.execute('INSERT OR IGNORE INTO availability VALUES (?,?,?)', (SOURCE, ident, local))
     def counts(self):
         return self.s.counters('tracker')
+    def test_rule_preview_browse_review_and_saved_counters_agree(self):
+        self.seed([dict(scene('a'), duration=0), dict(scene('b'), duration=30),
+                   dict(scene('c'), duration=31), dict(scene('d'), duration=None)])
+        with self.s.db:
+            self.s.db.execute("INSERT INTO availability VALUES (?,?,?)", (SOURCE, 'a', '9'))
+        f = dict(rules=[dict(field='duration', op='BETWEEN', value=0, value2=30),
+                        dict(field='date', op='BETWEEN', value='2020-01-01', value2='2020-01-01')])
+        def shown(filters):
+            page = self.s.list_scenes('tracker', filters)
+            preview = dispatch(self.s, None, dict(op='match_count', tracker='tracker', filters=filters))
+            self.assertEqual(preview['count'], page['total'])
+            return page
+        self.assertEqual(shown(f)['total'], 2)
+        self.assertEqual(self.s.review_count('tracker', f), 1)
+        self.assertEqual(self.s.review('tracker', f, None, 'wishlisted', 1), 1)
+        restricted = dict(f, statuses=['wishlisted'])
+        self.assertEqual(shown(restricted)['total'], 1)
+        self.assertEqual(shown(restricted)['counters'], dict(k=1, m=1, n=2, total=2))
+        dispatch(self.s, None, dict(op='save_view', tracker='tracker', name='Short', filters=restricted))
+        saved = dispatch(self.s, None, dict(op='dashboard'))['views'][0]
+        self.assertEqual(saved['counters'], shown(restricted)['counters'])
+        self.assertEqual(saved['filters']['rules'], f['rules'])
+        self.assertEqual(shown(dict(rules=[dict(field='duration', op='IS_NULL')]))['total'], 1)
+        self.assertEqual(shown(dict(rules=[dict(field='duration', op='NOT_EQUALS', value=0)]))['total'], 2)
+
+    def test_cached_text_comparisons_and_exclusion_only_filters(self):
+        self.seed([dict(scene('a'), title='A %_', code='abc', details='Sample'),
+                   dict(scene('b', ('p1','p2')), title='B', code='def'), scene('c', tags=('t2',))])
+        def ids(**filters):
+            return {r['id'] for r in self.s.list_scenes('tracker', filters)['scenes']}
+        self.assertEqual(ids(rules=[dict(field='title', op='INCLUDES', value='%_')]), {'a'})
+        self.assertEqual(ids(rules=[dict(field='code', op='EQUALS', value='ABC')]), {'a'})
+        self.assertEqual(ids(rules=[dict(field='details', op='NOT_NULL')]), {'a'})
+        self.assertEqual(ids(rules=[dict(field='title', op='EXCLUDES', value='scene')]), {'a','b'})
+        self.assertEqual(ids(performer=['p1'], performer_exclude=['p2'], tag_exclude=['t2']), {'a'})
+        self.assertEqual(ids(studio_exclude=['parent']), set())
+        self.assertEqual(ids(studio_exclude=['parent'], studio_descendants=False), {'a','b','c'})
+        dispatch(self.s, None, dict(op='save_view', tracker='tracker', name='Exclusion', filters=dict(tag_exclude=['t2'])))
+        self.assertEqual(dispatch(self.s, None, dict(op='dashboard'))['views'][0]['counters']['total'], 2)
+
+    def test_reject_invalid_catalog_filters(self):
+        rule = dict(field='duration', op='LESS_THAN', value=20)
+        for invalid in [dict(performer=['p'], performer_exclude=['p']), dict(rules=[rule,rule]),
+                        dict(rules=[dict(rule, field='o_counter')]), dict(rules=[dict(rule, op='REGEX')]),
+                        dict(rules=[dict(rule, value=-1)]), dict(rules=[dict(rule, op='BETWEEN', value2=0)]),
+                        dict(rules=[dict(field='date', op='EQUALS', value='2026-02-29')])]:
+            with self.assertRaises(ValueError):
+                self.s.filters(invalid)
+
     def test_status_combinations_override_legacy_filters_and_owned_preferences(self):
         self.seed([scene('a'),scene('b'),scene('c'),scene('d')])
         with self.s.db:
@@ -160,13 +209,14 @@ class CompletionistTests(unittest.TestCase):
         call('remove_tracker', id='tracker', confirmed=True)
         self.assertEqual(self.s.meta('view_locations'), {})
 
-    def test_library_filter_names_are_local_deduplicated_and_deferred(self):
+    def test_library_filter_names_are_local_deduplicated_and_immediate(self):
         self.seed()
         for name in ('A', 'B'):
             dispatch(self.s, None, dict(op='save_view', tracker='tracker', name=name,
                      filters={'performer': ['p2'], 'studio': ['parent'], 'tag': ['t2']}))
-        self.assertNotIn('filter_names', dispatch(self.s, None, dict(op='dashboard', include_counts=False)))
+        initial = dispatch(self.s, None, dict(op='dashboard', include_counts=False))['filter_names']
         labels = dispatch(self.s, None, dict(op='dashboard'))['filter_names']
+        self.assertEqual(initial, labels)
         self.assertCountEqual(labels, [[SOURCE, 'performer', 'p2', 'p2'],
                                        [SOURCE, 'studio', 'parent', 'Parent'], [SOURCE, 'tag', 't2', 't2']])
 
@@ -254,6 +304,16 @@ class CompletionistTests(unittest.TestCase):
         self.assertEqual(len(statements),1)
         self.assertNotIn('value',rows[0])
 
+    def test_lazy_picker_counts_match_full_facets_and_validate_kind(self):
+        self.seed()
+        all_rows = self.s.facets('tracker')
+        for kind in ['performer', 'studio', 'tag']:
+            rows = dispatch(self.s, None, dict(op='facets', tracker='tracker', kind=kind))
+            self.assertEqual(rows, [r for r in all_rows if r['kind'] == kind])
+            self.assertTrue(rows)
+        with self.assertRaisesRegex(ValueError, 'Unknown picker'):
+            dispatch(self.s, None, dict(op='facets', tracker='tracker', kind="unknown"))
+
     def test_studio_facets_expose_cached_parent(self):
         self.seed()
         studios = {f['id']:f for f in self.s.facets('tracker') if f['kind']=='studio'}
@@ -284,7 +344,7 @@ class CompletionistTests(unittest.TestCase):
         self.seed()
         result = dispatch(self.s, None, {'op':'dashboard'})
         self.assertEqual(result['trackers'][0]['counters']['n'], 3)
-    def test_sidebar_can_open_without_scanning_scenes_or_entities(self):
+    def test_sidebar_only_looks_up_selected_entities_without_scanning_scenes(self):
         self.seed()
         dispatch(self.s,None,{'op':'save_view','name':'Example','tracker':'tracker','filters':{'tag':['t2']}})
         statements = []
@@ -293,7 +353,11 @@ class CompletionistTests(unittest.TestCase):
             result = dispatch(self.s,None,{'op':'dashboard','include_counts':False})
         finally:
             self.s.db.set_trace_callback(None)
-        self.assertNotRegex(' '.join(statements).lower(), r'\b(scenes|entities|memberships|availability)\b')
+        self.assertNotRegex(' '.join(statements).lower(), r'\b(scenes|memberships|availability)\b')
+        lookups = [q for q in statements if 'from entities' in q.lower()]
+        self.assertEqual(len(lookups), 1)
+        plan = list(self.s.db.execute('EXPLAIN QUERY PLAN ' + lookups[0]))
+        self.assertIn('entities_filter', ' '.join(r[3] for r in plan))
         self.assertTrue(result['counts_pending'])
         self.assertEqual(result['trackers'][0]['id'],'tracker')
         self.assertEqual(result['views'][0]['filters']['tag'],['t2'])
@@ -526,17 +590,23 @@ class CompletionistTests(unittest.TestCase):
             dispatch(self.s,NoNetwork(),{'op':op,'tracker':'tracker'})
     def test_sync_atomic_on_failure(self):
         self.own('old')
+        self.s.set_meta('library_scene_count', 13)
         self.stash.pages={1:{'count':501,'scenes':[{'id':'7','files':[{'id':'f'}],'stash_ids':[{'endpoint':URL,'stash_id':'new'}]}]},2:RuntimeError('offline')}
         job=self.s.new_job('sync')
         tick(self.s,self.stash,job['id'],job['token'])
         self.assertEqual(self.s.rows('SELECT scene FROM availability'),[{'scene':'old'}])
         tick(self.s,self.stash,job['id'],job['token'])
         self.assertEqual(self.s.rows('SELECT scene FROM availability'),[{'scene':'old'}])
+        self.assertEqual(self.s.meta('library_scene_count'), 13)
     def test_sync_replaces_and_ignores_fileless(self):
         self.own('old')
         self.stash.pages={1:{'count':2,'scenes':[{'id':'7','files':[{'id':'f'}],'stash_ids':[{'endpoint':URL,'stash_id':'new'}]},{'id':'8','files':[],'stash_ids':[{'endpoint':URL,'stash_id':'fileless'}]}]}}
         job=self.s.new_job('sync'); tick(self.s,self.stash,job['id'],job['token'])
         self.assertEqual(self.s.rows('SELECT scene FROM availability'),[{'scene':'new'}])
+        # Compare the library total, including unmatched and fileless scenes.
+        self.assertEqual(dispatch(self.s,self.stash,{'op':'dashboard'})['library_scene_count'],2)
+        self.s.db.execute("DELETE FROM meta WHERE key='library_scene_count'")
+        self.assertEqual(dispatch(self.s,self.stash,{'op':'dashboard','include_counts':False})['library_scene_count'],2)
     def test_duplicate_tick_is_noop_after_completion(self):
         self.stash.pages={1:{'count':0,'scenes':[]}}
         job=self.s.new_job('sync'); tick(self.s,self.stash,job['id'],job['token'])

@@ -13,7 +13,7 @@ function btn(
   glyph = '',
   style = '',
   disabled = false,
-  compact = false,
+  compact: boolean | 'adaptive' = false,
   extra = {},
 ) {
   return h(
@@ -24,11 +24,11 @@ function btn(
       disabled,
       title,
       'aria-label': title,
-      className: 'tm-btn ' + style + (compact ? ' tm-icon' : ''),
+      className: 'tm-btn ' + style + (compact === true ? ' tm-icon' : ''),
       ...extra,
     },
     glyph && icon(glyph),
-    !compact && title,
+    compact === 'adaptive' ? h('span', { className: 'tm-btn-label' }, title) : !compact && title,
   );
 }
 const uid = () =>
@@ -116,10 +116,14 @@ function criteria(f: any) {
   ]) {
     if (f[key]) quick[field] = { modifier: f[key] === 'yes' ? 'GREATER_THAN' : 'EQUALS', value: 0 };
   }
-  for (const key of ['studios', 'performers', 'tags']) {
-    if (!f[key]?.length) continue;
-    const all = key !== 'studios' && f[key.slice(0, -1) + '_mode'] === 'all';
-    quick[key] = { modifier: all ? 'INCLUDES_ALL' : 'INCLUDES', value: f[key].map((x: any) => x.id) };
+  for (const rule of f.rules || []) quick[rule.field] = graphValue(rule);
+  for (const field of filterEntityKeys) {
+    const key=field+'s', value=(f[key]||[]).map((x:any)=>x.id);
+    const excludes=(f[field+'_exclude']||[]).map((x:any)=>x.id);
+    if (!value.length && !excludes.length) continue;
+    const all=field!=='studio' && f[field+'_mode']==='all';
+    quick[key] = value.length ? { modifier: all?'INCLUDES_ALL':'INCLUDES', value,
+      ...(excludes.length?{excludes}:{}) } : { modifier:'EXCLUDES', value:excludes };
   }
   return f.base && Object.keys(f.base).length ? { ...quick, AND: f.base } : quick;
 }

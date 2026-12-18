@@ -11,7 +11,7 @@ function viewPath(kind: Kind, view = 'all', filters: any = {}, edited?: string) 
   return root + '/draft#' + params;
 }
 
-function validFilters(f: any) {
+function validFilters(f: any,kind:Kind) {
   const object = (v: any) => v && typeof v === 'object' && !Array.isArray(v);
   return object(f) && (f.q === undefined || typeof f.q === 'string') &&
     (!f.base || object(f.base)) &&
@@ -20,7 +20,7 @@ function validFilters(f: any) {
     (f.genders === undefined || (Array.isArray(f.genders) &&
       f.genders.every((g: any) => typeof g === 'string' && Object.hasOwn(genderLabels, g)))) &&
     ['tags', 'performers', 'studios'].every(k => f[k] === undefined || (Array.isArray(f[k]) &&
-      f[k].every((v: any) => object(v) && typeof v.name === 'string' && /^\d+$/.test(v.id))));
+      f[k].every((v: any) => object(v) && typeof v.name === 'string' && /^\d+$/.test(v.id)))) && validBoardRules(kind,f);
 }
 
 function readView({ pathname, hash }: { pathname: string; hash: string }): Selection | null {
@@ -32,7 +32,7 @@ function readView({ pathname, hash }: { pathname: string; hash: string }): Selec
     const params = new URLSearchParams(hash.slice(1));
     const filters = JSON.parse(params.get('filters') || 'null');
     const edited = params.get('edit') || undefined;
-    if (validFilters(filters) && filterKey(filters).length <= 200000 && (!edited || savedId.test(edited)))
+    if (validFilters(filters,kind) && filterKey(filters).length <= 200000 && (!edited || savedId.test(edited)))
       return { kind, view, filters, edited };
   } catch {}
   return null;
@@ -44,7 +44,7 @@ function importedPath() {
     const key = 'stash-tier-maker.selection';
     const last = JSON.parse(sessionStorage.getItem(key) || 'null');
     if (last && ['scenes', 'performers'].includes(last.kind) &&
-        (last.view === 'all' || savedId.test(last.view) || (last.view === 'draft' && validFilters(last.filters))))
+        (last.view === 'all' || savedId.test(last.view) || (last.view === 'draft' && validFilters(last.filters,last.kind))))
       return viewPath(last.kind, last.view, last.filters, last.edited);
   } catch {}
   return viewPath('scenes');
