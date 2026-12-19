@@ -42,8 +42,6 @@ Each field appears once. All rules must match. Use **between** for an inclusive 
 
 Use **+** to include and **−** to exclude a name. **Any** matches any included name and **All** requires every included name. Exclusions apply in either mode. Selecting a studio includes its branch. Remove individual children to narrow it down. Gender shortcuts in the performer picker narrow suggestions only. On performer boards, **Appears with** supports positive selections only. The **Gender** rule can combine several values, including **Not set**.
 
-For an advanced search, use **Open in Tier Maker** on Stash's Scenes or Performers page. Compatible rules can be edited directly. Complex conditions remain together as a read-only Stash rule which you can remove explicitly.
-
 **Save** asks for a name and folder the first time, with an editable suggestion. On an existing tier list, it updates the filters in one click. Use **… → Save as…** to make a copy or **Revert changes** to reopen the saved results. If you leave a modified tier list, choose to save, discard the edits or keep editing.
 
 Tier lists remember their query and candidate progress. Deleting a tier list leaves placements intact. A move in a filtered tier list changes the global order. A card placed before a visible neighbor goes directly before it globally. The last visible position follows the last matching card. An empty row appends to that global tier.
@@ -84,4 +82,4 @@ For removal, close the board, back up your data and uninstall from **Installed P
 
 ## Development
 
-See [building and testing](../../README.md#development). The UI build combines the TypeScript modules in the order listed in `scripts/build.mjs`. Runtime checks use synthetic requests and private temporary sockets.
+See [building and testing](../../README.md#development). Start with [ui/index.tsx](ui/index.tsx). [ui/views/](ui/views/) connects the shared [library browser](../../shared/ui/browser/) and [view editor](../../shared/ui/filters/) to tier lists. [ui/board/](ui/board/) handles the board and candidate tray. Runtime checks use synthetic requests and private temporary sockets.

@@ -1,7 +1,21 @@
 {
   "name": "stash-plugins",
   "private": true,
+  "license": "WTFPL",
+  "scripts": {
+    "build": "python3 scripts/build.py",
+    "build:ui": "node scripts/build-ui.mjs",
+    "typecheck": "tsc",
+    "test:ui": "node --test plugins/*/tests/*.test.mjs tests/browser.test.mjs",
+    "test": "sh scripts/test.sh",
+    "format": "prettier --write \"shared/ui/**/*.{ts,tsx,css}\" \"plugins/*/ui/**/*.{ts,tsx,css}\""
+  },
   "devDependencies": {
-    "esbuild-wasm": "0.25.12"
+    "@types/react": "18.3.33",
+    "esbuild-wasm": "0.25.12",
+    "prettier": "3.5.3",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "typescript": "5.9.3"
   }
 }

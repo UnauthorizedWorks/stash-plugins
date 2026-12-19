@@ -1,0 +1,76 @@
+.tm-detail-rank {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  max-width: 100%;
+  margin-bottom: 0.65rem;
+  font-size: 0.875rem;
+  line-height: 1.35;
+}
+
+.tm-detail-rank-scenes {
+  margin-top: 0.35rem;
+}
+
+.tm-detail-rank a {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  max-width: 100%;
+  padding: 0.25rem 0.7rem;
+  border: 1px solid #435b6d;
+  border-radius: 1.2rem;
+  background: #263745;
+  color: #e0edf6;
+  text-decoration: none;
+}
+
+.tm-detail-rank a:first-child {
+  background: #204d6b;
+  border-color: #4289b8;
+  color: #f3fbff;
+  font-weight: 600;
+}
+
+.tm-detail-rank a:is(:hover, :focus-visible) {
+  border-color: #81ccff;
+  background: #295878;
+  color: #fff;
+}
+
+.tm-detail-rank a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+}
+
+.tm-detail-rank a > span:first-child {
+  color: #92d6ff;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.tm-detail-rank a > span:last-child {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tm-detail-rank small {
+  display: block;
+  font-size: 0.8rem;
+  color: #a9bfce;
+}
+
+.tm-detail-rank .btn-link {
+  padding: 0;
+  border: 0;
+  font-size: inherit;
+  vertical-align: baseline;
+}
+
+@media (max-width: 720px) {
+  .tm-detail-rank a {
+    padding-block: 0.45rem;
+  }
+}

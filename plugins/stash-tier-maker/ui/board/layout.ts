@@ -1,0 +1,57 @@
+import { type Move, type Rows, type Tier } from '../model';
+
+// Preserve the full board height. Only mount the rows of thumbnails near the viewport.
+export function layout(
+  tiers: Tier[],
+  rows: Rows,
+  cellsWidth: number,
+  height: number,
+  top: number,
+  size: number,
+  drag?: { tier: string; i: number },
+) {
+  const columns = Math.max(1, Math.floor(cellsWidth / size));
+  let y = 0;
+  return tiers.map((tier) => {
+    const ids = rows[tier.id],
+      lines = Math.max(1, Math.ceil(ids.length / columns));
+    const h = lines * size + 3; // Include the divider between tiers.
+    const start = Math.max(0, Math.floor((top - y) / size) - 2) * columns;
+    const stop = Math.max(0, Math.ceil((top + height - y) / size) + 2) * columns;
+    const shown = ids.slice(start, stop).map((id, i) => ({ id, i: i + start }));
+    if (drag?.tier === tier.id && (drag.i < start || drag.i >= stop))
+      shown.push({ id: ids[drag.i], i: drag.i });
+    const row = { tier, ids, columns, y, height: h, shown };
+    y += h;
+    return row;
+  });
+}
+
+export function dragProps(drag: any, id: string, setDrag: any, disabled: boolean) {
+  return {
+    draggable: !disabled,
+    onDragStart: (e: any) => {
+      if (disabled) return e.preventDefault();
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', id);
+      drag.current = id;
+      setDrag(id);
+    },
+    onDragEnd: () => {
+      drag.current = null;
+      setDrag(null);
+    },
+  };
+}
+
+export function insertion(ids: string[], slot: number, item: string, tier: string): Move {
+  const next = ids[slot] === item ? ids[slot + 1] : ids[slot];
+  if (next) return { item, tier, anchor: next, after: false };
+  const prev = ids[slot - 1] === item ? ids[slot - 2] : ids[slot - 1];
+  return { item, tier, anchor: prev, after: !!prev };
+}
+
+export function contrast(hex: string) {
+  const v = parseInt(hex.slice(1), 16);
+  return (v >> 16) * 299 + ((v >> 8) & 255) * 587 + (v & 255) * 114 > 145000 ? '#17232d' : 'white';
+}

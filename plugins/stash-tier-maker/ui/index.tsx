@@ -1,0 +1,35 @@
+import '@shared/filters/facets.css';
+import './tier-maker.css';
+import '@shared/browser/browser.css';
+import '@shared/filters/filters.css';
+import { importedPath, readView, viewPath } from './views/navigation';
+import { Workspace } from './Workspace';
+import { registerRanks } from './rankings/Details';
+import { register } from '@shared/register';
+import { PATH, createElement, api, useMemo, useState } from '@shared/stash';
+
+function App() {
+  const { useHistory, useLocation, Redirect } = api.libraries.ReactRouterDOM;
+  const history = useHistory(),
+    location = useLocation();
+  const [library, setLibrary] = useState(null);
+  const selection = useMemo(() => readView(location), [location]);
+  const path = location.pathname.replace(/\/$/, '');
+  const home = path === PATH;
+  if (home && new URLSearchParams(location.search).has('selection')) return <Redirect to={importedPath()} />;
+  if (!selection && !home)
+    return <Redirect to={viewPath(path.startsWith(PATH + '/performers/') ? 'performers' : 'scenes')} />;
+  return (
+    <Workspace
+      key={location.pathname + location.hash}
+      history={history}
+      home={home}
+      selection={selection || { kind: 'scenes', view: '', filters: {} }}
+      library={library}
+      setLibrary={setLibrary}
+    />
+  );
+}
+
+register(App, 'Tier Maker', 'faLayerGroup');
+registerRanks();

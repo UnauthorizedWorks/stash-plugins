@@ -32,6 +32,87 @@ class BoardTest(unittest.TestCase):
         self.kind, self.view = kind, view
         return self.call('open', ids=list(ids), signature=signature)
 
+    def test_rank_context_is_read_only_and_scoped_to_placed_items(self):
+        self.call('saveView', kind='performers', name='People', filters={})
+        folder = self.call('saveFolder', name='Favourites')['id']
+        saved = self.call('saveView', name='Films', folder=folder, filters={'q': 'a'})['id']
+        self.open([1, 2, 3, 4], saved)
+        self.call('move', item='3', tier='A')
+        self.call('move', item='2', tier='A', anchor='3')
+        self.call('move', item='1', tier='S')
+        self.call('skip', item='4')
+        before = list(self.store.db.iterdump())
+        self.store.db.execute('PRAGMA query_only=ON')
+        try:
+            short = self.call('rankContext', item=2)
+            self.assertEqual(short, {'rev': self.board['rev'], 'ids': ['1', '2']})
+            full = self.call('rankContext', item='2', includeLists=True)
+            self.assertEqual(full['ids'], ['1', '2', '3'])
+            self.assertEqual([v['id'] for v in full['views']], [saved])
+            self.assertEqual(full['views'][0]['filters'], {'q': 'a'})
+            self.assertEqual([f['id'] for f in full['folders']], [folder])
+            for kind, key in [('performers', '2'), ('scenes', '4')]:
+                result = self.call('rankContext', kind=kind, item=key, includeLists=True)
+                self.assertEqual(result['ids'], [])
+                self.assertNotIn('views', result)
+            with self.assertRaisesRegex(ValueError, 'Invalid library ID'):
+                self.call('rankContext', item='123x')
+        finally:
+            self.store.db.execute('PRAGMA query_only=OFF')
+        self.assertEqual(list(self.store.db.iterdump()), before)
+
+    def test_inline_rank_context_includes_later_placements_on_large_boards(self):
+        self.call('saveView', name='Films', filters={})
+        self.open([1, 2, 3])
+        self.call('move', item='1', tier='S')
+        self.call('move', item='2', tier='A')
+        def lookup(item):
+            return self.call('rankContext', item=item, verify=True, includeLists=True)
+        self.assertNotIn('views', lookup(3))
+        self.assertEqual(lookup(1)['ids'], ['1', '2'])
+        self.assertNotIn('views', self.call('rankContext', item=1, verify=True))
+        with self.store.db:
+            self.store.db.executemany("INSERT INTO placements VALUES ('scenes',?,'B',?)",
+                                      [(str(i), i) for i in range(4, 503)])
+        full = lookup(1)
+        self.assertEqual(len(full['ids']), 501)
+        self.assertEqual(full['ids'][:3], ['1', '2', '4'])
+        self.assertEqual(len(full['views']), 1)
+        self.assertNotIn('views', lookup(3))
+
+    def test_rank_context_follows_custom_tiers_undo_and_unplacement(self):
+        self.open([1, 2, 3], kind='performers')
+        tiers = [dict(id='z', name='First', color='#112233', low=95),
+                 dict(id='a', name='Rest', color='#abcdef', low=1)]
+        self.call('configure', tiers=tiers)
+        self.call('move', item='3', tier='a')
+        self.call('move', item='1', tier='z')
+        self.call('move', item='2', tier='z')
+        def prefix():
+            return self.call('rankContext', item='3')['ids']
+        self.assertEqual(prefix(), ['1', '2', '3'])
+        self.call('move', item='3', tier='z', anchor='1')
+        self.assertEqual(prefix(), ['3'])
+        self.call('undo')
+        self.assertEqual(prefix(), ['1', '2', '3'])
+        self.call('move', item='3', tier=None)
+        self.assertEqual(prefix(), [])
+
+    def test_rank_link_cannot_overwrite_a_list_edited_while_matching(self):
+        saved = self.call('saveView', name='Films', filters={'q': 'new', 'played': 'yes'})['id']
+        self.view = saved
+        signature = '{"played":"yes","q":"new"}'
+        self.call('open', ids=[2, 3], signature=signature, fromRank=True)
+        self.call('move', item='2', tier='A')
+        self.call('skip', item='3')
+        for deleted in (False, True):
+            if deleted:
+                self.call('deleteView', id=saved)
+            before = list(self.store.db.iterdump())
+            result = self.call('open', ids=[1, 2], signature='{"q":"old"}', fromRank=True)
+            self.assertEqual(result, {'staleView': True})
+            self.assertEqual(list(self.store.db.iterdump()), before)
+
     def test_editing_inherits_sort_without_touching_saved_hand_and_skips(self):
         ids = list(range(1, 50))
         saved = self.call('saveView', name='Saved', filters={})['id']

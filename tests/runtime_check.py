@@ -14,7 +14,8 @@ import zipfile
 
 import yaml
 
-SITE = Path(__file__).resolve().parents[1] / "_site"
+ROOT = Path(__file__).resolve().parents[1]
+SITE = ROOT / "_site"
 PROBES = {
     "stash-completionist": ({"op": "dashboard"}, "trackers", []),
     "stash-tier-maker": ({"op": "revision", "kind": "scenes"}, "rev", 0),
@@ -29,14 +30,19 @@ def install(entry, folder):
     path = SITE / entry["path"]
     assert sha256(path.read_bytes()).hexdigest() == entry["sha256"]
     expected = {
-        f"{plugin}.yml", f"ui/{slug}.css", f"ui/{slug}.js",
+        "LICENSE", f"{plugin}.yml", f"ui/{slug}.css", f"ui/{slug}.js",
         "backend/main.py", "backend/worker.py", "backend/launch.sh",
         *(f"backend/relay-{os_name}-{cpu}" for os_name in ("linux", "darwin")
           for cpu in ("arm64", "x86_64")),
     }
     if plugin == "stash-completionist":
         expected.update({"backend/clients.py", "backend/jobs.py", "backend/store.py"})
+    else:
+        expected.add("backend/rank_snapshot.py")
+    dist = ROOT / "dist" / plugin
+    assert {str(p.relative_to(dist)) for p in dist.rglob("*") if p.is_file()} == expected
     with zipfile.ZipFile(path) as archive:
+        assert archive.read("LICENSE") == (ROOT / "LICENSE").read_bytes()
         assert sorted(archive.namelist()) == sorted(expected)
         for item in archive.infolist():
             mode = item.external_attr >> 16
@@ -44,6 +50,9 @@ def install(entry, folder):
                             or item.filename == "backend/launch.sh" else 0o100644)
             target = Path(archive.extract(item, folder))
             target.chmod(mode & 0o777)
+            built = dist / item.filename
+            assert not built.is_symlink() and built.stat().st_mode == mode
+            assert built.read_bytes() == target.read_bytes()
     manifest = yaml.safe_load((folder / f"{plugin}.yml").read_text())
     assert entry["name"] == manifest["name"]
     assert entry["version"] == manifest["version"]

@@ -1,26 +1,7 @@
+import { app, source } from './harness.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-const source = readFileSync(new URL('../ui/tier-maker.js', import.meta.url), 'utf8');
-function app(fetch, react = {}, globals = {}) {
-  const api = {
-    React: { Component: class {}, memo: fn => fn, ...react },
-    libraries: {},
-    components: {},
-    register: { route() {} },
-    patch: { before() {}, after() {} },
-  };
-  const ctx = { window: { PluginApi: api, innerHeight: 950 }, fetch, crypto, URLSearchParams, ...globals };
-  runInNewContext(
-    source.replace(
-      /api\.register\.route\(PATH,\s*App\);/,
-      'globalThis.t={Workspace,Board,useItems,pickerPage,loadStudios,searchStudios,boardSource,boardRules,boardFilters,boardCount,filterIdentity,filterSeconds,changeSelection,cleanRule,boardFields,FilterEditor,FilterBar,stashCard,candidateValue,withPerformerPlays,criteria,filterKey,layout,previewPosition,moveRows,insertion,proposals,rating,addTier,writeRatings,matching,describe,toggleGender,editableGenderFilters,matchFilters,viewPath,readView,suggestedTitle,Sidebar,sidebarCollapsed,foldedFolders,window};',
-    ),
-    ctx,
-  );
-  return ctx.t;
-}
 const t = app();
 
 test('the home route reads the library without matching candidates or opening a board', async () => {
@@ -772,8 +753,9 @@ test('moving in one tier leaves other rows reusable, including self-adjacent ins
 
 test('compact candidate toolbar retains sorting, docking, and batch actions', () => {
   const actions = [], controls = new Map(), values = new Map();
-  const { Board } = app(undefined, {
+  const { Board, CandidateTray, SortDirection, ActionButton } = app(undefined, {
     createElement(type, props, ...children) {
+      if (type === CandidateTray || type === SortDirection || type === ActionButton) return type(props);
       if (props?.['aria-label']) controls.set(props['aria-label'], props);
       return { type, props, children };
     },

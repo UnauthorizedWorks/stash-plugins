@@ -1,0 +1,86 @@
+.sc-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 236px), 1fr));
+  gap: 12px;
+  padding: 14px 16px 0;
+}
+.sc-card {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  border-radius: 6px;
+  isolation: isolate;
+}
+.sc-card > .scene-card,
+.sc-card .scene-card {
+  width: 100% !important;
+  margin: 0 !important;
+  flex: 1;
+}
+.sc-card-actions {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 5px 8px;
+  background: #1c2c38;
+  border: 1px solid #334959;
+  border-top: 0;
+  border-radius: 0 0 6px 6px;
+}
+.sc-card-actions .btn {
+  font-size: 0.75rem;
+}
+.sc-image-button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  width: 100%;
+  cursor: pointer;
+}
+.sc-image-button img,
+.sc-no-image {
+  width: 100%;
+  aspect-ratio: 16/9;
+  object-fit: cover;
+}
+.sc-no-image {
+  display: grid;
+  place-items: center;
+  background: #10171d;
+  color: #8f9aa5;
+}
+.sc-title {
+  background: none;
+  border: 0;
+  text-align: left;
+  color: inherit;
+  font-weight: 600;
+  padding: 0;
+  cursor: pointer;
+}
+.sc-remote .card-body {
+  padding: 0.8rem;
+}
+.sc-cast {
+  font-size: 0.8rem;
+  margin: 0.5rem 0;
+  color: #aab6c3;
+}
+.sc-pagination {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 1rem 0;
+  justify-content: flex-end;
+}
+.sc-jobs h3 {
+  color: var(--sc-muted);
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.9px;
+  text-transform: uppercase;
+}

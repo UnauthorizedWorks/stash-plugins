@@ -1,0 +1,285 @@
+/* Use the same hierarchy of panel, control and canvas colors as Tier Maker. */
+.sc-app {
+  --sc-bg: #17242e;
+  --sc-panel: #20313e;
+  --sc-raised: #2c4050;
+  --sc-line: #405466;
+  --sc-text: #edf4f9;
+  --sc-muted: #aac0ce;
+  --sc-accent: #85c4ff;
+  --sc-dark: #10212c;
+  display: flex;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: var(--sc-bg);
+  color: var(--sc-text);
+  font-size: 14px;
+  line-height: 1.4;
+}
+.sc-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  container: sc-content / inline-size;
+  scrollbar-color: #476479 transparent;
+  scrollbar-width: thin;
+}
+.sc-library > .sc-main {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.sc-main > .alert {
+  margin: 10px 14px;
+}
+.sc-toolbar,
+.sc-header,
+.sc-header-actions,
+.sc-list-controls,
+.sc-metadata,
+.sc-sidebar-tools,
+.sc-sync-status,
+.sc-job-heading,
+.sc-sync-suggestion {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.sc-toolbar,
+.sc-list-controls,
+.sc-metadata {
+  flex-wrap: wrap;
+}
+.sc-toolbar .form-control {
+  width: auto;
+  min-width: 130px;
+  flex: 1;
+}
+.sc-app :is(.sc-header, .sc-modal, .sc-sync-suggestion, .sc-jobs, .sc-empty) .btn:not(.sc-modal-close),
+.sc-add-tracker,
+.sc-history,
+.sc-sort-direction,
+.sc-page-buttons .btn,
+.sc-page-gap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 6px 11px;
+  min-height: 32px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.3;
+  background: var(--sc-raised);
+  border: 1px solid var(--sc-line);
+  border-radius: 6px;
+  color: var(--sc-text);
+  cursor: pointer;
+}
+.sc-app
+  :is(.sc-header, .sc-modal, .sc-sync-suggestion, .sc-jobs, .sc-empty)
+  .btn:not(.sc-modal-close):enabled:hover,
+.sc-history:hover,
+.sc-sort-direction:enabled:hover,
+.sc-page-buttons .btn:enabled:hover {
+  background: #3b5365;
+  color: white;
+}
+.sc-app :is(.sc-header, .sc-modal, .sc-empty) .btn.btn-primary:not(.sc-modal-close) {
+  background: #137cbd;
+  border-color: transparent;
+  color: white;
+}
+.sc-app :is(.sc-header, .sc-modal, .sc-empty) .btn.btn-primary:enabled:hover {
+  background: #0f659a;
+}
+.sc-app button:disabled {
+  cursor: default;
+}
+.sc-app :is(.sc-header, .sc-modal, .sc-sidebar-tools, .sc-jobs) button:disabled {
+  opacity: 0.46;
+}
+.sc-app .lb-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.sc-app .lb-footer .sc-jobs {
+  overflow: auto;
+  scrollbar-width: none;
+  margin-bottom: 0;
+}
+.sc-app .lb-footer .sc-jobs::-webkit-scrollbar {
+  display: none;
+}
+.sc-sidebar-tools {
+  gap: 6px;
+  flex: none;
+  container-type: inline-size;
+}
+.sc-sidebar-tools .sc-add-tracker {
+  white-space: nowrap;
+  padding-inline: 5px;
+  gap: 4px;
+}
+@container (max-width:226px) {
+  .sc-sidebar-tools .sc-add-tracker svg {
+    display: none;
+  }
+  .sc-sidebar-tools .sc-add-tracker {
+    padding-inline: 1px;
+    font-size: 12px;
+  }
+}
+.sc-add-tracker {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  background: #20394c;
+  color: #b6dcff;
+  border-color: #426888;
+  font-weight: 600;
+}
+.sc-add-tracker:enabled:hover {
+  background: #2a4d68;
+  border-color: var(--sc-accent);
+}
+.sc-history {
+  color: var(--sc-muted);
+  background: transparent;
+  min-width: 34px;
+  padding: 6px;
+  border-color: transparent;
+}
+.sc-sidebar-tools .sc-history {
+  height: 36px;
+  width: 36px;
+  border-color: var(--sc-line);
+}
+.sc-completed-folder,
+.sc-wish-file {
+  display: grid;
+  place-items: center;
+  position: relative;
+  flex-shrink: 0;
+  width: 23px;
+  height: 20px;
+}
+.sc-completed-folder .lb-folder {
+  width: 100%;
+  height: auto;
+}
+.sc-completed-folder .lb-folder path:first-child {
+  fill: #35a685;
+}
+.sc-completed-folder .lb-folder path:last-child {
+  fill: #76dcb2;
+}
+.sc-completed-folder svg:last-child {
+  position: absolute;
+  width: 43%;
+  height: auto;
+  top: 36%;
+  stroke: #104e40;
+  stroke-width: 3;
+}
+.sc-wish-file svg {
+  width: 88%;
+  height: auto;
+  fill: #fa91b8;
+  stroke: #fa91b8;
+  stroke-width: 1;
+}
+.lb-grid .lb-symbol:has(.sc-completed-folder) {
+  background: linear-gradient(145deg, #21594f, #163b37);
+}
+.lb-grid .lb-symbol:has(.sc-wish-file) {
+  background: linear-gradient(145deg, #683d5c, #3a293f);
+}
+.lb-symbol .sc-completed-folder,
+.lb-symbol .sc-wish-file {
+  width: 48%;
+  height: auto;
+  filter: drop-shadow(0 3px 4px #06192430);
+}
+.lb-symbol .sc-wish-file svg {
+  width: 75%;
+}
+.sc-header {
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 16px 10px;
+  background: var(--sc-panel);
+  flex-wrap: wrap;
+}
+.sc-heading {
+  min-width: 0;
+  flex: 1 1 145px;
+  align-self: center;
+}
+.sc-heading h1 {
+  font-size: 20px;
+  font-weight: 650;
+  line-height: 1.25;
+  margin: 0;
+  color: var(--sc-text);
+  overflow-wrap: anywhere;
+}
+.sc-heading .lb-crumbs {
+  font-size: 12px;
+  margin-bottom: 2px;
+  gap: 3px;
+}
+.sc-heading .lb-crumbs button {
+  padding: 0;
+}
+.sc-metadata {
+  font-size: 12px;
+  color: var(--sc-muted);
+  margin-top: 4px;
+  row-gap: 2px;
+}
+.sc-metadata span + span {
+  border-left: 1px solid var(--sc-line);
+  padding-left: 8px;
+}
+.sc-partial,
+.vf-unsaved {
+  color: #efd078;
+}
+.sc-header-actions {
+  margin-left: auto;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.sc-header-actions .vf-unsaved {
+  font-size: 12px;
+}
+.sc-header .vf-menu .btn.dropdown-toggle {
+  font-size: 20px;
+  line-height: 1;
+  width: 34px;
+  padding: 4px;
+}
+.sc-empty {
+  padding: 2rem;
+  text-align: center;
+  line-height: 1.7;
+  color: var(--sc-muted);
+}
+.sc-empty.card {
+  background: var(--sc-panel);
+  border: 1px solid var(--sc-line);
+  border-radius: 9px;
+  margin-top: 16px;
+}
+.sc-empty h2 {
+  font-size: 20px;
+  color: var(--sc-text);
+}
+.sc-empty .btn {
+  align-self: center;
+}

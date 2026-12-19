@@ -1,0 +1,52 @@
+@container sc-content (max-width:600px) {
+  .sc-heading h1 {
+    font-size: 18px;
+  }
+  .sc-header,
+  .sc-progress,
+  .sc-filters,
+  .sc-list-controls,
+  .sc-grid {
+    padding-inline: 10px;
+  }
+  .sc-app .sc-scene-toolbar .sc-sort-control {
+    flex-basis: 148px;
+  }
+  .sc-grid {
+    gap: 10px;
+  }
+  .sc-pagination {
+    gap: 6px;
+  }
+}
+@container sc-content (max-width:475px) {
+  .sc-scene-toolbar {
+    flex-wrap: wrap;
+  }
+  .sc-app .sc-scene-toolbar .sc-sort-control {
+    flex-basis: 100%;
+  }
+  .sc-list-controls .sc-pagination {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .sc-status-toggle {
+    width: 37px;
+    height: 35px;
+  }
+  .sc-header-actions .vf-unsaved {
+    font-size: 11px;
+  }
+}
+@media (max-width: 850px) {
+  .sc-toast {
+    bottom: 4.5rem;
+  }
+}
+@media (hover: none) {
+  .sc-app .sc-card-select {
+    opacity: 0.75;
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+}

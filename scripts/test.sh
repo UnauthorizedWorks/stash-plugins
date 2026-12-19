@@ -4,7 +4,6 @@ set -eu
 for plugin in plugins/stash-completionist plugins/stash-tier-maker; do
     echo "Testing $plugin"
     python3 -m unittest discover -s "$plugin/tests"
-    node --test "$plugin"/tests/*.test.mjs
 done
-node --test tests/browser.test.mjs
+node --test plugins/*/tests/*.test.mjs tests/*.test.mjs
 python3 tests/runtime_check.py

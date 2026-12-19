@@ -1,0 +1,218 @@
+.sc-list-controls {
+  padding: 0 16px 10px;
+  background: var(--sc-panel);
+  border-bottom: 1px solid #354a5a;
+}
+.sc-list-controls .sc-pagination {
+  margin: 0 0 0 auto;
+}
+.sc-main .sc-pagination {
+  gap: 10px;
+}
+.sc-main > .sc-pagination {
+  margin: 16px;
+}
+.sc-page-buttons {
+  display: flex;
+  align-items: stretch;
+  max-width: 100%;
+  gap: 3px;
+  flex-wrap: wrap;
+}
+.sc-page-buttons .btn,
+.sc-page-gap {
+  font-size: 13px;
+  min-width: 29px;
+  padding: 4px 6px;
+  border-radius: 5px;
+}
+.sc-page-buttons .sc-current-page {
+  background: #234465;
+  border-color: #527da2;
+  color: #b6dcff;
+}
+.sc-page-gap {
+  background: none;
+  border-color: transparent;
+}
+.sc-page-buttons .btn:disabled {
+  opacity: 0.46;
+}
+.sc-page-settings {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.sc-toast {
+  position: fixed;
+  bottom: 1.5rem;
+  right: 1.5rem;
+  z-index: 1200;
+  background: #2c5141;
+  border: 1px solid #79dfaa;
+  color: #f5f8fa;
+  border-radius: 6px;
+  padding: 0.8rem 1.1rem;
+  box-shadow: 0 4px 20px #0005;
+}
+.sc-header .vf-menu {
+  flex-shrink: 0;
+}
+.sc-sort-control {
+  display: flex;
+  align-items: stretch;
+}
+.sc-sort-control select.form-control {
+  width: 100%;
+  min-width: 0;
+  border-radius: 5px 0 0 5px;
+}
+.sc-sort-direction {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0 5px 5px 0;
+  flex-shrink: 0;
+}
+.sc-sort-direction svg {
+  display: block;
+}
+.sc-card-title-row,
+.sc-card-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  min-width: 0;
+}
+.sc-card-title-row .sc-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+}
+.sc-duration {
+  flex-shrink: 0;
+  color: #bfccd6;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.85rem;
+}
+.sc-card-meta-row {
+  margin-top: 0.55rem;
+  color: #bfccd6;
+  font-size: 0.85rem;
+}
+.sc-release-date {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.sc-studio {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.3rem;
+  min-width: 0;
+}
+.sc-studio svg {
+  flex-shrink: 0;
+}
+.sc-studio span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sc-filters {
+  padding: 0 16px 10px;
+  background: var(--sc-panel);
+}
+.sc-scene-toolbar {
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+.sc-app .sc-scene-toolbar .sc-sort-control {
+  margin-left: auto;
+  flex: 0 1 178px;
+  min-width: 135px;
+}
+.sc-app .sc-scene-toolbar .form-control,
+.sc-app .sc-pagination .form-control {
+  display: block;
+  min-width: 0;
+  width: 100%;
+  height: 32px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--sc-text);
+  background: var(--sc-raised);
+  border: 1px solid var(--sc-line);
+  padding: 5px 8px;
+  box-sizing: border-box;
+}
+.sc-app .sc-pagination .sc-page-size {
+  width: 70px;
+}
+.sc-scene-toolbar .sc-sort-direction {
+  padding: 4px 6px;
+  flex: none;
+  border-radius: 0 6px 6px 0;
+  border-left: 0;
+}
+.sc-sort-direction svg {
+  width: 18px;
+  height: 18px;
+}
+.sc-scene-count {
+  color: var(--sc-muted);
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 550;
+  order: -1;
+}
+.sc-status-toggles {
+  display: flex;
+  gap: 4px;
+}
+.sc-status-toggle {
+  height: 32px;
+  width: 33px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--sc-dark);
+  border: 1px solid transparent;
+  padding: 0;
+  border-radius: 6px;
+  --status-color: #bfccd6;
+  color: var(--status-color);
+}
+.sc-status-toggle.is-active {
+  color: var(--status-color);
+  background: color-mix(in srgb, var(--status-color) 10%, var(--sc-panel));
+  border-color: color-mix(in srgb, var(--status-color) 48%, var(--sc-panel));
+}
+.sc-status-available {
+  --status-color: #79dfaa;
+}
+.sc-status-wishlisted {
+  --status-color: #f483aa;
+}
+.sc-status-ignored {
+  --status-color: #ffb478;
+}
+.sc-status-wishlisted.is-active svg {
+  fill: currentColor;
+}
+.sc-status-toggle:not(.is-active) {
+  opacity: 0.5;
+}
+.sc-status-toggle:hover {
+  filter: brightness(1.2);
+  opacity: 1;
+}
+.sc-list-controls .sc-status-toggles {
+  flex-shrink: 0;
+}

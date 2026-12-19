@@ -1,0 +1,63 @@
+.lb-dialog {
+  padding: 0;
+  background: var(--lb-panel);
+  color: var(--lb-ink);
+  width: min(380px, 94vw);
+  max-height: 90dvh;
+  border: 1px solid var(--lb-edge);
+  border-radius: 10px;
+  box-shadow: 0 20px 50px #0007;
+}
+.lb-dialog::backdrop {
+  background: #05121c99;
+}
+.lb-dialog form {
+  padding: 18px;
+}
+.lb-title {
+  justify-content: space-between;
+  font-size: 17px;
+  margin-bottom: 15px;
+  overflow-wrap: anywhere;
+}
+.lb-dialog label,
+.lb-dialog input,
+.lb-dialog select {
+  display: block;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.lb-dialog input,
+.lb-dialog select {
+  margin-top: 7px;
+  padding: 8px;
+  border: 1px solid var(--lb-edge);
+  background: #152634;
+  border-radius: 5px;
+  color: var(--lb-ink);
+}
+.lb-buttons {
+  justify-content: flex-end;
+  margin-top: 18px;
+}
+.lb-actions {
+  display: grid;
+  gap: 7px;
+}
+.lb-actions .btn {
+  text-align: left;
+}
+.lb-error {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 1200;
+  padding: 8px 14px;
+  border: 1px solid #e79797;
+  background: #442634;
+  border-radius: 7px;
+}
+.lb-dialog [role='alert'] {
+  color: #ffb1b1;
+}

@@ -1,12 +1,18 @@
+import { testBundle } from '../../../tests/bundle.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import test from 'node:test';
 
+const source = await testBundle('completionist');
+
 function renderApp(tracked = false) {
   let route, patch, hook = 0;
   const React = {memo:fn=>fn,useMemo:fn=>fn(),
-    createElement: (type, props, ...children) => ({type, props: props || {}, children}),
+    createElement(type, props, ...children) {
+      if (type === ctx.pluginTests.LibrarySidebar) return type({...props, children});
+      return {type, props: props || {}, children};
+    },
     Component: class {}, Fragment: Symbol('fragment'), Children: {toArray: x => x || []},
     useState: initial => {
       const index = hook++;
@@ -18,7 +24,8 @@ function renderApp(tracked = false) {
     useEffect: () => {}, useRef: value => ({current:value})
   };
   const api = {React, register:{route:(path, component)=>{route={path,component};}}, patch:{before:(name,callback)=>{patch=callback;}}};
-  runInNewContext(readFileSync(new URL('../ui/completionist.js',import.meta.url),'utf8'), {window:{PluginApi:api}, console});
+  const ctx={window:{PluginApi:api}, console};
+  runInNewContext(source, ctx);
   return {tree:route.component(), route, patch};
 }
 
@@ -52,7 +59,13 @@ function interactiveApp({filters,facets=[],savedView,folders=[],startUrl,jobs=[]
   let app, cursor=0;
   const values=[], calls=[], effects=[], timers=[];
   const timeouts=new Map();
-  const React={memo:fn=>fn,useMemo:fn=>fn(),createElement:(type,props,...children)=>({type,props:props||{},children}),Component:class{},Fragment:Symbol(),Children:{toArray:x=>x||[]},
+  // Render the route's stateless sections, leaving interactive controls available to the tests.
+  const sections=new Set();
+  function createElement(type,props,...children) {
+    if(sections.has(type))return type({...props,children});
+    return {type,props:props||{},children:children.flat()};
+  }
+  const React={memo:fn=>fn,useMemo:fn=>fn(),createElement,Component:class{},Fragment:Symbol(),Children:{toArray:x=>x||[]},
     useState:initial=>{const index=cursor++;if(!(index in values)){
       let value=typeof initial==='function'?initial():initial;
       if(!startUrl&&index===0)value={filter_names:facets.map(x=>['source',x.kind,x.id,x.name]),sources:[],trackers:[{id:'t',source:'source',name:'Sample Artist',kind:'performer',complete:true,counters:{k:0,m:0,n:1}}],views:savedView?[savedView]:[],folders,jobs,library_synced:synced,library_scene_count:sceneCount};
@@ -65,7 +78,7 @@ function interactiveApp({filters,facets=[],savedView,folders=[],startUrl,jobs=[]
     useRef:initial=>{const index=cursor++;if(!(index in values))values[index]={current:initial};return values[index];},useEffect:(fn)=>effects.push(fn)};
   let suggested;
   const api={React,register:{route:(path,component)=>app=component},patch:{before:()=>{}}};
-  runInNewContext(readFileSync(new URL('../ui/completionist.js',import.meta.url),'utf8'),{window:{PluginApi:api,location:startUrl&&new URL(startUrl)},console,URL,URLSearchParams,AbortController,document:{visibilityState:'visible'},setInterval:(fn,ms)=>{timers.push({fn,ms});return timers.length;},clearInterval:()=>{},
+  const ctx={window:{PluginApi:api,location:startUrl&&new URL(startUrl)},console,URL,URLSearchParams,AbortController,document:{visibilityState:'visible'},setInterval:(fn,ms)=>{timers.push({fn,ms});return timers.length;},clearInterval:()=>{},
     prompt:(label,initial)=>{suggested=initial;return null;},setTimeout:(fn,ms)=>{timeouts.set(fn,ms);return fn;},clearTimeout:fn=>timeouts.delete(fn),
     fetch:(url,options)=>new Promise((resolve,reject)=>{
       const {signal}=options;
@@ -76,7 +89,13 @@ function interactiveApp({filters,facets=[],savedView,folders=[],startUrl,jobs=[]
       }
       signal?.addEventListener('abort',()=>reject(signal.reason));
       calls.push({args:JSON.parse(options.body).variables.args,signal,fail:reject,graphql:data=>resolve({ok:true,json:async()=>({data})}),finish:(error,data={changed:1})=>resolve({ok:true,json:async()=>({data:{runPluginOperation:error?{error}:data}})})});
-    })});
+    })};
+  runInNewContext(source,ctx);
+  const {CollectionHeader, SceneResults, ViewDialogs, LibrarySidebar, LibraryDialogs,
+    Breadcrumbs, ViewActions, LeaveDialog} = ctx.pluginTests;
+  for (const section of [CollectionHeader, SceneResults, ViewDialogs, LibrarySidebar, LibraryDialogs,
+    Breadcrumbs, ViewActions, LeaveDialog]) sections.add(section);
+  const isSceneCard=node=>node.type===ctx.pluginTests.SceneCard;
   function render(){cursor=0;effects.length=0;return app();}
   function find(node,predicate){if(!node)return; if(predicate(node))return node;for(const child of [node.children||[],node.props?.empty].flat(2)){if(typeof child==='object'){const match=find(child,predicate);if(match)return match;}}}
   function runTimer(){
@@ -86,22 +105,22 @@ function interactiveApp({filters,facets=[],savedView,folders=[],startUrl,jobs=[]
   }
   function bar() {return find(render(),n=>n.type?.name==='FilterBar').props;}
   function cardControl(name) {
-    const card=find(render(),n=>n.type?.name==='SceneCard');
+    const card=find(render(),isSceneCard);
     return find(card.type(card.props),n=>n.props?.['aria-label']===name).props;
   }
-  return {render,bar,cardControl,find,calls,effects,timers,timeouts,runTimer,
-    loadEffect:()=>effects.find(fn=>fn.toString().includes('restoreNavigation')&&!fn.toString().includes('popstate'))(),
+  return {render,bar,cardControl,isSceneCard,find,calls,effects,timers,timeouts,runTimer,
+    loadEffect:()=>effects.find(fn=>fn.name==='loadDashboard')(),
     browser:()=>find(render(),n=>n.type?.name==='LibraryPane').props.browser,
     openWishlist(){const b=this.browser();b.open(b.index.byId.get('@wishlist'));},
-    jobEffect:()=>effects.find(fn=>fn.toString().includes("'jobs'"))(),
-    libraryCountEffect:()=>effects.find(fn=>fn.toString().includes("findScenes(filter:"))(),
-    countEffect:()=>effects.find(fn=>fn.toString().includes('counts_pending'))(),
-    browseEffect:()=>effects.find(fn=>fn.toString().includes("'browse'"))(),suggested:()=>suggested};
+    jobEffect:()=>effects.find(fn=>fn.name==='pollJobs')(),
+    libraryCountEffect:()=>effects.find(fn=>fn.name==='pollSceneCount')(),
+    countEffect:()=>effects.find(fn=>fn.name==='loadCounts')(),
+    browseEffect:()=>effects.find(fn=>fn.name==='browseScenes')(),suggested:()=>suggested};
 }
 const flush=async()=>{for(let i=0;i<12;i++)await Promise.resolve();};
 test('review feedback is immediate and repeated clicks save in order',async()=>{
   const app=interactiveApp();
-  const card=()=>app.find(app.render(),n=>n.type?.name==='SceneCard');
+  const card=()=>app.find(app.render(),app.isSceneCard);
   app.cardControl('Wishlist').onClick();
   assert.equal(card().props.scene.preference,'wishlisted');
   app.cardControl('Ignore').onClick();
@@ -113,7 +132,7 @@ test('review feedback is immediate and repeated clicks save in order',async()=>{
   app.calls[1].finish();await flush();assert.equal(card().props.scene.preference,'ignored');
 });
 test('failed optimistic review restores the saved preference and shows an error',async()=>{
-  const app=interactiveApp();const card=()=>app.find(app.render(),n=>n.type?.name==='SceneCard');
+  const app=interactiveApp();const card=()=>app.find(app.render(),app.isSceneCard);
   app.cardControl('Wishlist').onClick();await flush();app.calls[0].finish('Database busy');await flush();
   assert.equal(card().props.scene.preference,'unreviewed');
   assert.ok(app.find(app.render(),n=>n.props?.role==='alert'));
@@ -141,7 +160,7 @@ test('both pagers share page size and offer native presets plus custom',()=>{
 
 test('cards lazy-load remote images and prefer an existing offline thumbnail',()=>{
   const app=interactiveApp();
-  const card=app.find(app.render(),n=>n.type?.name==='SceneCard');
+  const card=app.find(app.render(),app.isSceneCard);
   const imageFor=scene=>app.find(card.type({...card.props,scene:{...card.props.scene,...scene}}),n=>n.type==='img');
   let image=imageFor({image_url:'https://stashdb.org/images/example'});
   assert.equal(image.props.src,'https://stashdb.org/images/example');
@@ -206,7 +225,7 @@ test('job polling ignores progress, retries a failed read and refreshes on ranki
   assert.equal(view.detail,'2+1/5');
   assert.equal(view.meter.props['aria-label'],'2 available, 1 wishlisted, 2 unreviewed, 5 ignored');
   assert.deepEqual(Array.from(view.meter.children,s=>s.props.style.width),['20%','10%','20%','50%']);
-  assert.ok(app.find(app.render(),n=>n.type?.name==='SceneCard'),'keep current cards mounted');
+  assert.ok(app.find(app.render(),app.isSceneCard),'keep current cards mounted');
   app.jobEffect();
   assert.equal(app.timers.length,2,'no new timer after the job finishes');
 });
@@ -251,15 +270,15 @@ test('refreshing after a review keeps the existing scene grid visible',async()=>
   const app=interactiveApp();app.render();app.browseEffect();await flush();
   const scene={id:'s',source:'source',available:false,preference:'unreviewed',local_ids:[],metadata:{},title:'Test'};
   app.calls[0].finish(null,{scenes:[scene],total:1,counters:{k:0,m:0,n:1},facets:[]});await flush();
-  let card=app.find(app.render(),n=>n.type?.name==='SceneCard');
+  let card=app.find(app.render(),app.isSceneCard);
   app.cardControl('Wishlist').onClick();await flush();app.calls[1].finish();await flush();
   app.render();app.browseEffect();await flush();
-  card=app.find(app.render(),n=>n.type?.name==='SceneCard');
+  card=app.find(app.render(),app.isSceneCard);
   assert.ok(card,'background reconciliation must not unmount the scene cards');
   assert.equal(card.props.scene.preference,'wishlisted');
   assert.equal(app.find(app.render(),n=>n.props?.role==='status'&&n.children[0]==='Loading scenes…'),undefined);
   app.calls[2].finish(null,{scenes:[{...scene,preference:'wishlisted'}],total:1,counters:{k:0,m:1,n:1},facets:[]});await flush();
-  assert.ok(app.find(app.render(),n=>n.type?.name==='SceneCard'));
+  assert.ok(app.find(app.render(),app.isSceneCard));
 });
 
 
@@ -563,7 +582,7 @@ test('status icon toggles combine independently and are sent to browse',async()=
 });
 
 test('scene details show cached metadata, tag pills and a safe remote link',()=>{
-  const app=interactiveApp();const card=app.find(app.render(),n=>n.type?.name==='SceneCard');
+  const app=interactiveApp();const card=app.find(app.render(),app.isSceneCard);
   app.cardControl('Scene details').onClick();const detail=app.find(app.render(),n=>n.type?.name==='Details');
   const scene={id:'remote-id',title:'Example',date:'2020-01-01',local_ids:[],metadata:{code:'ABC123',duration:3661,details:'Description text',performers:[{performer:{id:'p',name:'Person',gender:'FEMALE'}}],tags:[{id:'t',name:'Example tag'}],urls:[{url:'https://studio.example/scene'}]}};
   const tree=detail.type({scene,source:{endpoint:'https://stashdb.org/graphql',name:'StashDB'},close:()=>{}});
@@ -630,7 +649,7 @@ test('selection mode keeps filter row, hides statuses and retains selection acro
   assert.equal(app.find(tree,n=>n.props?.className==='sc-status-toggles'),undefined);
   app.find(tree,n=>n.type?.name==='Pagination').props.changePage(2);tree=app.render();
   assert.ok(app.find(tree,n=>n.props?.className==='sc-selection-count'));
-  assert.equal(app.find(tree,n=>n.type?.name==='SceneCard').props.selected,true);
+  assert.equal(app.find(tree,app.isSceneCard).props.selected,true);
 });
 
 
@@ -643,17 +662,17 @@ test('completion segments include ignored at the right and use total catalog siz
 });
 
 test('URL navigation restores saved views, tracker pages and rejects stale IDs',()=>{
-  const source=readFileSync(new URL('../ui/completionist.js',import.meta.url),'utf8');
-  const fn=source.slice(source.indexOf('function restoreNavigation('),source.indexOf('function App()'));
-  const context={URL};const validation="const validPageSize=value=>Number.isInteger(Number(value))&&Number(value)>=1&&Number(value)<=1000?Number(value):null;";runInNewContext(validation+fn+';this.restore=restoreNavigation;',context);
+  const context={window:{PluginApi:{React:{Component:class{},memo:f=>f},register:{route(){}},patch:{before(){}}}},URL};
+  runInNewContext(source, context);
+  const {restoreNavigation: restore} = context.pluginTests;
   const state={trackers:[{id:'t'}],views:[{id:'v',tracker:'t',filters:{tag:['tag']}}]};
-  let nav=context.restore('https://example.com/plugins/stash-completionist?tracker=wrong&view=v&page=3',state);
+  let nav=restore('https://example.com/plugins/stash-completionist?tracker=wrong&view=v&page=3',state);
   assert.equal(nav.tracker,'t');assert.equal(nav.view.id,'v');assert.equal(nav.page,3);assert.equal(nav.pageSize,20);
-  assert.equal(context.restore('https://example.com/?tracker=t&pageSize=120',state,40).pageSize,120);
-  assert.equal(context.restore('https://example.com/?tracker=t&pageSize=invalid',state,40).pageSize,40);
-  nav=context.restore('https://example.com/?tracker=t&page=-2',state);assert.equal(nav.page,1);
-  nav=context.restore('https://example.com/?tracker=deleted&view=deleted&page=4',state);assert.equal(nav.tracker,'');assert.equal(nav.page,1);
-  nav=context.restore('https://example.com/?tracker=%40wishlist&page=2',state);assert.equal(nav.tracker,'@wishlist');assert.equal(nav.page,2);
+  assert.equal(restore('https://example.com/?tracker=t&pageSize=120',state,40).pageSize,120);
+  assert.equal(restore('https://example.com/?tracker=t&pageSize=invalid',state,40).pageSize,40);
+  nav=restore('https://example.com/?tracker=t&page=-2',state);assert.equal(nav.page,1);
+  nav=restore('https://example.com/?tracker=deleted&view=deleted&page=4',state);assert.equal(nav.tracker,'');assert.equal(nav.page,1);
+  nav=restore('https://example.com/?tracker=%40wishlist&page=2',state);assert.equal(nav.tracker,'@wishlist');assert.equal(nav.page,2);
 });
 
 
@@ -661,8 +680,8 @@ test('editor picker has gender shortcuts that preserve keyboard focus',()=>{
   const app=interactiveApp();
   let selected=[];
   const ctx={window:{PluginApi:{React:{Component:class{},memo:f=>f,createElement:(type,props,...children)=>({type,props,children})},register:{route(){}},patch:{before(){}}}}};
-  runInNewContext(readFileSync(new URL('../ui/completionist.js',import.meta.url),'utf8').replace("register('Completionist'", "globalThis.picker=PickerGenders;register('Completionist'"),ctx);
-  const control=label=>app.find(ctx.picker({genders:['FEMALE','MALE'],excluded:selected,setExcluded:v=>selected=v}),n=>n.props?.['aria-label']===label);
+  runInNewContext(source, ctx);
+  const control=label=>app.find(ctx.pluginTests.PickerGenders({genders:['FEMALE','MALE'],excluded:selected,setExcluded:v=>selected=v}),n=>n.props?.['aria-label']===label);
   assert.equal(control('Enable all genders').props.disabled,true);
   for(const label of ['Disable all genders','Enable all genders']){
     let prevented=false;

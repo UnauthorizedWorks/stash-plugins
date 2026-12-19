@@ -99,4 +99,6 @@ Popularity and Trending sort cached tracker rankings, including in views. Unrank
 
 ## Development
 
-See [building and testing](../../README.md#development). The UI uses Stash's React instance and the existing `runPluginOperation` interface. Each scheduled job requires a valid persisted token. Tests use temporary databases and synthetic Stash and StashBox responses.
+See [building and testing](../../README.md#development). Start with [ui/index.ts](ui/index.ts). [ui/views/](ui/views/) connects the shared [library browser](../../shared/ui/browser/) and [view editor](../../shared/ui/filters/) to saved views and trackers. [ui/scenes/](ui/scenes/) handles scene results and details.
+
+The UI uses Stash's React instance and the existing `runPluginOperation` interface. Each scheduled job requires a valid persisted token. Tests use temporary databases and synthetic Stash and StashBox responses.

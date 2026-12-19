@@ -1,30 +1,31 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { testBundle } from './bundle.mjs';
 import { runInNewContext } from 'node:vm';
 
-// Exercise the shared browser from each independently generated plugin bundle.
+const bundles = {
+  'completionist': await testBundle('completionist'),
+  'tier-maker': await testBundle('tier-maker'),
+};
 function load(slug, storage = new Map(), fetch, hooks = {}) {
-  const bundle = readFileSync(new URL(`../plugins/stash-${slug}/ui/${slug}.js`, import.meta.url), 'utf8');
   const React = {
     Component: class {}, memo: f => f, useMemo: f => f(), useEffect() {},
     useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}],
-    useRef: current => ({current}), createElement: (type, props, ...children) => ({type, props, children}),
+    useRef: current => ({current}), createElement(type, props, ...children) {
+      const {LibrarySection, LibraryButton, Breadcrumbs} = ctx.pluginTests;
+      if (type === LibrarySection || type === LibraryButton || type === Breadcrumbs) return type(props);
+      return {type, props, children: children.flat()};
+    },
     ...hooks,
   };
   const ctx = {
     URL, URLSearchParams, fetch, queueMicrotask, document:{title:'Stash'},
     window: {innerWidth: 1400, innerHeight: 800, location: new URL('http://local/plugins/stash-' + slug),
-      PluginApi: { React, register: {}, patch: {before() {}, after() {}} }},
+      PluginApi: { React, register: {route() {}}, patch: {before() {}, after() {}} }},
     localStorage: {getItem: k => storage.get(k) ?? null, setItem: (k,v) => storage.set(k,v)},
   };
-  const entries = slug === 'completionist' ? 'completionEntries' : 'tierEntries';
-  runInNewContext(bundle.replace(/api\.register\.route\(PATH,\s*App\);/, `globalThis.lib = {
-    ruleText, FieldPicker, EntityPicker, dropdownPosition, remainingFields, FilterEditor, libraryIndex, visibleEntries, folderChoices, moveRoots, canFile, selectLibraryRange,
-    document, EditableTitle, useLibraryBrowser, LibraryPane, readLibraryPath, libraryQuery, artUrl, artKey, artCache, lookupArt,
-    mosaicPieces, artworkBatch, requestArt, entries:${entries}
-  };`), ctx);
-  return ctx.lib;
+  runInNewContext(bundles[slug], ctx);
+  return { ...ctx.pluginTests, document: ctx.document };
 }
 const sample = [
   {group:'scenes',name:'View 10',id:'v10'},
@@ -36,6 +37,27 @@ const sample = [
 ];
 const ids = items => Array.from(items, item=>item.id);
 const options = {path:{},groups:[],ready:true,home:true,entries:sample};
+
+test('save and move offer the same paths and exclude virtual folders and other libraries', () => {
+  for (const slug of ['completionist', 'tier-maker']) {
+    const lib = load(slug);
+    const group = slug === 'completionist' ? 'saved' : 'scenes';
+    const folders = [
+      { id: 'a', name: 'Z', kind: group },
+      { id: 'b', name: 'Inbox', kind: group, parent: 'a' },
+      { id: 'c', name: 'Drafts', kind: group },
+      { id: 'd', name: 'Elsewhere', kind: 'performers' },
+    ];
+    const index = lib.libraryIndex([
+      ...folders.map((f) => ({ ...f, directory: true, group: f.kind })),
+      { id: 'links', name: 'Pinned', directory: true, special: {}, group },
+      { id: 'v', name: 'A saved view', group },
+    ]);
+    const saved = lib.folderChoices(folders, group);
+    assert.deepEqual(Array.from(saved, ([, path]) => path), ['Drafts', 'Z', 'Z / Inbox']);
+    assert.deepEqual(lib.folderPaths(index, group), saved);
+  }
+});
 
 test('layouts default independently, survive remounts and never leak to the other plugin', () => {
   const storage=new Map([['stash-completionist.browser.sidebar','details']]);

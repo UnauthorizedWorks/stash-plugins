@@ -1,0 +1,57 @@
+.sc-error {
+  color: #ffaaa1;
+  margin: 0.4rem 0;
+  overflow-wrap: anywhere;
+}
+.sc-modal-shade {
+  position: fixed;
+  inset: 0;
+  background: #000a;
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+}
+.sc-modal {
+  width: 760px;
+  max-width: 100%;
+  max-height: 90vh;
+  overflow: auto;
+  padding: 1.5rem;
+  box-shadow: 0 20px 80px #0008;
+}
+.sc-modal header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1rem;
+  gap: 1rem;
+}
+.sc-modal header h3 {
+  font-weight: 650;
+  font-size: 19px;
+  margin: 0;
+}
+.sc-modal .sc-toolbar {
+  margin-bottom: 0.8rem;
+}
+.sc-add-results {
+  margin-top: 1rem;
+  max-height: 50vh;
+  overflow: auto;
+}
+.sc-result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.7rem 0;
+  border-bottom: 1px solid #ffffff20;
+}
+.sc-app .sc-modal {
+  background: var(--sc-panel);
+  color: var(--sc-text);
+  border: 1px solid var(--sc-line);
+  border-radius: 10px;
+}

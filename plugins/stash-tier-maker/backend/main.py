@@ -1,4 +1,4 @@
-"""Tier Maker persistence. Stash owns library records. The browser queries its GraphQL API."""
+"""Tier Maker persistence. Stash owns library records."""
 import json
 import random
 import re
@@ -166,12 +166,16 @@ class Store:
                         self.query("DELETE FROM skip_history WHERE kind=? AND view=?", kind, ident)
                         self.query("INSERT INTO skip_history SELECT kind,?,steps FROM skip_history "
                                    "WHERE kind=? AND view=?", ident, kind, source)
-        views = [dict(r) for r in self.query("SELECT * FROM views ORDER BY name COLLATE NOCASE")]
-        for row in views:
-            row["filters"] = json.loads(row["filters"])
-        return dict(id=ident, views=views,
+        return dict(id=ident, views=self.saved_views(),
                     orders=dict(self.query("SELECT view,ordering FROM candidate_orders WHERE kind=?", kind)),
                     folders=[dict(r) for r in self.query("SELECT * FROM folders ORDER BY name COLLATE NOCASE")])
+
+    def saved_views(self, kind=None):
+        views = [dict(r) for r in self.query(
+            "SELECT * FROM views WHERE ? IS NULL OR kind=? ORDER BY name COLLATE NOCASE", kind, kind)]
+        for row in views:
+            row["filters"] = json.loads(row["filters"])
+        return views
 
     def order(self, kind, view):
         stored = self.one("SELECT ordering FROM candidate_orders WHERE kind=? AND view=?", kind, view)
@@ -204,6 +208,27 @@ class Store:
 
     def layout(self, kind, tiers):
         return dict(tiers=tiers, rows={t["id"]: self.ordered(kind, t["id"]) for t in tiers})
+
+    def rank_context(self, kind, key, include_lists):
+        rev, tiers = self.one("SELECT rev,tiers FROM boards WHERE kind=?", kind)
+        place = self.one("SELECT tier,pos FROM placements WHERE kind=? AND item=?", kind, key)
+        if not place:
+            return dict(rev=rev, ids=[])
+        # Overall-only requests need just the prefix. List ranks also need
+        # later placements to break ties by ranked population.
+        ids = []
+        for tier in json.loads(tiers):
+            if not include_lists and tier["id"] == place["tier"]:
+                ids.extend(r[0] for r in self.query(
+                    "SELECT item FROM placements WHERE kind=? AND tier=? AND pos<=? ORDER BY pos",
+                    kind, place["tier"], place["pos"]))
+                break
+            ids.extend(self.ordered(kind, tier["id"]))
+        result = dict(rev=rev, ids=ids)
+        if include_lists:
+            result.update(views=self.saved_views(kind),
+                          folders=[dict(r) for r in self.query("SELECT * FROM folders WHERE kind=?", kind)])
+        return result
 
     def snapshot(self, kind, order):
         # Only unfiltered boards can show placements before Stash returns the matches.
@@ -273,12 +298,14 @@ class Store:
 
     def request(self, a):
         with self.lock, self.db:
-            self.db.execute("BEGIN IMMEDIATE")
+            self.db.execute("BEGIN" if a.get("op") in ("rankContext", "revision") else "BEGIN IMMEDIATE")
             return self.dispatch(a)
 
     def dispatch(self, a):
         kind, op = a["kind"], a["op"]
         need(kind in ("scenes", "performers"), "Unknown board.")
+        if op == "rankContext":
+            return self.rank_context(kind, item(a["item"]), a.get("includeLists", False))
         if op == "library" and a.get("snapshot") and a.get("view") == "all":
             lib = self.library(a, kind)
             lib["snapshot"] = self.snapshot(kind, lib["orders"].get("all", ""))
@@ -287,7 +314,14 @@ class Store:
             return self.library(a, kind)
         view = a.get("view", "all")
         if view not in ("all", "draft"):
-            need(self.one("SELECT 1 FROM views WHERE kind=? AND id=?", kind, view), "Tier list was removed.")
+            if op == "open" and a.get("fromRank"):
+                # Another tab may have edited the saved search while Stash
+                # matched it. Don't reconcile its hand against an obsolete pool.
+                saved = self.one("SELECT filters FROM views WHERE kind=? AND id=?", kind, view)
+                if not saved or json.loads(saved["filters"]) != json.loads(a["signature"]):
+                    return dict(staleView=True)
+            else:
+                need(self.one("SELECT 1 FROM views WHERE kind=? AND id=?", kind, view), "Tier list was removed.")
         if op == "revision":
             return dict(self.one("SELECT rev FROM boards WHERE kind=?", kind))
         board = self.one("SELECT * FROM boards WHERE kind=?", kind)
@@ -437,7 +471,17 @@ def run(fragment):
     with _start:
         if _instance is None:
             _instance = Store(ROOT / "data/tier-maker.sqlite3")
-    return _instance.request(fragment["args"])
+    args = fragment["args"]
+    result = _instance.request(args)
+    if args["op"] == "rankContext" and args.get("verify") and result["ids"]:
+        from rank_snapshot import verified_context
+        # Never hold the board lock or its transaction while waiting for Stash.
+        kind = args["kind"]
+        result = verified_context(fragment.get("server_connection"), kind, result)
+        if result["rev"] != _instance.request(dict(op="revision", kind=kind))["rev"]:
+            # A concurrent edit invalidated the snapshot. Use the regular live API path.
+            return _instance.request(args)
+    return result
 
 
 def shutdown():

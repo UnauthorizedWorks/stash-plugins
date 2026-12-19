@@ -1,0 +1,104 @@
+/* Respond to the tray itself, including sidebar and dock resizing. */
+@container (max-width: 880px) {
+  .tm-order label > span,
+  .tm-back .tm-btn-label {
+    display: none;
+  }
+  .tm-tray-head {
+    padding-inline: 8px;
+    gap: 8px;
+  }
+  .tm-batch .tm-back {
+    width: 30px;
+    padding: 5px;
+  }
+}
+@container (max-width: 660px) {
+  .tm-tray-head {
+    gap: 6px;
+    padding-inline: 6px;
+  }
+  .tm-tray-name,
+  .tm-batch {
+    gap: 3px;
+  }
+  .tm-tray-name strong {
+    font-size: 14px;
+  }
+  .tm-docks button,
+  .tm-tray-head .tm-btn.tm-icon {
+    width: 25px;
+  }
+  .tm-tray-head .tm-btn.tm-primary {
+    padding-inline: 7px;
+    gap: 5px;
+  }
+  .tm-tray-head .tm-direction {
+    width: 30px;
+  }
+  .tm-tray-head .tm-sort {
+    padding-inline: 6px;
+    font-size: 12px;
+  }
+}
+@container (max-width: 550px) {
+  .tm-batch .tm-scroll {
+    display: none;
+  }
+}
+@container (max-width: 470px) {
+  .tm-tray:not(.tm-closed) .tm-tray-name strong {
+    display: none;
+  }
+  .tm-order {
+    flex: 1 1 120px;
+    max-width: 154px;
+  }
+  .tm-order label,
+  .tm-order .tm-sort {
+    flex: 1;
+  }
+}
+@container (max-width: 410px) {
+  .tm-side .tm-batch .tm-primary .tm-btn-label {
+    display: none;
+  }
+  .tm-side .tm-batch .tm-primary {
+    width: 32px;
+  }
+}
+@container (max-width: 355px) {
+  .tm-tray-head .tm-sort {
+    padding-inline: 3px;
+  }
+  .tm-batch .tm-primary .tm-btn-label {
+    display: none;
+  }
+  .tm-batch .tm-primary {
+    width: 32px;
+  }
+  .tm-docks {
+    display: none;
+  }
+  .tm-tray:not(.tm-closed) .tm-dock-picker {
+    display: grid;
+    flex: none;
+  }
+  .tm-tray-name .tm-count {
+    padding-inline: 5px;
+  }
+}
+.tm-side .tm-closed {
+  width: 44px;
+}
+.tm-side .tm-closed .tm-tray-head,
+.tm-side .tm-closed .tm-tray-name {
+  flex-direction: column;
+  gap: 10px;
+}
+.tm-side .tm-closed strong {
+  writing-mode: vertical-rl;
+}
+.tm-side .tm-closed :is(.tm-docks, .tm-batch) {
+  display: none;
+}
