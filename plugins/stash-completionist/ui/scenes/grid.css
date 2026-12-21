@@ -24,8 +24,8 @@
   align-items: center;
   flex-wrap: wrap;
   padding: 5px 8px;
-  background: #1c2c38;
-  border: 1px solid #334959;
+  background: var(--uw-bg);
+  border: 1px solid var(--uw-line);
   border-top: 0;
   border-radius: 0 0 6px 6px;
 }
@@ -48,8 +48,8 @@
 .sc-no-image {
   display: grid;
   place-items: center;
-  background: #10171d;
-  color: #8f9aa5;
+  background: var(--uw-field);
+  color: var(--uw-muted);
 }
 .sc-title {
   background: none;
@@ -66,7 +66,7 @@
 .sc-cast {
   font-size: 0.8rem;
   margin: 0.5rem 0;
-  color: #aab6c3;
+  color: var(--uw-muted);
 }
 .sc-pagination {
   display: flex;
@@ -77,7 +77,7 @@
   justify-content: flex-end;
 }
 .sc-jobs h3 {
-  color: var(--sc-muted);
+  color: var(--uw-muted);
   margin: 0 0 6px;
   font-size: 11px;
   font-weight: 650;

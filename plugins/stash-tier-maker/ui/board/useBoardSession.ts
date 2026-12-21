@@ -9,7 +9,7 @@ import { moveRows } from './moves';
 // A history traversal can happen while a drag is being saved. Let it finish before
 // opening the next board, keeping each board's optimistic state local to its route.
 let pendingWrites = Promise.resolve();
-export function orderedRequest(task: () => Promise<any>) {
+export function orderedRequest<T>(task: () => Promise<T>) {
   const result = pendingWrites.then(task);
   pendingWrites = result.then(
     () => {},

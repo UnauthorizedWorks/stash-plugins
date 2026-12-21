@@ -1,11 +1,10 @@
 .vf-bar,
 .vf-dialog,
 .vf-menu {
-  color: #edf4f9;
+  color: var(--uw-text);
   font-size: 14px;
   line-height: 1.4;
   text-align: left;
-  color-scheme: dark;
 }
 .vf-bar,
 .vf-measure,
@@ -40,10 +39,10 @@
 .vf-menu .dropdown-toggle {
   box-sizing: border-box;
   font: inherit;
-  border: 1px solid #465e70;
+  border: 1px solid var(--uw-line);
   border-radius: 6px;
-  background: #2c4050;
-  color: #edf4f9;
+  background: var(--uw-raised);
+  color: var(--uw-text);
   padding: 6px 10px;
   min-width: 0;
   min-height: 33px;
@@ -64,8 +63,8 @@
 }
 .vf-btn:enabled:hover,
 .vf-menu .dropdown-toggle:hover {
-  background: #3b5365;
-  color: white;
+  background: var(--uw-hover);
+  color: var(--uw-text);
 }
 .vf-btn:disabled {
   opacity: 0.52;
@@ -73,31 +72,32 @@
 }
 .vf-btn:focus-visible,
 .vf-dialog :is(input, select):focus {
-  outline: 2px solid #85c4ff;
+  outline: 2px solid var(--uw-accent);
   outline-offset: -2px;
 }
 .vf-primary {
-  background: #137cbd;
+  background: var(--uw-primary);
   border-color: transparent;
-  color: white;
+  color: var(--uw-on-primary);
 }
 .vf-primary:enabled:hover {
-  background: #0f659a;
+  background: var(--uw-primary-hover);
+  color: var(--uw-on-primary);
 }
 .vf-quiet,
 .vf-close {
   background: transparent;
   border-color: transparent;
-  color: #bfced9;
+  color: var(--uw-muted);
 }
 .vf-active {
-  background: #203e55;
-  color: #b9deff;
-  border-color: #5280a3;
+  background: var(--uw-selected);
+  color: var(--uw-accent);
+  border-color: var(--uw-selected-line);
 }
 .vf-trigger span {
-  background: #365978;
-  color: #dcedff;
+  background: var(--uw-selected-hover);
+  color: var(--uw-accent);
   border-radius: 5px;
   font-weight: 650;
   font-size: 12px;
@@ -106,8 +106,8 @@
 .vf-chip {
   max-width: 225px;
   gap: 0;
-  background: #314958;
-  border: 1px solid #465e70;
+  background: var(--uw-raised);
+  border: 1px solid var(--uw-line);
   border-radius: 6px;
   overflow: hidden;
 }
@@ -128,7 +128,7 @@
 .vf-chip-text svg,
 .vf-scope svg {
   flex: none;
-  color: #b9d6ec;
+  color: var(--uw-accent);
 }
 .vf-chip-text > span,
 .vf-scope > span {
@@ -147,9 +147,9 @@
   font-weight: 550;
   min-height: 30px;
   border-radius: 6px;
-  background: #1f3544;
-  border: 1px solid #446379;
-  color: #cbe6fa;
+  background: var(--uw-selected);
+  border: 1px solid var(--uw-selected-line);
+  color: var(--uw-accent);
   padding: 4px 8px;
   white-space: nowrap;
 }
@@ -157,7 +157,7 @@
   display: flex;
   align-items: center;
   gap: 9px;
-  color: #a6bfd0;
+  color: var(--uw-muted);
   font-size: 13px;
   margin-bottom: 12px;
 }
@@ -165,7 +165,7 @@
   max-width: calc(100% - 65px);
 }
 .vf-scope svg:last-child {
-  color: #92afc5;
+  color: var(--uw-muted);
 }
 @container (max-width:265px) {
   .vf-trigger svg,
@@ -191,12 +191,12 @@
   }
 }
 .vf-chip .vf-chip-x {
-  color: #bfd2df;
+  color: var(--uw-muted);
   padding: 5px 6px;
 }
 .vf-chip .vf-chip-x:hover {
-  color: #ffb7ab;
-  background: #64414a;
+  color: var(--uw-error);
+  background: var(--uw-error-bg);
 }
 .vf-more {
   padding-inline: 7px;
@@ -215,8 +215,8 @@
   display: none;
 }
 .vf-menu .dropdown-menu {
-  background: #243845;
-  border: 1px solid #455d6e;
+  background: var(--uw-panel);
+  border: 1px solid var(--uw-line);
   box-shadow: 0 10px 24px #0005;
   padding: 5px;
   font: inherit;
@@ -226,27 +226,27 @@
 }
 .vf-menu .dropdown-item {
   padding: 7px 12px;
-  color: #e3eff7;
+  color: var(--uw-text);
   border-radius: 4px;
 }
 .vf-menu .dropdown-item:hover,
 .vf-menu .dropdown-item:focus {
-  background: #385268;
+  background: var(--uw-hover);
 }
 .vf-menu .dropdown-item.text-danger {
-  color: #ff9e96 !important;
+  color: var(--uw-error) !important;
 }
 .vf-unsaved {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   font-size: 12px;
-  color: #d7e1e9;
+  color: var(--uw-text);
 }
 .vf-unsaved::before {
   content: '';
   border-radius: 50%;
-  background: #efb356;
+  background: var(--uw-warning);
   width: 7px;
   height: 7px;
 }

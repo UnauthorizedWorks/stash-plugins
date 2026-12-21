@@ -81,8 +81,8 @@ export async function writeRatings(
   kind: Kind,
   board: any,
   changes: RatingChange[],
-  progress: any,
-  cancel: any,
+  progress?: (counts: Record<string, number>) => void,
+  cancel = { current: false },
 ) {
   const counts = { saved: 0, conflicts: 0, failed: 0, unchanged: 0, stopped: 0 };
   const problems: string[] = [];
@@ -141,7 +141,7 @@ export async function writeRatings(
         break;
       }
     }
-    progress({ ...counts });
+    progress?.({ ...counts });
   }
   counts.stopped = changes.length - counts.saved - counts.conflicts - counts.failed - counts.unchanged;
   return { ...counts, problems };

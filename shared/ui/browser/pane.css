@@ -22,21 +22,11 @@ body:has(.main > :is(.sc-app, .tm-root)) {
 .lb-pane,
 .lb-dialog,
 .lb-error {
-  --lb-bg: #17242e;
-  --lb-panel: #20313e;
-  --lb-edge: #354a5a;
-  --lb-soft: #2b4152;
-  --lb-blue: #90caff;
-  --lb-muted: #adc1cf;
-  --lb-ink: #eff5fa;
-  --lb-hover: #ffffff10;
-  color: var(--lb-ink);
-  color-scheme: dark;
-  font:
-    400 14px/1.35 -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    sans-serif;
+  color: var(--uw-text);
+  font-family: inherit;
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 1.35;
 }
 .lb-side,
 .lb-pane,
@@ -55,8 +45,8 @@ body:has(.main > :is(.sc-app, .tm-root)) {
   flex: 0 0 clamp(208px, var(--lb-width), 48vw);
   min-height: 0;
   min-width: 0;
-  background: #1a2934;
-  border-right: 1px solid var(--lb-edge);
+  background: var(--uw-bg);
+  border-right: 1px solid var(--uw-line);
   padding: 0;
   overflow: visible;
 }
@@ -78,12 +68,12 @@ body:has(.main > :is(.sc-app, .tm-root)) {
   content: '';
   height: 34px;
   width: 3px;
-  background: #8198aa80;
+  background: var(--uw-handle);
   border-radius: 4px;
 }
 .lb-divider:is(:hover, :focus-visible, :active):before {
   height: 100%;
-  background: var(--lb-blue);
+  background: var(--uw-accent);
 }
 .lb-pane {
   display: flex;
@@ -94,14 +84,14 @@ body:has(.main > :is(.sc-app, .tm-root)) {
   container: library / inline-size;
 }
 .lb-wide {
-  background: var(--lb-bg);
+  background: var(--uw-bg);
 }
 .lb-scroll {
   min-height: 0;
   flex: 1;
   overflow: auto;
   overscroll-behavior: contain;
-  scrollbar-color: #476479 transparent;
+  scrollbar-color: var(--uw-handle) transparent;
   scrollbar-width: thin;
 }
 .lb-side .lb-scroll,
@@ -117,7 +107,7 @@ body:has(.main > :is(.sc-app, .tm-root)) {
 }
 .lb-footer {
   padding: 9px 12px;
-  border-top: 1px solid var(--lb-edge);
+  border-top: 1px solid var(--uw-line);
   max-height: 38%;
   overflow: auto;
   flex-shrink: 0;
@@ -147,20 +137,20 @@ body:has(.main > :is(.sc-app, .tm-root)) {
 .lb-pane button:focus-visible,
 .lb-btn:focus-visible,
 .lb-pane input:focus-visible {
-  outline: 2px solid #85c4ff;
+  outline: 2px solid var(--uw-accent);
   outline-offset: -2px;
 }
 .lb-pane .lb-btn,
 .lb-btn {
   min-width: 30px;
   min-height: 30px;
-  color: var(--lb-muted, #adc1cf);
+  color: var(--uw-muted);
   flex-shrink: 0;
 }
 .lb-pane button:not(.lb-open, .lb-option, .lb-all):enabled:hover,
 .lb-btn:enabled:hover {
-  background: #324e64;
-  color: #fff;
+  background: var(--uw-hover);
+  color: var(--uw-text);
 }
 .lb-pane svg,
 .lb-btn svg {
@@ -185,7 +175,7 @@ body:has(.main > :is(.sc-app, .tm-root)) {
   flex-wrap: wrap;
   padding: 10px 16px;
   justify-content: space-between;
-  border-bottom: 1px solid var(--lb-edge);
+  border-bottom: 1px solid var(--uw-line);
 }
 .lb-bar {
   flex: 1 1 auto;
@@ -221,7 +211,7 @@ body:has(.main > :is(.sc-app, .tm-root)) {
 }
 .lb-rename svg {
   flex: none;
-  color: #85c4ff;
+  color: var(--uw-accent);
   opacity: 0;
 }
 .lb-rename:enabled:is(:hover, :focus-visible) svg {
@@ -229,33 +219,33 @@ body:has(.main > :is(.sc-app, .tm-root)) {
 }
 .lb-rename-input {
   width: 100%;
-  background: #10212c;
+  background: var(--uw-field);
   padding: 0 5px;
 }
 .lb-rename-input:focus,
 .lb-rename:focus-visible {
-  outline: 2px solid #85c4ff;
+  outline: 2px solid var(--uw-accent);
   outline-offset: -2px;
 }
 .lb-home svg,
 .lb-heading > svg {
-  color: var(--lb-blue);
+  color: var(--uw-accent);
 }
 .lb-picker {
   position: relative;
   flex-shrink: 0;
 }
 .lb-pane .lb-layout {
-  background: var(--lb-soft);
+  background: var(--uw-raised);
   padding: 5px 7px;
   gap: 3px;
-  border: 1px solid var(--lb-edge);
-  color: var(--lb-ink);
+  border: 1px solid var(--uw-line);
+  color: var(--uw-text);
 }
 .lb-pane .lb-layout[aria-expanded='true'],
 .lb-options button[aria-pressed='true'] {
-  background: #35669b;
-  color: white;
+  background: var(--uw-primary);
+  color: var(--uw-on-primary);
 }
 .lb-options {
   position: absolute;
@@ -266,15 +256,15 @@ body:has(.main > :is(.sc-app, .tm-root)) {
   gap: 4px;
   padding: 5px;
   width: 174px;
-  background: #19232c;
-  border: 1px solid var(--lb-edge);
+  background: var(--uw-bg);
+  border: 1px solid var(--uw-line);
   border-radius: 7px;
-  box-shadow: 0 10px 25px #06111b80;
+  box-shadow: 0 10px 25px #0008;
 }
 .lb-rule {
   flex: 1;
   height: 1px;
-  background: var(--lb-edge);
+  background: var(--uw-line);
 }
 .lb-options button {
   width: 100%;
@@ -284,8 +274,8 @@ body:has(.main > :is(.sc-app, .tm-root)) {
 }
 .lb-option[aria-pressed='false']:hover,
 .lb-all:not([aria-current]):hover {
-  background: var(--lb-hover);
-  color: #fff;
+  background: var(--uw-hover);
+  color: var(--uw-text);
 }
 .lb-options button svg:nth-child(2) {
   margin-left: auto;
@@ -300,7 +290,7 @@ body:has(.main > :is(.sc-app, .tm-root)) {
   flex: 1;
   gap: 2px;
   border-radius: 7px;
-  background: #101f29;
+  background: var(--uw-field);
   padding: 3px;
 }
 .lb-tabs button {
@@ -309,11 +299,11 @@ body:has(.main > :is(.sc-app, .tm-root)) {
   white-space: nowrap;
   flex: 1;
   padding: 6px 10px;
-  color: var(--lb-muted);
+  color: var(--uw-muted);
 }
 .lb-tabs button[aria-pressed='true'] {
-  background: #304a60;
-  color: var(--lb-ink);
+  background: var(--uw-hover);
+  color: var(--uw-text);
 }
 .lb-filter {
   flex: 1 1 152px;
@@ -328,18 +318,18 @@ body:has(.main > :is(.sc-app, .tm-root)) {
   margin: 0;
   padding: 0 8px;
   min-width: 0;
-  background: #13212c;
-  border: 1px solid var(--lb-edge);
-  color: var(--lb-muted);
+  background: var(--uw-field);
+  border: 1px solid var(--uw-line);
+  color: var(--uw-muted);
   border-radius: 5px;
 }
 .lb-filter label:focus-within {
-  border-color: var(--lb-blue);
+  border-color: var(--uw-accent);
 }
 .lb-pane .lb-filter input {
   min-width: 0;
   width: 100%;
-  color: var(--lb-ink);
+  color: var(--uw-text);
   padding: 6px 0;
   background: none;
   border: 0;
@@ -349,12 +339,12 @@ body:has(.main > :is(.sc-app, .tm-root)) {
   font-size: 13px;
 }
 .lb-filter input::placeholder {
-  color: var(--lb-muted);
+  color: var(--uw-muted);
 }
 .lb-selection {
   padding: 3px 12px;
-  background: #234465;
-  color: var(--lb-blue);
+  background: var(--uw-selected);
+  color: var(--uw-accent);
   font-size: 13px;
 }
 .lb-selection .lb-btn:first-child {

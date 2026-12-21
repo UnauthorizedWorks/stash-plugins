@@ -55,7 +55,7 @@
     bottom: 0;
     z-index: 30;
     width: min(330px, 94vw);
-    box-shadow: 6px 0 24px #020d1966;
+    box-shadow: 6px 0 24px #0006;
   }
   .lb-divider {
     display: none !important;

@@ -1,7 +1,7 @@
 .sc-list-controls {
   padding: 0 16px 10px;
-  background: var(--sc-panel);
-  border-bottom: 1px solid #354a5a;
+  background: var(--uw-panel);
+  border-bottom: 1px solid var(--uw-line);
 }
 .sc-list-controls .sc-pagination {
   margin: 0 0 0 auto;
@@ -27,9 +27,9 @@
   border-radius: 5px;
 }
 .sc-page-buttons .sc-current-page {
-  background: #234465;
-  border-color: #527da2;
-  color: #b6dcff;
+  background: var(--uw-selected);
+  border-color: var(--uw-selected-line);
+  color: var(--uw-accent);
 }
 .sc-page-gap {
   background: none;
@@ -49,9 +49,9 @@
   bottom: 1.5rem;
   right: 1.5rem;
   z-index: 1200;
-  background: #2c5141;
-  border: 1px solid #79dfaa;
-  color: #f5f8fa;
+  background: color-mix(in srgb, var(--uw-success) 16%, var(--uw-panel));
+  border: 1px solid var(--uw-success);
+  color: var(--uw-text);
   border-radius: 6px;
   padding: 0.8rem 1.1rem;
   box-shadow: 0 4px 20px #0005;
@@ -96,13 +96,13 @@
 }
 .sc-duration {
   flex-shrink: 0;
-  color: #bfccd6;
+  color: var(--uw-muted);
   font-variant-numeric: tabular-nums;
   font-size: 0.85rem;
 }
 .sc-card-meta-row {
   margin-top: 0.55rem;
-  color: #bfccd6;
+  color: var(--uw-muted);
   font-size: 0.85rem;
 }
 .sc-release-date {
@@ -126,7 +126,7 @@
 }
 .sc-filters {
   padding: 0 16px 10px;
-  background: var(--sc-panel);
+  background: var(--uw-panel);
 }
 .sc-scene-toolbar {
   align-items: center;
@@ -146,9 +146,9 @@
   height: 32px;
   font: inherit;
   font-size: 13px;
-  color: var(--sc-text);
-  background: var(--sc-raised);
-  border: 1px solid var(--sc-line);
+  color: var(--uw-text);
+  background: var(--uw-raised);
+  border: 1px solid var(--uw-line);
   padding: 5px 8px;
   box-sizing: border-box;
 }
@@ -166,7 +166,7 @@
   height: 18px;
 }
 .sc-scene-count {
-  color: var(--sc-muted);
+  color: var(--uw-muted);
   white-space: nowrap;
   font-size: 13px;
   font-weight: 550;
@@ -182,26 +182,26 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: var(--sc-dark);
+  background: var(--uw-field);
   border: 1px solid transparent;
   padding: 0;
   border-radius: 6px;
-  --status-color: #bfccd6;
+  --status-color: var(--uw-muted);
   color: var(--status-color);
 }
 .sc-status-toggle.is-active {
   color: var(--status-color);
-  background: color-mix(in srgb, var(--status-color) 10%, var(--sc-panel));
-  border-color: color-mix(in srgb, var(--status-color) 48%, var(--sc-panel));
+  background: color-mix(in srgb, var(--status-color) 10%, var(--uw-panel));
+  border-color: color-mix(in srgb, var(--status-color) 48%, var(--uw-panel));
 }
 .sc-status-available {
-  --status-color: #79dfaa;
+  --status-color: var(--uw-success);
 }
 .sc-status-wishlisted {
-  --status-color: #f483aa;
+  --status-color: var(--uw-wishlist);
 }
 .sc-status-ignored {
-  --status-color: #ffb478;
+  --status-color: var(--uw-warning);
 }
 .sc-status-wishlisted.is-active svg {
   fill: currentColor;

@@ -1,3 +1,4 @@
+import '@shared/theme.css';
 import '@shared/filters/facets.css';
 import './completionist.css';
 import '@shared/browser/browser.css';

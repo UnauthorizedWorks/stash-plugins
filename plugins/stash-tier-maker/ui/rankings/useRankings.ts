@@ -1,24 +1,31 @@
 import { useEffect, useRef, useState } from '@shared/stash';
 import { rpc } from '../api';
 import type { Kind } from '../model';
-import { readRank, savedRanks, type Rank, type Rankings } from './ranks';
+import { readRank, savedRanks, type Placement, type Rank, type Rankings } from './ranks';
 
 export function useRankings(kind: Kind, item: string) {
-  const [overall, setOverall] = useState(0);
+  const [position, setPosition] = useState<{ overall: number; placement?: Placement }>({ overall: 0 });
   const [rows, setRows] = useState<Rank[]>([]);
   const [progress, setProgress] = useState('');
   const [failure, setFailure] = useState('');
   const [attempt, setAttempt] = useState(0);
   const partial = useRef<Rankings>();
 
+  function refresh(placement?: Placement) {
+    partial.current = undefined;
+    if (placement) {
+      setPosition({ overall: 0, placement });
+      setRows([]);
+    }
+    setAttempt((n) => n + 1);
+  }
+
   useEffect(() => {
-    const refresh = () => {
-      if (document.hidden) return;
-      partial.current = undefined;
-      setAttempt((n) => n + 1);
+    const visible = () => {
+      if (!document.hidden) refresh();
     };
-    document.addEventListener('visibilitychange', refresh);
-    return () => document.removeEventListener('visibilitychange', refresh);
+    document.addEventListener('visibilitychange', visible);
+    return () => document.removeEventListener('visibilitychange', visible);
   }, []);
 
   useEffect(() => {
@@ -34,7 +41,8 @@ export function useRankings(kind: Kind, item: string) {
       if (!context) {
         const next = await readRank(subject, signal);
         signal.throwIfAborted();
-        setOverall(next.overall);
+        const { rev, tier, tiers } = next.context;
+        setPosition({ overall: next.overall, placement: tiers?.length ? { rev, tier, tiers } : undefined });
         if (!next.overall) {
           setRows([]);
           partial.current = undefined;
@@ -70,5 +78,5 @@ export function useRankings(kind: Kind, item: string) {
     return () => controller.abort();
   }, [kind, item, attempt]);
 
-  return { overall, rows, progress, failure, retry: () => setAttempt((n) => n + 1) };
+  return { ...position, rows, progress, failure, refresh, retry: () => setAttempt((n) => n + 1) };
 }

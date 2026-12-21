@@ -1,19 +1,11 @@
 /* Use the same hierarchy of panel, control and canvas colors as Tier Maker. */
 .sc-app {
-  --sc-bg: #17242e;
-  --sc-panel: #20313e;
-  --sc-raised: #2c4050;
-  --sc-line: #405466;
-  --sc-text: #edf4f9;
-  --sc-muted: #aac0ce;
-  --sc-accent: #85c4ff;
-  --sc-dark: #10212c;
   display: flex;
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  background: var(--sc-bg);
-  color: var(--sc-text);
+  background: var(--uw-bg);
+  color: var(--uw-text);
   font-size: 14px;
   line-height: 1.4;
 }
@@ -23,7 +15,7 @@
   min-height: 0;
   overflow: auto;
   container: sc-content / inline-size;
-  scrollbar-color: #476479 transparent;
+  scrollbar-color: var(--uw-handle) transparent;
   scrollbar-width: thin;
 }
 .sc-library > .sc-main {
@@ -73,10 +65,10 @@
   font-size: 13px;
   font-weight: 550;
   line-height: 1.3;
-  background: var(--sc-raised);
-  border: 1px solid var(--sc-line);
+  background: var(--uw-raised);
+  border: 1px solid var(--uw-line);
   border-radius: 6px;
-  color: var(--sc-text);
+  color: var(--uw-text);
   cursor: pointer;
 }
 .sc-app
@@ -85,16 +77,17 @@
 .sc-history:hover,
 .sc-sort-direction:enabled:hover,
 .sc-page-buttons .btn:enabled:hover {
-  background: #3b5365;
-  color: white;
+  background: var(--uw-hover);
+  color: var(--uw-text);
 }
 .sc-app :is(.sc-header, .sc-modal, .sc-empty) .btn.btn-primary:not(.sc-modal-close) {
-  background: #137cbd;
+  background: var(--uw-primary);
   border-color: transparent;
-  color: white;
+  color: var(--uw-on-primary);
 }
 .sc-app :is(.sc-header, .sc-modal, .sc-empty) .btn.btn-primary:enabled:hover {
-  background: #0f659a;
+  background: var(--uw-primary-hover);
+  color: var(--uw-on-primary);
 }
 .sc-app button:disabled {
   cursor: default;
@@ -138,17 +131,17 @@
   flex: 1;
   min-width: 0;
   height: 36px;
-  background: #20394c;
-  color: #b6dcff;
-  border-color: #426888;
+  background: var(--uw-selected);
+  color: var(--uw-accent);
+  border-color: var(--uw-selected-line);
   font-weight: 600;
 }
 .sc-add-tracker:enabled:hover {
-  background: #2a4d68;
-  border-color: var(--sc-accent);
+  background: var(--uw-selected-hover);
+  border-color: var(--uw-accent);
 }
 .sc-history {
-  color: var(--sc-muted);
+  color: var(--uw-muted);
   background: transparent;
   min-width: 34px;
   padding: 6px;
@@ -157,7 +150,7 @@
 .sc-sidebar-tools .sc-history {
   height: 36px;
   width: 36px;
-  border-color: var(--sc-line);
+  border-color: var(--uw-line);
 }
 .sc-completed-folder,
 .sc-wish-file {
@@ -173,37 +166,45 @@
   height: auto;
 }
 .sc-completed-folder .lb-folder path:first-child {
-  fill: #35a685;
+  fill: var(--bs-success, var(--success));
 }
 .sc-completed-folder .lb-folder path:last-child {
-  fill: #76dcb2;
+  fill: var(--uw-success);
 }
 .sc-completed-folder svg:last-child {
   position: absolute;
   width: 43%;
   height: auto;
   top: 36%;
-  stroke: #104e40;
+  stroke: var(--uw-bg);
   stroke-width: 3;
 }
 .sc-wish-file svg {
   width: 88%;
   height: auto;
-  fill: #fa91b8;
-  stroke: #fa91b8;
+  fill: var(--uw-wishlist);
+  stroke: var(--uw-wishlist);
   stroke-width: 1;
 }
 .lb-grid .lb-symbol:has(.sc-completed-folder) {
-  background: linear-gradient(145deg, #21594f, #163b37);
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--uw-success) 26%, var(--uw-panel)),
+    var(--uw-bg)
+  );
 }
 .lb-grid .lb-symbol:has(.sc-wish-file) {
-  background: linear-gradient(145deg, #683d5c, #3a293f);
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--uw-wishlist) 26%, var(--uw-panel)),
+    var(--uw-bg)
+  );
 }
 .lb-symbol .sc-completed-folder,
 .lb-symbol .sc-wish-file {
   width: 48%;
   height: auto;
-  filter: drop-shadow(0 3px 4px #06192430);
+  filter: drop-shadow(0 3px 4px #0003);
 }
 .lb-symbol .sc-wish-file svg {
   width: 75%;
@@ -212,7 +213,7 @@
   align-items: flex-start;
   gap: 10px;
   padding: 12px 16px 10px;
-  background: var(--sc-panel);
+  background: var(--uw-panel);
   flex-wrap: wrap;
 }
 .sc-heading {
@@ -225,7 +226,7 @@
   font-weight: 650;
   line-height: 1.25;
   margin: 0;
-  color: var(--sc-text);
+  color: var(--uw-text);
   overflow-wrap: anywhere;
 }
 .sc-heading .lb-crumbs {
@@ -238,17 +239,17 @@
 }
 .sc-metadata {
   font-size: 12px;
-  color: var(--sc-muted);
+  color: var(--uw-muted);
   margin-top: 4px;
   row-gap: 2px;
 }
 .sc-metadata span + span {
-  border-left: 1px solid var(--sc-line);
+  border-left: 1px solid var(--uw-line);
   padding-left: 8px;
 }
 .sc-partial,
 .vf-unsaved {
-  color: #efd078;
+  color: var(--uw-warning);
 }
 .sc-header-actions {
   margin-left: auto;
@@ -268,17 +269,17 @@
   padding: 2rem;
   text-align: center;
   line-height: 1.7;
-  color: var(--sc-muted);
+  color: var(--uw-muted);
 }
 .sc-empty.card {
-  background: var(--sc-panel);
-  border: 1px solid var(--sc-line);
+  background: var(--uw-panel);
+  border: 1px solid var(--uw-line);
   border-radius: 9px;
   margin-top: 16px;
 }
 .sc-empty h2 {
   font-size: 20px;
-  color: var(--sc-text);
+  color: var(--uw-text);
 }
 .sc-empty .btn {
   align-self: center;

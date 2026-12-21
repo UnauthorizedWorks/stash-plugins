@@ -1,7 +1,7 @@
 .sc-selection-count {
   display: flex;
   align-items: center;
-  border: 1px solid var(--sc-line);
+  border: 1px solid var(--uw-line);
   gap: 5px;
   border-radius: 5px;
 }
@@ -24,7 +24,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  background: var(--sc-panel);
+  background: var(--uw-panel);
   padding: 0 16px 12px;
 }
 .sc-sync-suggestion + .sc-progress {
@@ -37,7 +37,7 @@
   font-variant-numeric: tabular-nums;
 }
 .sc-progress small {
-  color: var(--sc-muted);
+  color: var(--uw-muted);
 }
 .sc-completion-bar {
   display: flex;
@@ -45,7 +45,7 @@
   width: 100%;
   height: 8px;
   border-radius: 4px;
-  background: #43515c;
+  background: var(--uw-line);
 }
 .sc-segment {
   display: block;
@@ -53,16 +53,16 @@
   flex-shrink: 0;
 }
 .sc-segment-available {
-  background: #79dfaa;
+  background: var(--uw-success);
 }
 .sc-segment-wishlisted {
-  background: #f483aa;
+  background: var(--uw-wishlist);
 }
 .sc-segment-unreviewed {
-  background: #526574;
+  background: var(--uw-handle);
 }
 .sc-segment-ignored {
-  background: #efd078;
+  background: var(--uw-warning);
 }
 .sc-segment:hover,
 .sc-segment:focus {
@@ -86,9 +86,9 @@
   position: fixed;
   pointer-events: none;
   z-index: 1500;
-  background: #101820;
-  color: #fff;
-  border: 1px solid #526574;
+  background: var(--uw-field);
+  color: var(--uw-text);
+  border: 1px solid var(--uw-line);
   border-radius: 4px;
   padding: 5px 8px;
   font-size: 13px;

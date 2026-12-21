@@ -1,3 +1,4 @@
+import { watchTheme } from '@shared/theme';
 import { ActionButton } from '../controls';
 import { stashCard } from './CandidateCard';
 import { useItems } from './useItems';
@@ -20,6 +21,7 @@ export function TilePreview({ kind, id, anchor, Native, setPreview }: any) {
   const width = kind === 'scenes' ? 340 : 240;
   useLayoutEffect(() => {
     const el = ref.current;
+    const stopTheme = watchTheme(el);
     const position = () => {
       const { left, top } = previewPosition(anchor, el.offsetWidth, el.offsetHeight, innerWidth, innerHeight);
       el.style.left = left + 'px';
@@ -38,6 +40,7 @@ export function TilePreview({ kind, id, anchor, Native, setPreview }: any) {
     document.addEventListener('pointerdown', outside, true);
     document.addEventListener('keydown', escape, true);
     return () => {
+      stopTheme();
       observer.disconnect();
       window.removeEventListener('resize', position);
       document.removeEventListener('pointerdown', outside, true);

@@ -1,0 +1,61 @@
+/* Each plugin ships this palette. Keep it off Stash's own pages and never
+   redefine Bootstrap's tokens: native cards inside the plugins use them too. */
+:where(.tm-root, .tm-tile-preview, .tm-detail-rank, .sc-app) {
+  --uw-bg: var(--uw-page, #202b33);
+  --uw-text: var(--uw-ink, #f5f8fa);
+  --uw-surface: color-mix(in srgb, var(--uw-text) 8%, var(--uw-bg));
+  --uw-panel: var(--bs-card-bg, var(--bs-secondary-bg, var(--uw-card, var(--uw-surface))));
+  --uw-primary: var(--bs-primary, var(--uw-button, var(--primary, #137cbd)));
+  --uw-on-primary: var(--uw-button-text, var(--white, white));
+  --uw-danger: var(--bs-danger, var(--danger, #db3737));
+  --uw-on-danger: var(--white, white);
+
+  --uw-field: color-mix(in srgb, var(--uw-bg) 80%, var(--uw-shade, black));
+  --uw-raised: var(
+    --bs-tertiary-bg,
+    color-mix(in srgb, var(--uw-secondary, var(--uw-line)) 40%, var(--uw-panel))
+  );
+  --uw-hover: color-mix(in srgb, var(--uw-text) 15%, var(--uw-panel));
+  --uw-line: var(--bs-border-color, color-mix(in srgb, var(--uw-text) 20%, var(--uw-panel)));
+  --uw-handle: color-mix(in srgb, var(--uw-text) 40%, var(--uw-panel));
+  --uw-muted: var(--bs-secondary-color, color-mix(in srgb, var(--uw-text) 74%, var(--uw-panel)));
+
+  --uw-accent: color-mix(in srgb, var(--uw-primary) 44%, var(--uw-text));
+  --uw-selected: color-mix(in srgb, var(--uw-primary) 20%, var(--uw-panel));
+  --uw-selected-hover: color-mix(in srgb, var(--uw-primary) 29%, var(--uw-panel));
+  --uw-selected-line: color-mix(in srgb, var(--uw-accent) 52%, var(--uw-panel));
+  --uw-focus: color-mix(in srgb, var(--uw-primary) 35%, transparent);
+  --uw-primary-hover: color-mix(in srgb, var(--uw-primary) 90%, black);
+  --uw-danger-hover: color-mix(in srgb, var(--uw-danger) 90%, black);
+
+  --uw-error: color-mix(in srgb, var(--uw-danger) 48%, var(--uw-text));
+  --uw-error-bg: color-mix(in srgb, var(--uw-danger) 18%, var(--uw-panel));
+  --uw-success: color-mix(in srgb, var(--bs-success, var(--success, #0f9960)) 55%, var(--uw-text));
+  --uw-warning: color-mix(in srgb, var(--bs-warning, var(--warning, #d9822b)) 58%, var(--uw-text));
+  --uw-wishlist: color-mix(in srgb, var(--bs-pink, var(--pink, #e83e8c)) 58%, var(--uw-text));
+  --uw-highlight: var(--bs-yellow, var(--yellow, #ffc107));
+  --uw-backdrop: rgb(0 0 0 / 60%);
+}
+
+@supports (color: light-dark(black, white)) {
+  :where(.tm-root, .tm-tile-preview, .tm-detail-rank, .sc-app) {
+    --uw-shade: light-dark(white, black);
+    --uw-contrast: light-dark(black, white);
+  }
+}
+
+@supports (color: contrast-color(red)) {
+  :where(.tm-root, .tm-tile-preview, .tm-detail-rank, .sc-app) {
+    --uw-on-primary: var(--uw-button-text, contrast-color(var(--uw-primary)));
+    --uw-on-danger: contrast-color(var(--uw-danger));
+  }
+}
+
+/* Preserve the theme's hue without further dimming already subdued text. */
+[data-uw-low-contrast] {
+  --uw-text: color-mix(in srgb, var(--uw-ink) 57%, var(--uw-contrast, white));
+  --uw-muted: var(--uw-text);
+  --uw-accent: var(--uw-text);
+  --uw-selected: color-mix(in srgb, var(--uw-accent) 12%, var(--uw-bg));
+  --uw-selected-hover: color-mix(in srgb, var(--uw-accent) 18%, var(--uw-bg));
+}

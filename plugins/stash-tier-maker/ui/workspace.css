@@ -1,16 +1,7 @@
 /* Stash owns the navbar and the native card styling. */
 .tm-root,
 .tm-tile-preview {
-  --bg: #17242e;
-  --panel: #20313e;
-  --raised: #2c4050;
-  --line: #405466;
-  --text: #edf4f9;
-  --muted: #aac0ce;
-  --accent: #85c4ff;
-  --selected: #234465;
-  --dark: #10212c;
-  color: var(--text);
+  color: var(--uw-text);
   font-size: 14px;
   line-height: 1.4;
 }
@@ -19,7 +10,7 @@
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  background: var(--bg);
+  background: var(--uw-bg);
 }
 .tm-root :is(h1, h2, h3, h4, p) {
   margin: 0;
@@ -50,7 +41,7 @@
   font-weight: 650;
   letter-spacing: 1.3px;
   text-transform: uppercase;
-  color: var(--muted);
+  color: var(--uw-muted);
 }
 
 .tm-btn {
@@ -64,16 +55,16 @@
   gap: 7px;
   min-height: 32px;
   padding: 6px 11px;
-  color: var(--text);
-  background: var(--raised);
-  border: 1px solid var(--line);
+  color: var(--uw-text);
+  background: var(--uw-raised);
+  border: 1px solid var(--uw-line);
   border-radius: 6px;
   white-space: nowrap;
   line-height: 1.3;
 }
 .tm-btn:enabled:hover {
-  background: #3b5365;
-  color: white;
+  background: var(--uw-hover);
+  color: var(--uw-text);
   text-decoration: none;
 }
 .tm-btn:disabled {
@@ -90,68 +81,70 @@
   flex: none;
   border-color: transparent;
   background: transparent;
-  color: var(--muted);
+  color: var(--uw-muted);
 }
 .tm-btn.tm-primary {
-  background: var(--primary, #137cbd);
+  background: var(--uw-primary);
   border-color: transparent;
-  color: white;
+  color: var(--uw-on-primary);
   font-weight: 600;
 }
 .tm-btn.tm-primary:enabled:hover {
-  background: #0f659a;
+  background: var(--uw-primary-hover);
+  color: var(--uw-on-primary);
 }
 .tm-btn.tm-danger {
-  color: #ff9797;
+  color: var(--uw-error);
 }
 .tm-btn.tm-review {
-  color: #b6dcff;
+  color: var(--uw-accent);
   background: transparent;
-  border-color: #527da2;
+  border-color: var(--uw-selected-line);
 }
 .tm-btn.tm-review:enabled:hover {
-  background: var(--selected);
+  background: var(--uw-selected);
 }
 .tm-btn.tm-write {
-  background: #b73740;
-  color: white;
+  background: var(--uw-danger);
+  color: var(--uw-on-danger);
   border-color: transparent;
 }
 .tm-btn.tm-write:enabled:hover {
-  background: #9c272f;
+  background: var(--uw-danger-hover);
+  color: var(--uw-on-danger);
 }
 .tm-root .tm-modal .tm-write-warning {
   margin: 12px 0 0;
-  color: #ffb6b6;
+  color: var(--uw-error);
 }
 .tm-write-progress {
   width: 100%;
-  accent-color: var(--accent);
+  accent-color: var(--uw-accent);
 }
 .tm-btn.tm-active {
-  color: var(--accent);
-  background: var(--selected);
+  color: var(--uw-accent);
+  background: var(--uw-selected);
 }
 .tm-btn.tm-new {
   width: 100%;
   min-height: 36px;
-  color: #b6dcff;
-  background: #20394c;
-  border-color: #426888;
+  color: var(--uw-accent);
+  background: var(--uw-selected);
+  border-color: var(--uw-selected-line);
   font-weight: 600;
 }
 .tm-btn.tm-new:enabled:hover {
-  background: #2a4d68;
-  border-color: var(--accent);
+  background: var(--uw-selected-hover);
+  border-color: var(--uw-accent);
 }
 .tm-btn.tm-new:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--uw-accent);
   outline-offset: 2px;
 }
 
 .tm-head {
   padding: 7px 12px 4px 8px;
-  background: var(--panel);
+  background: var(--uw-panel);
   flex-wrap: wrap;
 }
 .tm-title {

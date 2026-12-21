@@ -9,12 +9,12 @@
 }
 .sc-modal-subtitle {
   margin-top: 0.4rem;
-  color: #bfccd6;
+  color: var(--uw-muted);
 }
 .sc-modal-close {
   background: transparent;
   border: 0;
-  color: #bfccd6;
+  color: var(--uw-muted);
   font-size: 2rem;
   line-height: 1;
   padding: 0 0.25rem;
@@ -22,14 +22,14 @@
   flex-shrink: 0;
 }
 .sc-modal-close:hover {
-  color: white;
+  color: var(--uw-text);
 }
 .sc-scene-details .sc-detail-image {
   display: block;
   width: 100%;
   max-height: 60vh;
   object-fit: contain;
-  background: #18232b;
+  background: var(--uw-bg);
   margin: 0;
 }
 .sc-detail-summary {
@@ -39,7 +39,7 @@
   gap: 1rem;
   flex-wrap: wrap;
   padding: 0.8rem 1.25rem;
-  background: #394b594d;
+  background: var(--uw-raised);
 }
 .sc-detail-performers,
 .sc-detail-facts {
@@ -53,12 +53,12 @@
   align-items: center;
 }
 .sc-detail-facts {
-  color: #bfccd6;
+  color: var(--uw-muted);
   font-size: 0.9rem;
 }
 .sc-detail-body {
   padding: 1.25rem;
-  background: #202b33;
+  background: var(--uw-bg);
 }
 .sc-detail-body h4 {
   font-size: 1.3rem;
@@ -76,14 +76,14 @@
   flex-wrap: wrap;
 }
 .sc-tag-pill {
-  background: #bfccd6;
-  color: #26333d;
+  background: var(--uw-text);
+  color: var(--uw-bg);
   border-radius: 1rem;
   padding: 0.2rem 0.65rem;
   font-size: 0.85rem;
 }
 .sc-detail-links {
-  border-top: 1px solid #ffffff15;
+  border-top: 1px solid var(--uw-line);
   padding-top: 1rem;
   margin-top: 1.2rem;
 }

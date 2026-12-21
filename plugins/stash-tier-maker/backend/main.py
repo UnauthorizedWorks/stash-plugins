@@ -209,22 +209,40 @@ class Store:
     def layout(self, kind, tiers):
         return dict(tiers=tiers, rows={t["id"]: self.ordered(kind, t["id"]) for t in tiers})
 
+    def card_tiers(self, kind, ids):
+        need(isinstance(ids, list) and 1 <= len(ids) <= 500, "Expected 1–500 card IDs.")
+        keys = [item(key) for key in ids]
+        # Use the placement primary key. A grid needs neither ranks nor saved searches.
+        markers = ",".join("?" for _ in keys)
+        groups = {}
+        for key, tier in self.query(
+                f"SELECT item,tier FROM placements WHERE kind=? AND item IN ({markers})", kind, *keys):
+            groups.setdefault(tier, []).append(key)
+        if not groups:
+            return dict(tiers=[])
+        tiers = json.loads(self.one("SELECT tiers FROM boards WHERE kind=?", kind)[0])
+        return dict(tiers=[dict(name=t["name"], color=t["color"], ids=groups[t["id"]])
+                           for t in tiers if t["id"] in groups])
+
     def rank_context(self, kind, key, include_lists):
         rev, tiers = self.one("SELECT rev,tiers FROM boards WHERE kind=?", kind)
         place = self.one("SELECT tier,pos FROM placements WHERE kind=? AND item=?", kind, key)
+        tiers = json.loads(tiers)
+        ids = []
+        result = dict(rev=rev, ids=ids)
+        if include_lists:
+            result.update(tier=place["tier"] if place else None, tiers=tiers)
         if not place:
-            return dict(rev=rev, ids=[])
+            return result
         # Overall-only requests need just the prefix. List ranks also need
         # later placements to break ties by ranked population.
-        ids = []
-        for tier in json.loads(tiers):
+        for tier in tiers:
             if not include_lists and tier["id"] == place["tier"]:
                 ids.extend(r[0] for r in self.query(
                     "SELECT item FROM placements WHERE kind=? AND tier=? AND pos<=? ORDER BY pos",
                     kind, place["tier"], place["pos"]))
                 break
             ids.extend(self.ordered(kind, tier["id"]))
-        result = dict(rev=rev, ids=ids)
         if include_lists:
             result.update(views=self.saved_views(kind),
                           folders=[dict(r) for r in self.query("SELECT * FROM folders WHERE kind=?", kind)])
@@ -281,6 +299,32 @@ class Store:
             pos = self.position(kind, tier, move.get("anchor"), move.get("after", False))
             self.query("INSERT INTO placements VALUES(?,?,?,?)", kind, key, tier, pos)
 
+    def save_board(self, kind, rev, tiers, history):
+        self.query("UPDATE boards SET rev=?,tiers=?,history=? WHERE kind=?",
+                   rev + 1, encode(tiers), encode(history[-60:]), kind)
+        return rev + 1
+
+    def set_tier(self, kind, a):
+        # A detail page has no candidate session. Every view reconciles its
+        # own hand, skips and remaining pool the next time it opens.
+        rev, tiers, history = self.one("SELECT rev,tiers,history FROM boards WHERE kind=?", kind)
+        need(rev == a.get("rev"), "The board changed. Check the current tier and try again.")
+        key, target = item(a["item"]), a["tier"]
+        tiers = json.loads(tiers)
+        need(target is None or any(t["id"] == target for t in tiers), "Unknown tier.")
+        previous = self.previous(kind, key)
+        if target == previous["tier"]:
+            return dict(rev=rev, tier=target)
+        self.apply_move(kind, dict(item=key, tier=target), tiers)
+        rev = self.save_board(kind, rev, tiers, json.loads(history) + [previous])
+        result = dict(rev=rev, tier=target)
+        if target is not None:
+            # The picker appends, so the new size also gives the item's position
+            # for the same rating calculation used by Review ratings.
+            result["count"] = self.one(
+                "SELECT COUNT(*) FROM placements WHERE kind=? AND tier=?", kind, target)[0]
+        return result
+
     def configure(self, kind, old, a):
         new = validate_tiers(a["tiers"])
         keep = {t["id"] for t in new}
@@ -298,12 +342,16 @@ class Store:
 
     def request(self, a):
         with self.lock, self.db:
-            self.db.execute("BEGIN" if a.get("op") in ("rankContext", "revision") else "BEGIN IMMEDIATE")
+            self.db.execute("BEGIN" if a.get("op") in ("cardTiers", "rankContext", "revision") else "BEGIN IMMEDIATE")
             return self.dispatch(a)
 
     def dispatch(self, a):
         kind, op = a["kind"], a["op"]
         need(kind in ("scenes", "performers"), "Unknown board.")
+        if op == "cardTiers":
+            return self.card_tiers(kind, a.get("ids"))
+        if op == "setTier":
+            return self.set_tier(kind, a)
         if op == "rankContext":
             return self.rank_context(kind, item(a["item"]), a.get("includeLists", False))
         if op == "library" and a.get("snapshot") and a.get("view") == "all":
@@ -424,7 +472,7 @@ class Store:
                 need(previous["tier"] or key in hand, "This candidate is no longer available.")
                 move = dict(item=key, tier=a.get("tier"), anchor=a.get("anchor"), after=bool(a.get("after")))
                 need(move["tier"] or previous["tier"], "Already unplaced.")
-                history = history[-59:] + [previous]
+                history.append(previous)
             self.apply_move(kind, move, tiers)
             key = move["item"]
             hand = [k for k in hand if k != key]
@@ -437,8 +485,7 @@ class Store:
         else:
             raise ValueError("Unknown Tier Maker operation.")
         if op in ("move", "undo", "configure"):
-            rev += 1
-            self.query("UPDATE boards SET rev=?,tiers=?,history=? WHERE kind=?", rev, encode(tiers), encode(history), kind)
+            rev = self.save_board(kind, rev, tiers, history)
         if op in ("skip", "move", "undo"):
             generation += 1
             self.query("UPDATE sessions SET generation=?,hand=?,deferred=? WHERE kind=? AND view=?",

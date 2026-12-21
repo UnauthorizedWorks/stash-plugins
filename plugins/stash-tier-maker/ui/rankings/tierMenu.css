@@ -1,0 +1,119 @@
+/* Let the controls wrap only if a custom tier name needs the room. */
+.scene-toolbar:has(.tm-tier-picker) {
+  flex-wrap: wrap;
+  row-gap: 0.25rem;
+}
+
+.scene-toolbar:has(.tm-tier-picker) .scene-toolbar-group {
+  width: auto;
+  flex-grow: 1;
+}
+
+.tm-tier-picker.dropdown-toggle {
+  display: inline-flex;
+  align-items: center;
+  margin: 0 0 0 0.5rem;
+  border: none;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  border-radius: 0.35em;
+}
+
+.tm-tier-picker.dropdown-toggle::after {
+  display: none;
+}
+
+.tm-tier-picker:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.tm-tier-picker[aria-busy='true'] {
+  opacity: 0.6;
+}
+
+.tm-tier-picker .tm-tier-badge {
+  position: relative;
+  padding: 0.32em 1.65em 0.32em 0.65em;
+}
+
+.tm-tier-picker .tm-tier-badge::after {
+  content: '';
+  position: absolute;
+  right: 0.65em;
+  top: 36%;
+  width: 0.45em;
+  height: 0.45em;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+
+.tm-tier-picker .tm-no-tier {
+  font-weight: 500;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent);
+}
+
+.tm-tier-menu.dropdown-menu {
+  /* Keep the last option reachable over Stash's fixed mobile navigation. */
+  z-index: 1040;
+  width: max-content;
+  min-width: 11rem;
+  max-width: min(21rem, 100vw - 1.5rem);
+  max-height: min(26rem, 46dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0.35rem;
+  border-radius: 0.55rem;
+  /* Darken the host theme's own dropdown color. */
+  background-image: linear-gradient(rgb(0 0 0 / 22%) 0 0);
+  box-shadow: 0 0.4rem 1rem rgb(0 0 0 / 25%);
+}
+
+.tm-tier-menu .dropdown-item {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.5rem 0.6rem;
+  border-radius: 0.4rem;
+  white-space: normal;
+}
+
+.tm-tier-swatch {
+  flex: 0 0 1rem;
+  height: 1rem;
+  border-radius: 0.25rem;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 20%, transparent);
+}
+
+.tm-tier-name {
+  flex: 1;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tm-tier-menu [aria-checked='true'] {
+  font-weight: 600;
+}
+
+.tm-tier-menu .dropdown-item:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+.tm-tier-menu .tm-tier-remove {
+  justify-content: center;
+  margin-top: 0.25rem;
+  border-top: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+  font-size: 0.875rem;
+}
+
+@media (pointer: coarse) {
+  .tm-tier-menu .dropdown-item {
+    min-height: 44px;
+  }
+}

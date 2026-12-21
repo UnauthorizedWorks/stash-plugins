@@ -33,7 +33,7 @@
 .tm-filters {
   display: flex;
   padding: 0 12px 5px 15px;
-  background: var(--panel);
+  background: var(--uw-panel);
   flex: none;
 }
 .tm-head {

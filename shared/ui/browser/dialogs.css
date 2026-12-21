@@ -1,15 +1,15 @@
 .lb-dialog {
   padding: 0;
-  background: var(--lb-panel);
-  color: var(--lb-ink);
+  background: var(--uw-panel);
+  color: var(--uw-text);
   width: min(380px, 94vw);
   max-height: 90dvh;
-  border: 1px solid var(--lb-edge);
+  border: 1px solid var(--uw-line);
   border-radius: 10px;
   box-shadow: 0 20px 50px #0007;
 }
 .lb-dialog::backdrop {
-  background: #05121c99;
+  background: var(--uw-backdrop);
 }
 .lb-dialog form {
   padding: 18px;
@@ -31,10 +31,10 @@
 .lb-dialog select {
   margin-top: 7px;
   padding: 8px;
-  border: 1px solid var(--lb-edge);
-  background: #152634;
+  border: 1px solid var(--uw-line);
+  background: var(--uw-field);
   border-radius: 5px;
-  color: var(--lb-ink);
+  color: var(--uw-text);
 }
 .lb-buttons {
   justify-content: flex-end;
@@ -54,10 +54,10 @@
   transform: translateX(-50%);
   z-index: 1200;
   padding: 8px 14px;
-  border: 1px solid #e79797;
-  background: #442634;
+  border: 1px solid var(--uw-error);
+  background: var(--uw-error-bg);
   border-radius: 7px;
 }
 .lb-dialog [role='alert'] {
-  color: #ffb1b1;
+  color: var(--uw-error);
 }

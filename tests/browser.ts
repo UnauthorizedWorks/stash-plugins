@@ -1,3 +1,4 @@
+export { useThemeRef } from '@shared/theme';
 export { ruleText } from '@shared/filters/labels';
 export { FieldPicker, remainingFields } from '@shared/filters/FieldPicker';
 export { EntityPicker } from '@shared/filters/EntityPicker';

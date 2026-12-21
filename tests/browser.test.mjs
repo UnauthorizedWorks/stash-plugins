@@ -7,7 +7,7 @@ const bundles = {
   'completionist': await testBundle('completionist'),
   'tier-maker': await testBundle('tier-maker'),
 };
-function load(slug, storage = new Map(), fetch, hooks = {}) {
+function load(slug, storage = new Map(), fetch, hooks = {}, environment = {}) {
   const React = {
     Component: class {}, memo: f => f, useMemo: f => f(), useEffect() {},
     useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}],
@@ -23,10 +23,95 @@ function load(slug, storage = new Map(), fetch, hooks = {}) {
     window: {innerWidth: 1400, innerHeight: 800, location: new URL('http://local/plugins/stash-' + slug),
       PluginApi: { React, register: {route() {}}, patch: {before() {}, after() {}} }},
     localStorage: {getItem: k => storage.get(k) ?? null, setItem: (k,v) => storage.set(k,v)},
+    ...environment,
   };
   runInNewContext(bundles[slug], ctx);
   return { ...ctx.pluginTests, document: ctx.document };
 }
+
+test('theme sampling respects overrides, refreshes the mounted scope and disconnects on unmount', () => {
+  const events = { addEventListener() {}, removeEventListener() {} };
+  const colors = new Map([['--primary', '#137cbd']]);
+  const root = {
+    getPropertyValue: (key) => colors.get(key) || '',
+    style: { setProperty: (key, value) => colors.set(key, value) },
+    toggleAttribute(key, value) {
+      this[key] = value;
+    },
+  };
+  const body = { backgroundColor: 'rgb(31, 36, 39)', color: 'rgb(241, 241, 241)', append() {} };
+  const card = { backgroundColor: 'rgba(0, 0, 0, 0.34)' };
+  const button = { backgroundColor: 'rgb(224, 165, 38)', color: 'rgb(29, 21, 0)' };
+  let changed, frame;
+  const { useThemeRef } = load(
+    'tier-maker',
+    undefined,
+    undefined,
+    {},
+    {
+      document: {
+        head: events,
+        body,
+        documentElement: {},
+        createElement: () => ({ style: {}, append() {}, remove() {} }),
+      },
+      getComputedStyle: (el) =>
+        el === root
+          ? root
+          : el.className === 'card'
+            ? card
+            : el.className === 'btn btn-primary'
+              ? button
+              : body,
+      matchMedia: () => events,
+      MutationObserver: class {
+        constructor(fn) {
+          changed = fn;
+        }
+        observe() {}
+        disconnect() {
+          changed = null;
+        }
+      },
+      requestAnimationFrame(fn) {
+        frame = fn;
+        return 1;
+      },
+      cancelAnimationFrame() {
+        frame = null;
+      },
+    },
+  );
+  const ref = useThemeRef();
+  assert.equal(changed, undefined);
+  ref(root);
+  assert.equal(root.style.colorScheme, 'dark');
+  assert.equal(colors.get('--uw-button'), button.backgroundColor);
+  assert.equal(colors.get('--uw-button-text'), button.color);
+  assert.match(colors.get('--uw-card'), /34%.*var\(--uw-bg\)/);
+  body.backgroundColor = 'rgb(245, 245, 245)';
+  body.color = 'rgb(30, 30, 30)';
+  card.backgroundColor = 'rgb(48, 64, 77)';
+  colors.set('--primary', '#00ff88');
+  colors.set('--secondary', '#ff8844');
+  changed();
+  frame();
+  assert.equal(root.style.colorScheme, 'light');
+  assert.equal(colors.get('--uw-page'), body.backgroundColor);
+  assert.equal(colors.get('--uw-ink'), body.color);
+  assert.equal(colors.get('--uw-secondary'), '#ff8844');
+  for (const token of ['--uw-card', '--uw-button', '--uw-button-text']) assert.equal(colors.get(token), '');
+  colors.set('--primary', '#137cbd');
+  colors.set('--bs-primary', '#ccff33');
+  changed();
+  frame();
+  assert.equal(colors.get('--uw-button-text'), '');
+  changed();
+  ref(null);
+  assert.equal(frame, null);
+  assert.equal(changed, null);
+});
+
 const sample = [
   {group:'scenes',name:'View 10',id:'v10'},
   {group:'scenes',name:'View 2',id:'v2'},

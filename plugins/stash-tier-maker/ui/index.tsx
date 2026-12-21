@@ -1,3 +1,4 @@
+import '@shared/theme.css';
 import '@shared/filters/facets.css';
 import './tier-maker.css';
 import '@shared/browser/browser.css';
@@ -5,6 +6,7 @@ import '@shared/filters/filters.css';
 import { importedPath, readView, viewPath } from './views/navigation';
 import { Workspace } from './Workspace';
 import { registerRanks } from './rankings/Details';
+import { registerCardTiers } from './rankings/TierBadge';
 import { register } from '@shared/register';
 import { PATH, createElement, api, useMemo, useState } from '@shared/stash';
 
@@ -33,3 +35,4 @@ function App() {
 
 register(App, 'Tier Maker', 'faLayerGroup');
 registerRanks();
+registerCardTiers();

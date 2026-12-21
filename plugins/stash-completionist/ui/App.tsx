@@ -1,3 +1,4 @@
+import { useThemeRef } from '@shared/theme';
 import { LibraryDialogs, LibraryPane, LibrarySidebar, libraryIcon } from '@shared/browser';
 import { createElement, useState, useRef, useEffect } from '@shared/stash';
 import { Activity, Jobs } from './activity/Activity';
@@ -14,6 +15,7 @@ import { ViewDialogs } from './views/ViewDialogs';
 import { useViews } from './views/useViews';
 
 export function App() {
+  const theme = useThemeRef();
   const collection = useCollection();
   const {
     state,
@@ -46,7 +48,7 @@ export function App() {
   const jobs = useCollectionJobs(state, setState, busy || browser.working, activity);
   if (!state)
     return (
-      <div className="sc-app">
+      <div ref={theme} className="sc-app">
         <LibrarySidebar browser={browser} />
         <main className="sc-main">
           {error ? (
@@ -79,7 +81,7 @@ export function App() {
     </button>
   );
   return (
-    <div className={atHome ? 'sc-app sc-library' : 'sc-app'}>
+    <div ref={theme} className={atHome ? 'sc-app sc-library' : 'sc-app'}>
       <LibrarySidebar browser={browser}>
         <div className="lb-footer">
           <Jobs jobs={activeJobs} act={act} trackers={state.trackers} busy={busy} />

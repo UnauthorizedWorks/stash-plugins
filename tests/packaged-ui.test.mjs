@@ -21,9 +21,33 @@ test('minified scripts tolerate an absent or incomplete host', () => {
   }
 });
 
+test('each package includes its own theme without overriding Stash variables', () => {
+  for (const slug of slugs) {
+    const css = readFileSync(new URL(`../dist/stash-${slug}/ui/${slug}.css`, import.meta.url), 'utf8');
+    assert.doesNotMatch(css, /--(?:primary|secondary|dark|light|danger|success|warning|bs-[\w-]+)\s*:/);
+    assert.match(css, /var\(--primary\b/);
+    const defined = new Set(Array.from(css.matchAll(/(--uw-[\w-]+)\s*:/g), (match) => match[1]));
+    const sampled = [
+      '--uw-page',
+      '--uw-ink',
+      '--uw-card',
+      '--uw-button',
+      '--uw-button-text',
+      '--uw-secondary',
+    ];
+    for (const [, token] of css.matchAll(/var\((--uw-[\w-]+)/g)) {
+      assert.ok(defined.has(token) || sampled.includes(token), `${slug} is missing ${token}`);
+    }
+  }
+});
+
 test('Tier Maker loads all detail links on mount without a popover or a second request', async () => {
   const view = 'a'.repeat(32);
-  for (const kind of ['scenes', 'performers']) {
+  for (const [kind, matches] of [
+    ['scenes', true],
+    ['performers', true],
+    ['scenes', false],
+  ]) {
     const patches = new Map(),
       effects = [],
       state = [],
@@ -48,7 +72,7 @@ test('Tier Maker loads all detail links on mount without a popover or a second r
     const snapshot = {
       ids: ['1', '2'],
       rev: 5,
-      facts: { studios: [4, 8] },
+      facts: { studios: [4, matches ? 8 : 9] },
       folders: [],
       views: [{ id: view, name: 'My list', filters: { studios: [{ id: '8' }] } }],
     };
@@ -76,6 +100,10 @@ test('Tier Maker loads all detail links on mount without a popover or a second r
     assert.deepEqual(calls, [{ op: 'rankContext', kind, item: '2', includeLists: true, verify: true }]);
     assert.doesNotMatch(html, /<button|<dialog|aria-haspopup/);
     assert.ok(html.includes('/plugins/stash-tier-maker/' + kind + '#item=2'));
+    if (!matches) {
+      assert.equal(html.replace(/<[^>]+>/g, ''), '#2All scenes');
+      continue;
+    }
     assert.ok(html.includes('/plugins/stash-tier-maker/' + kind + '/' + view + '#item=2'));
     assert.match(html, /#2.*All (scenes|performers).*#1.*My list/);
   }
@@ -85,6 +113,7 @@ for (const order of [[slugs[0]], [slugs[1]], slugs, [...slugs].reverse()]) {
   test('release routes and navigation work with ' + order.join(' then '), () => {
     const routes = new Map(),
       details = new Map(),
+      cards = new Map(),
       patches = [];
     const location = new URL('http://localhost/');
     const PluginApi = {
@@ -96,8 +125,9 @@ for (const order of [[slugs[0]], [slugs[1]], slugs, [...slugs].reverse()]) {
           if (name === 'MainNavBar.MenuItems') patches.push(patch);
           else details.set(name, patch);
         },
-        after(name) {
+        after(name, patch) {
           assert.ok(!['SceneList', 'PerformerList'].includes(name), 'Unexpected Stash list patch: ' + name);
+          cards.set(name, patch);
         },
       },
       libraries: {
@@ -122,6 +152,22 @@ for (const order of [[slugs[0]], [slugs[1]], slugs, [...slugs].reverse()]) {
       [...details.keys()],
       order.includes('tier-maker') ? ['ScenePage.TabContent', 'PerformerDetailsPanel.DetailGroup'] : [],
     );
+    assert.deepEqual(
+      [...cards.keys()],
+      order.includes('tier-maker') ? ['SceneCard.Image', 'PerformerCard.Overlays'] : [],
+    );
+    for (const [hook, patch] of cards) {
+      const original = React.createElement('span', null, 'Native overlay');
+      const props = hook === 'SceneCard.Image' ? { scene: { id: '32' } } : { performer: { id: '32' } };
+      assert.equal(patch({}, {}, original), original);
+      const result = patch(props, {}, original);
+      assert.equal(result.props.children[0], original);
+      assert.equal(result.props.children[1].props.id, '32');
+      assert.equal(renderToStaticMarkup(result), '<span>Native overlay</span>');
+      location.pathname = '/plugins/stash-tier-maker/scenes';
+      assert.equal(patch(props, {}, original), original);
+      location.pathname = '/';
+    }
     if (details.size) {
       const pane = React.createElement('section', { eventKey: 'scene-details-panel' }, 'Details');
       const other = React.createElement('section', { eventKey: 'scene-history-panel' }, 'History');

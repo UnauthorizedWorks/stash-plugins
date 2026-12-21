@@ -6,9 +6,9 @@
   min-height: 0;
   max-height: max(100px, calc(100% - 100px));
   height: var(--tm-tray-size, auto);
-  border-top: 1px solid var(--line);
-  box-shadow: 0 -6px 15px #101b2570;
-  background: var(--panel);
+  border-top: 1px solid var(--uw-line);
+  box-shadow: 0 -6px 15px #0006;
+  background: var(--uw-field);
   flex: none;
   z-index: 3;
 }
@@ -30,10 +30,10 @@
   width: 48px;
   height: 4px;
   border-radius: 2px;
-  background: #7791a4;
+  background: var(--uw-handle);
 }
 .tm-resizer:is(:hover, :focus-visible, :active)::before {
-  background: var(--accent);
+  background: var(--uw-accent);
 }
 .tm-side .tm-resizer {
   width: 10px;
@@ -83,7 +83,7 @@
 }
 .tm-order label {
   margin: 0;
-  color: var(--muted);
+  color: var(--uw-muted);
   white-space: nowrap;
   font-size: 13px;
   gap: 8px;
@@ -93,9 +93,9 @@
   appearance: none;
   min-width: 0;
   cursor: pointer;
-  background: var(--raised);
-  color: var(--text);
-  border: 1px solid var(--line);
+  background: var(--uw-raised);
+  color: var(--uw-text);
+  border: 1px solid var(--uw-line);
   border-radius: 6px;
   height: 32px;
   padding: 0 6px;
@@ -115,7 +115,7 @@
 }
 .tm-docks {
   gap: 1px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--uw-line);
   border-radius: 6px;
   overflow: hidden;
 }
@@ -125,7 +125,7 @@
   height: 28px;
   width: 28px;
   border: 0;
-  color: var(--muted);
+  color: var(--uw-muted);
   background: transparent;
 }
 .tm-docks button::before,
@@ -147,8 +147,8 @@
 }
 .tm-docks button[aria-pressed='true'],
 .tm-docks button:enabled:hover {
-  color: var(--accent);
-  background: var(--selected);
+  color: var(--uw-accent);
+  background: var(--uw-selected);
 }
 .tm-dock-picker {
   display: none;
@@ -157,13 +157,13 @@
   width: 28px;
   height: 30px;
   margin: 0;
-  border: 1px solid var(--line);
+  border: 1px solid var(--uw-line);
   border-radius: 5px;
-  color: var(--accent);
-  background: var(--selected);
+  color: var(--uw-accent);
+  background: var(--uw-selected);
 }
 .tm-dock-picker:focus-within {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--uw-accent);
 }
 .tm-dock-select {
   position: absolute;
@@ -178,8 +178,8 @@
 }
 .tm-count {
   border-radius: 12px;
-  background: var(--raised);
-  color: var(--accent);
+  background: var(--uw-raised);
+  color: var(--uw-accent);
   font-weight: bold;
   font-size: 12px;
   padding: 2px 8px;
@@ -193,7 +193,7 @@
   overflow: auto;
   max-height: min(39dvh, 350px, max(70px, 100dvh - 300px));
   padding: 0 14px 9px;
-  scrollbar-color: #506879 transparent;
+  scrollbar-color: var(--uw-handle) transparent;
   overscroll-behavior: contain;
 }
 .tm-card {
@@ -203,7 +203,8 @@
   flex-direction: column;
   align-self: flex-start;
   border-radius: 6px;
-  background: #304453;
+  background: var(--uw-raised);
+  box-shadow: 0 0 0 1px var(--uw-line);
   overflow: hidden;
 }
 .performers .tm-card {
@@ -255,13 +256,13 @@
   height: auto;
   max-height: none;
   border-top: 0;
-  border-left: 1px solid var(--line);
+  border-left: 1px solid var(--uw-line);
   box-shadow: none;
 }
 .tm-left .tm-tray {
   order: -1;
   border-left: 0;
-  border-right: 1px solid var(--line);
+  border-right: 1px solid var(--uw-line);
 }
 
 .tm-side .tm-strip {

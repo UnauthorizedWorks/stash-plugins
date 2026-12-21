@@ -1,3 +1,4 @@
+import { useThemeRef } from '@shared/theme';
 import { FilterBar, FilterEditor, LeaveDialog, NameDialog, ViewActions } from '@shared/filters';
 import {
   Breadcrumbs,
@@ -20,6 +21,7 @@ import { suggestedTitle } from './views/suggestedTitle';
 import { useTierViews } from './views/useTierViews';
 
 export function Workspace(props: SessionOptions) {
+  const theme = useThemeRef();
   const {
     history,
     home,
@@ -106,7 +108,7 @@ export function Workspace(props: SessionOptions) {
   );
   if (home)
     return (
-      <div className="tm-root">
+      <div ref={theme} className="tm-root">
         {sidebar}
         <main>
           {error && (
@@ -124,7 +126,7 @@ export function Workspace(props: SessionOptions) {
   const disabled = locked || readOnly;
 
   return (
-    <div className="tm-root">
+    <div ref={theme} className="tm-root">
       {sidebar}
       <LibraryDialogs browser={browser} />
       <main>

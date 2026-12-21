@@ -98,6 +98,78 @@ class BoardTest(unittest.TestCase):
         self.call('move', item='3', tier=None)
         self.assertEqual(prefix(), [])
 
+    def test_card_tiers_share_the_detail_placement_and_never_change_a_board(self):
+        self.open([1, 2, 3])
+        self.call('move', item='1', tier='A')
+        self.call('move', item='2', tier='A')
+        self.open([1, 2], kind='performers')
+        self.call('configure', tiers=[dict(id='top', name='Star performer', color='#223344', low=1)])
+        self.call('move', item='1', tier='top')
+        before = list(self.store.db.iterdump())
+        self.store.db.execute('PRAGMA query_only=ON')
+        try:
+            batch = self.call('cardTiers', ids=['1', 1, 2, 44])
+            self.assertEqual(batch['tiers'], [dict(name='Star performer', color='#223344', ids=['1'])])
+            detail = self.call('rankContext', item='1', includeLists=True)
+            self.assertEqual(detail['tier'], 'top')
+            self.assertEqual(detail['tiers'][0]['name'], 'Star performer')
+            unplaced = self.call('rankContext', item='2', includeLists=True)
+            self.assertIsNone(unplaced['tier'])
+            self.assertEqual(unplaced['tiers'], detail['tiers'])
+            scenes = self.call('cardTiers', kind='scenes', ids=list(range(1, 501)))
+            self.assertEqual(len(scenes['tiers']), 1)
+            self.assertEqual(scenes['tiers'][0]['name'], 'A')
+            self.assertCountEqual(scenes['tiers'][0]['ids'], ['1', '2'])
+            for ids in [[], [0], ['2x'], '1', None, [1] * 501]:
+                with self.assertRaises(ValueError):
+                    self.call('cardTiers', ids=ids)
+        finally:
+            self.store.db.execute('PRAGMA query_only=OFF')
+        self.assertEqual(list(self.store.db.iterdump()), before)
+        self.call('undo')
+        self.assertEqual(self.call('cardTiers', ids=['1']), dict(tiers=[]))
+
+    def test_detail_placement_appends_without_a_session_and_undo_restores_order(self):
+        for kind in ('scenes', 'performers'):
+            self.kind = kind
+            for rev, key in enumerate([3, 1, 2]):
+                result = self.call('setTier', item=key, tier='A', rev=rev)
+                self.assertEqual(result, dict(rev=rev+1, tier='A', count=rev+1))
+            self.assertEqual(self.call('setTier', item=1, tier='A', rev=3), dict(rev=3, tier='A'))
+            self.assertEqual(self.store.ordered(kind, 'A'), ['3', '1', '2'])
+            self.assertIsNone(self.store.one('SELECT 1 FROM sessions WHERE kind=?', kind))
+            with self.assertRaisesRegex(ValueError, 'board changed'):
+                self.call('setTier', item=1, tier='B', rev=2)
+            with self.assertRaisesRegex(ValueError, 'Unknown tier'):
+                self.call('setTier', item=1, tier='', rev=3)
+            self.assertEqual(self.call('setTier', item=1, tier='B', rev=3)['count'], 1)
+            self.assertEqual(self.call('setTier', item=1, tier=None, rev=4), dict(rev=5, tier=None))
+            self.open([1, 2, 3], kind=kind)
+            self.assertEqual(self.board['hand'], ['1'])
+            self.assertEqual(self.call('undo')['hand'], [])
+            self.assertEqual(self.store.ordered(kind, 'B'), ['1'])
+            self.call('undo')
+            self.assertEqual(self.store.ordered(kind, 'A'), ['3', '1', '2'])
+            self.assertEqual(self.call('undo')['hand'], ['2'])
+
+    def test_detail_placement_respects_the_current_hand_and_skipped_cards_on_reopen(self):
+        ids = range(1, 51)
+        self.open(ids)
+        current, skipped, keep, *rest = self.board['hand']
+        self.call('skip', item=skipped)
+        self.call('skip', item=keep)
+        before = tuple(self.store.one("SELECT * FROM sessions"))
+        place = self.call('setTier', item=current, tier='S')
+        self.call('setTier', item=skipped, tier='S', rev=place['rev'])
+        self.assertEqual(tuple(self.store.one("SELECT * FROM sessions")), before)
+        with self.assertRaisesRegex(ValueError, 'changed'):
+            self.call('move', item=current, tier='F')
+        reopened = self.open(ids)
+        self.assertEqual(reopened['rows']['S'], [current, skipped])
+        self.assertEqual(reopened['hand'], rest)
+        self.assertEqual(reopened['skipped'], 1)
+        self.assertEqual(reopened['remaining'], 25)
+
     def test_rank_link_cannot_overwrite_a_list_edited_while_matching(self):
         saved = self.call('saveView', name='Films', filters={'q': 'new', 'played': 'yes'})['id']
         self.view = saved

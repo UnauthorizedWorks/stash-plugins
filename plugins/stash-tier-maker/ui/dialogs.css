@@ -4,13 +4,13 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  color: #ffcac8;
-  background: #55303a;
+  color: var(--uw-error);
+  background: var(--uw-error-bg);
 }
 .tm-shade {
   position: fixed;
   inset: 0;
-  background: #060f19b8;
+  background: var(--uw-backdrop);
   display: grid;
   place-items: center;
   z-index: 1060;
@@ -22,11 +22,11 @@
   width: min(490px, 96vw);
   max-height: 86dvh;
   overflow: auto;
-  background: var(--panel);
+  background: var(--uw-panel);
   padding: 22px;
   border-radius: 11px;
-  box-shadow: 0 12px 55px #03101a99;
-  border: 1px solid var(--line);
+  box-shadow: 0 12px 55px #0009;
+  border: 1px solid var(--uw-line);
 }
 .tm-modal.tm-wide {
   width: min(720px, 96vw);
@@ -43,32 +43,32 @@
   justify-content: flex-end;
   position: sticky;
   bottom: -22px;
-  background: var(--panel);
+  background: var(--uw-panel);
   padding: 15px 0;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--uw-line);
 }
 .tm-modal p {
   font-size: 13px;
-  color: var(--muted);
+  color: var(--uw-muted);
 }
 .tm-modal label {
   width: 100%;
   margin: 0;
-  color: #ccdae5;
+  color: var(--uw-text);
   font-weight: 550;
 }
 .tm-modal .form-control {
   margin-top: 5px;
   font-size: 14px;
-  color: var(--text);
-  background: var(--dark);
-  border-color: var(--line);
+  color: var(--uw-text);
+  background: var(--uw-field);
+  border-color: var(--uw-line);
 }
 .tm-modal .form-control:focus {
-  border-color: var(--accent);
+  border-color: var(--uw-accent);
 }
 .tm-modal .form-control::placeholder {
-  color: #7d99af;
+  color: var(--uw-muted);
 }
 .tm-edit-tier {
   display: grid;
@@ -89,12 +89,12 @@
 .tm-modal th,
 .tm-modal td {
   padding: 6px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--uw-line);
 }
 .tm-modal td:last-child {
-  color: var(--accent);
+  color: var(--uw-accent);
 }
 .tm-modal input[type='checkbox'] {
-  accent-color: var(--accent);
+  accent-color: var(--uw-accent);
   margin-right: 8px;
 }

@@ -3,7 +3,7 @@
   margin-right: 0.45rem;
   width: 1.1em;
   text-align: center;
-  color: #bfccd6;
+  color: var(--uw-muted);
   font-size: 1.15em;
 }
 .sc-gender-icon .gender-icon {
@@ -24,22 +24,22 @@
   width: 34px;
   height: 34px;
   padding: 0;
-  background: #293b48;
-  border: 1px solid #526574;
+  background: var(--uw-raised);
+  border: 1px solid var(--uw-line);
   opacity: 0.4;
   flex: 1 1 28px;
   min-width: 20px;
   max-width: 34px;
 }
 .sc-gender-toggle.is-active {
-  background: #394b59;
-  border-color: #9cabb6;
+  background: var(--uw-raised);
+  border-color: var(--uw-handle);
   opacity: 1;
-  box-shadow: inset 0 0 0 1px #9cabb6;
+  box-shadow: inset 0 0 0 1px var(--uw-handle);
 }
 .sc-gender-toggle:hover {
   opacity: 1;
-  background: #435967;
+  background: var(--uw-hover);
 }
 .sc-gender-toggle .sc-gender-icon {
   margin: 0;
@@ -52,7 +52,7 @@
   margin-right: 0.4rem;
   order: -1;
   flex-shrink: 0;
-  border-right: 1px solid #ffffff25;
+  border-right: 1px solid var(--uw-line);
   padding-right: 0.4rem;
 }
 .sc-gender-shortcut {
@@ -65,16 +65,16 @@
   width: 34px;
   height: 34px;
   box-sizing: border-box;
-  border: 1px solid #526574;
+  border: 1px solid var(--uw-line);
   border-radius: 0.25rem;
-  background: #293b48;
+  background: var(--uw-raised);
   padding: 0;
-  color: #bfccd6;
+  color: var(--uw-muted);
   flex-shrink: 0;
 }
 .sc-gender-shortcut:hover:not(:disabled) {
-  background: #435967;
-  color: #fff;
+  background: var(--uw-hover);
+  color: var(--uw-text);
 }
 .sc-gender-shortcut:disabled {
   cursor: default;

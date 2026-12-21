@@ -1,43 +1,49 @@
-import { api, React, createElement } from '@shared/stash';
+import { useThemeRef } from '@shared/theme';
+import { api, React, createElement, Fragment } from '@shared/stash';
 import { rankPath } from '../views/navigation';
-import type { Subject } from './ranks';
+import type { DetailItem } from './place';
 import { useRankings } from './useRankings';
+import { TierPicker } from './TierPicker';
 
-function DetailRank({ kind, item }: Subject) {
-  const { overall, rows, progress, failure, retry } = useRankings(kind, item);
-  if (!overall) return null;
-
+function DetailRank({ kind, item, rating100 }: DetailItem) {
+  const theme = useThemeRef();
+  const { overall, placement, refresh, rows, progress, failure, retry } = useRankings(kind, item);
+  if (!overall && !placement) return null;
   // Let the browser unload the scene player. Stash 0.32 can leave player
   // callbacks running against a disposed element on in-app transitions.
   const Link = kind === 'scenes' ? 'a' : api.libraries.ReactRouterDOM.Link;
   const links = [{ id: 'all', rank: overall, name: 'All ' + kind, folder: '' }, ...rows];
   return (
-    <nav className={'tm-detail-rank tm-detail-rank-' + kind} aria-label="Tier Maker rankings">
-      {links.map(({ id, name, rank, folder }) => {
-        const path = rankPath(kind, id, item);
-        return (
-          <Link key={id} {...(kind === 'scenes' ? { href: path } : { to: path })}>
-            <span>#{rank.toLocaleString()}</span>
-            <span>
-              {name}
-              {folder && <small>{folder}</small>}
-            </span>
-          </Link>
-        );
-      })}
-      {progress ? (
-        <small role="status">{progress}</small>
-      ) : failure ? (
-        <small role="alert">
-          {failure}{' '}
-          <button type="button" className="btn btn-link" onClick={retry}>
-            Retry
-          </button>
-        </small>
-      ) : (
-        !rows.length && <small>No matching saved lists.</small>
+    <>
+      {placement && (
+        <TierPicker kind={kind} item={item} rating100={rating100} placement={placement} refresh={refresh} />
       )}
-    </nav>
+      {overall > 0 && (
+        <nav ref={theme} className={'tm-detail-rank tm-detail-rank-' + kind} aria-label="Tier Maker rankings">
+          {links.map(({ id, name, rank, folder }) => {
+            const path = rankPath(kind, id, item);
+            return (
+              <Link key={id} {...(kind === 'scenes' ? { href: path } : { to: path })}>
+                <span>#{rank.toLocaleString()}</span>
+                <span>
+                  {name}
+                  {folder && <small>{folder}</small>}
+                </span>
+              </Link>
+            );
+          })}
+          {progress && <small role="status">{progress}</small>}
+          {!progress && failure && (
+            <small role="alert">
+              {failure}{' '}
+              <button type="button" className="btn btn-link" onClick={retry}>
+                Retry
+              </button>
+            </small>
+          )}
+        </nav>
+      )}
+    </>
   );
 }
 
@@ -53,7 +59,12 @@ export function registerRanks() {
         ? React.cloneElement(
             pane,
             {},
-            <DetailRank key={'tm-scene-' + item} kind="scenes" item={String(item)} />,
+            <DetailRank
+              key={'tm-scene-' + item}
+              kind="scenes"
+              item={String(item)}
+              rating100={props.scene.rating100}
+            />,
             pane.props.children,
           )
         : pane,
@@ -68,7 +79,12 @@ export function registerRanks() {
       args[0] = {
         ...props,
         children: [
-          <DetailRank key={'tm-performer-' + item} kind="performers" item={String(item)} />,
+          <DetailRank
+            key={'tm-performer-' + item}
+            kind="performers"
+            item={String(item)}
+            rating100={props.performer.rating100}
+          />,
           props.children,
         ],
       };

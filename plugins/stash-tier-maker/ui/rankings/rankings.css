@@ -1,3 +1,37 @@
+@import './tierMenu.css';
+
+.tm-tier-badge {
+  display: inline-block;
+  box-sizing: border-box;
+  max-width: min(12rem, 45vw);
+  min-width: 1.65em;
+  padding: 0.18em 0.48em;
+  border-radius: 0.35em;
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
+  vertical-align: middle;
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Leave the rating ribbon, favorites and video controls clickable. */
+.thumbnail-section .tm-tier-badge {
+  position: absolute;
+  left: 0.45rem;
+  bottom: 0.6rem;
+  max-width: 44%;
+  box-shadow: 0 1px 4px #0007;
+  pointer-events: none;
+}
+
+.scene-card-link .tm-tier-badge {
+  bottom: 1.15rem;
+  max-width: min(44%, max(1.65em, 100% - 8rem));
+}
+
 .tm-detail-rank {
   display: flex;
   flex-wrap: wrap;
@@ -19,24 +53,24 @@
   gap: 0.4rem;
   max-width: 100%;
   padding: 0.25rem 0.7rem;
-  border: 1px solid #435b6d;
+  border: 1px solid var(--uw-line);
   border-radius: 1.2rem;
-  background: #263745;
-  color: #e0edf6;
+  background: var(--uw-panel);
+  color: var(--uw-text);
   text-decoration: none;
 }
 
 .tm-detail-rank a:first-child {
-  background: #204d6b;
-  border-color: #4289b8;
-  color: #f3fbff;
+  background: var(--uw-selected);
+  border-color: var(--uw-selected-line);
+  color: var(--uw-text);
   font-weight: 600;
 }
 
 .tm-detail-rank a:is(:hover, :focus-visible) {
-  border-color: #81ccff;
-  background: #295878;
-  color: #fff;
+  border-color: var(--uw-accent);
+  background: var(--uw-selected-hover);
+  color: var(--uw-text);
 }
 
 .tm-detail-rank a:focus-visible {
@@ -45,7 +79,7 @@
 }
 
 .tm-detail-rank a > span:first-child {
-  color: #92d6ff;
+  color: var(--uw-accent);
   font-variant-numeric: tabular-nums;
   font-weight: 700;
   white-space: nowrap;
@@ -59,7 +93,7 @@
 .tm-detail-rank small {
   display: block;
   font-size: 0.8rem;
-  color: #a9bfce;
+  color: var(--uw-muted);
 }
 
 .tm-detail-rank .btn-link {

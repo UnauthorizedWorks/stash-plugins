@@ -22,7 +22,7 @@
 }
 .vf-auto,
 .vf-suggestion {
-  color: #a7bdcc;
+  color: var(--uw-muted);
   font-size: 12px;
   overflow-wrap: anywhere;
 }
@@ -39,14 +39,14 @@
   padding: 0;
   min-height: 20px;
   flex: none;
-  color: #99cfff;
+  color: var(--uw-accent);
 }
 .vf-auto button:enabled:hover {
   background: none;
   text-decoration: underline;
 }
 .vf-suggestion {
-  border-top: 1px solid #394f5f;
+  border-top: 1px solid var(--uw-line);
   margin-top: 14px;
   padding-top: 12px;
 }
@@ -59,7 +59,7 @@
 .vf-suggestion strong {
   display: block;
   font-size: 14px;
-  color: #edf4f9;
+  color: var(--uw-text);
   font-weight: 500;
   margin-top: 2px;
 }
@@ -67,7 +67,7 @@
   width: 15px;
   height: 15px;
   margin: 1px 0;
-  accent-color: #2786cd;
+  accent-color: var(--uw-primary);
   flex: none;
 }
 .vf-add {
@@ -79,7 +79,7 @@
   top: 10px;
   left: 10px;
   pointer-events: none;
-  color: #a6d7ff;
+  color: var(--uw-accent);
 }
 .vf-add > svg:last-of-type {
   left: auto;
@@ -87,27 +87,27 @@
   right: 9px;
 }
 .vf-dialog .vf-add input {
-  background: #203e55;
-  border-color: #5280a3;
+  background: var(--uw-selected);
+  border-color: var(--uw-selected-line);
   padding: 6px 28px 6px 33px;
   font-size: 14px;
   cursor: pointer;
 }
 .vf-dialog .vf-add input::placeholder {
-  color: #b9deff;
+  color: var(--uw-accent);
   font-weight: 550;
   opacity: 1;
 }
 .vf-dialog .vf-add input:hover {
-  background: #2b4e68;
-  border-color: #79add7;
+  background: var(--uw-selected-hover);
+  border-color: var(--uw-accent);
 }
 .vf-dialog .vf-add input[aria-expanded='true'] {
   cursor: text;
-  background: #182b38;
+  background: var(--uw-bg);
 }
 .vf-dialog .vf-add input[aria-expanded='true']::placeholder {
-  color: #a7bdcc;
+  color: var(--uw-muted);
   font-weight: 400;
 }
 .vf-add input[aria-expanded='true'] + svg {
@@ -129,16 +129,16 @@
   font-size: 14px;
 }
 .vf-fields [role='option'][aria-selected='true'] {
-  background: #30526b;
-  color: white;
+  background: var(--uw-selected-hover);
+  color: var(--uw-text);
 }
 .vf-fields svg {
-  color: #a4c5de;
+  color: var(--uw-muted);
   flex: none;
 }
 .vf-fields small {
   cursor: default;
-  color: #a7bdcc;
+  color: var(--uw-muted);
 }
 @container (max-width:460px) {
   .vf-creation {

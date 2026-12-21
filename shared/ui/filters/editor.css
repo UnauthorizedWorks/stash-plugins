@@ -7,14 +7,14 @@
   max-width: none;
   max-height: none;
   overflow: hidden;
-  background: #20313e;
-  border: 1px solid #465e70;
+  background: var(--uw-panel);
+  border: 1px solid var(--uw-line);
   border-radius: 10px;
   box-shadow: 0 18px 56px #0008;
   container-type: inline-size;
 }
 .vf-dialog::backdrop {
-  background: #09121c99;
+  background: var(--uw-backdrop);
 }
 .vf-small {
   width: min(465px, calc(100vw - 24px));
@@ -35,11 +35,11 @@
 }
 .vf-heading {
   font-size: 18px;
-  border-bottom: 1px solid #3c5262;
+  border-bottom: 1px solid var(--uw-line);
 }
 .vf-heading > svg {
   flex: none;
-  color: #85c4ff;
+  color: var(--uw-accent);
 }
 .vf-heading strong {
   flex: 1;
@@ -53,8 +53,8 @@
   min-height: 28px;
 }
 .vf-heading .vf-clear:enabled:hover {
-  background: #523d44;
-  color: #ffc1b7;
+  background: var(--uw-error-bg);
+  color: var(--uw-error);
 }
 .vf-close {
   padding: 4px;
@@ -75,7 +75,7 @@
   font: inherit;
   text-align: left;
   margin: 0;
-  color: #c1d6e4;
+  color: var(--uw-text);
 }
 .vf-body label + label {
   margin-top: 14px;
@@ -91,7 +91,7 @@
   font-size: 14px;
 }
 .vf-dialog input::placeholder {
-  color: #a7bdcc;
+  color: var(--uw-muted);
 }
 .vf-line {
   display: grid;
@@ -104,7 +104,7 @@
 }
 .vf-line.vf-locked {
   grid-template-columns: 1fr 28px;
-  color: #c0d4e4;
+  color: var(--uw-text);
   overflow-wrap: anywhere;
 }
 .vf-rule + .vf-rule,
@@ -144,18 +144,18 @@
 }
 .vf-field svg {
   flex: none;
-  color: #c9dcea;
+  color: var(--uw-text);
 }
 .vf-field[aria-expanded='true'] {
-  border-color: #85c4ff;
-  background: #203e55;
+  border-color: var(--uw-accent);
+  background: var(--uw-selected);
 }
 .vf-field[aria-expanded='true'] svg {
   transform: rotate(180deg);
 }
 .vf-fixed,
 .vf-results > small {
-  color: #b4cad8;
+  color: var(--uw-muted);
   padding-left: 9px;
 }
 .vf-fields,
@@ -164,11 +164,11 @@
   box-sizing: border-box;
   inset: auto;
   margin: 0;
-  border: 1px solid #476073;
+  border: 1px solid var(--uw-line);
   border-radius: 8px;
   box-shadow: 0 12px 30px #0007;
-  background: #1a2a36;
-  color: #deebf3;
+  background: var(--uw-bg);
+  color: var(--uw-text);
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -186,7 +186,7 @@
   position: absolute;
   left: 10px;
   top: 10px;
-  color: #abc1d0;
+  color: var(--uw-muted);
 }
 .vf-dialog .vf-search input {
   padding-left: 34px;
@@ -201,8 +201,8 @@
   border-radius: 5px;
 }
 .vf-picker .sc-gender-toggle.is-active {
-  background: #345579;
-  border-color: #72afe1;
+  background: var(--uw-selected);
+  border-color: var(--uw-accent);
   box-shadow: none;
 }
 .vf-results,
@@ -219,7 +219,7 @@
 .vf-pinned {
   flex: none;
   max-height: min(110px, 15dvh);
-  border-bottom: 1px solid #405666;
+  border-bottom: 1px solid var(--uw-line);
   padding-bottom: 5px;
 }
 .vf-include {
@@ -235,7 +235,7 @@
   min-height: 32px;
 }
 .vf-option:hover {
-  background: #263c4b;
+  background: var(--uw-hover);
   border-radius: 6px;
 }
 .vf-include {
@@ -249,14 +249,14 @@
   flex: 1;
 }
 .vf-option small {
-  color: #adc3d2;
+  color: var(--uw-muted);
   white-space: nowrap;
 }
 .vf-plus,
 .vf-minus {
   display: grid;
   place-items: center;
-  color: #72deb4;
+  color: var(--uw-success);
   font-size: 20px;
   line-height: 1;
   font-weight: 550;
@@ -267,19 +267,19 @@
 .vf-minus,
 .vf-minus:enabled:hover,
 .vf-error {
-  color: #ff978b;
+  color: var(--uw-error);
 }
 .vf-error {
   padding: 6px 16px;
 }
 .vf-footer {
   justify-content: flex-end;
-  border-top: 1px solid #405666;
+  border-top: 1px solid var(--uw-line);
 }
 .vf-footer [role='status'] {
   margin-right: auto;
   font-size: 13px;
-  color: #b6cddd;
+  color: var(--uw-muted);
 }
 .vf-footer .vf-primary {
   padding-inline: 16px;
@@ -311,7 +311,7 @@
   .vf-rule + .vf-rule {
     margin-top: 12px;
     padding-top: 12px;
-    border-top: 1px solid #3b5162;
+    border-top: 1px solid var(--uw-line);
   }
   .vf-footer {
     flex-wrap: wrap;
@@ -326,8 +326,8 @@
 }
 .vf-locked small {
   margin-left: 8px;
-  color: #a8bed1;
-  border: 1px solid #536a7c;
+  color: var(--uw-muted);
+  border: 1px solid var(--uw-line);
   border-radius: 4px;
   padding: 2px 6px;
   white-space: nowrap;

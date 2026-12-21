@@ -8,7 +8,7 @@
   padding: 6px 9px;
 }
 .tm-card .card .card-section {
-  padding: 2px;
+  padding: 2px 9px;
 }
 .tm-card .performer-card img.performer-card-image {
   height: 155px;
@@ -34,11 +34,11 @@
   min-width: 0;
   flex: 1;
   padding: 8px 9px;
-  color: #e3eff7;
+  color: var(--uw-text);
 }
 .tm-grip svg,
 .tm-sorted-title {
-  color: var(--accent);
+  color: var(--uw-accent);
 }
 .tm-grip > span {
   grid-column: 2;
@@ -57,30 +57,30 @@
   line-height: 1.25;
 }
 .tm-sort-value small {
-  color: #c1d3df;
+  color: var(--uw-muted);
   font-size: inherit;
 }
 .tm-sort-value strong {
-  color: #a7d6ff;
+  color: var(--uw-accent);
   font-weight: 600;
   letter-spacing: -0.15px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .tm-grip:hover {
-  background: #456172;
+  background: var(--uw-hover);
 }
 .tm-card-fallback {
   display: grid;
   gap: 6px;
-  color: var(--text);
+  color: var(--uw-text);
   padding: 8px;
 }
 .tm-pending,
 .tm-card[aria-busy='true'] .tm-card-fallback {
   min-height: min(22dvh, 185px);
   place-content: center;
-  color: var(--muted);
+  color: var(--uw-muted);
 }
 .tm-card-fallback img {
   width: 100%;

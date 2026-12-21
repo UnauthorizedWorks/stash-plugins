@@ -1,12 +1,18 @@
 import { folderChoices, libraryCollator, type Folder } from '@shared/browser/model';
 import { records, rpc } from '../api';
-import type { Kind } from '../model';
+import type { Kind, Tier } from '../model';
 import { filterKey } from '../views/filterKey';
 import { matching } from '../views/matching';
 import { snapshotRank, type Facts } from './snapshot';
 
 type View = { id: string; name: string; filters: object; folder?: string };
-type Context = { rev: number; ids: string[]; views?: View[]; folders?: Folder[]; facts?: Facts };
+export type Placement = { rev: number; tiers: Tier[]; tier: string | null };
+type Context = Placement & {
+  ids: string[];
+  views?: View[];
+  folders?: Folder[];
+  facts?: Facts;
+};
 export type Subject = { kind: Kind; item: string };
 export type Rank = { id: string; name: string; rank: number; population: number; folder?: string };
 export type Rankings = { rows: Rank[]; failed: View[]; context: Context; searched: boolean };

@@ -6,12 +6,17 @@ Completionist and Tier Maker have separate version numbers.
 
 ### Tier Maker
 
+- The tier picker shows a color swatch beside each tier name and a checkmark on the current tier, including on macOS.
+- Picking a tier on a scene or performer detail page places the item at the end of that tier and updates its Stash rating, replacing any existing score. Other items keep their ratings. Removing the placement or using Undo leaves the rating in place.
+- Scene and performer cards show a read-only badge with the saved tier name and color.
+- Candidate cards have a subtle outline and a contrasting tray background so adjacent descriptions are easier to distinguish.
 - Scene and performer details show the overall rank and matching saved lists as clickable pills. Select any pill to jump to the highlighted item on its board.
 - Rankings use a single read-only lookup for common saved filters on local Stash 0.32 libraries. Other filters and unsupported database versions continue to use Stash’s search API.
 - Removed the Tier Maker shortcut from Stash’s Scenes and Performers pages. Tier Maker remains available in the main navigation.
 
 ### Both plugins
 
+- Both plugins now follow Stash’s theme colors in their libraries, controls, filters, and dialogs. Tier Maker’s ranking pills follow the theme, while board rows keep their alternating dark grays.
 - Reorganized the interface into shared TSX components and feature modules.
 - Added ready-to-install plugin folders under `dist/` alongside the existing ZIP downloads.
 - Included the WTFPL v2 license in each plugin package.

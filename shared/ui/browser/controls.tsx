@@ -34,10 +34,13 @@ export function libraryIcon(key: string, size = 17) {
   if (key === 'folder' || key === 'open')
     return (
       <svg viewBox="0 0 42 35" className="lb-folder" aria-hidden>
-        <path fill="#4088c5" d="M1 6a4 4 0 014-4h10l6 5h15a4 4 0 014 4v17a4 4 0 01-4 4H5a4 4 0 01-4-4Z" />
-        <rect x={4} y={9} width={33} height={13} rx={2} fill="#d2eaff" />
         <path
-          fill="#75b9ee"
+          fill="var(--uw-primary)"
+          d="M1 6a4 4 0 014-4h10l6 5h15a4 4 0 014 4v17a4 4 0 01-4 4H5a4 4 0 01-4-4Z"
+        />
+        <rect x={4} y={9} width={33} height={13} rx={2} fill="var(--uw-text)" />
+        <path
+          fill="var(--uw-accent)"
           d={
             key === 'open'
               ? 'M1.5 29 6 14q.7-2 3-2h30q3 0 2.5 3l-4 14q-.7 3-4 3H5q-4 0-3.5-3'

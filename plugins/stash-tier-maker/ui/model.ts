@@ -1,5 +1,6 @@
 export type Kind = 'scenes' | 'performers';
 export type Tier = { id: string; name: string; color: string; low: number };
+export type TierLabel = Pick<Tier, 'name' | 'color'>;
 export type Move = { item: string; tier: string | null; anchor?: string; after?: boolean };
 export type Rows = Record<string, string[]>;
 export const label = (kind: Kind) => (kind === 'scenes' ? 'Scene' : 'Performer');

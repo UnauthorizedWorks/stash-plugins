@@ -1,12 +1,12 @@
 .sc-error {
-  color: #ffaaa1;
+  color: var(--uw-error);
   margin: 0.4rem 0;
   overflow-wrap: anywhere;
 }
 .sc-modal-shade {
   position: fixed;
   inset: 0;
-  background: #000a;
+  background: var(--uw-backdrop);
   z-index: 1100;
   display: flex;
   align-items: center;
@@ -47,11 +47,11 @@
   justify-content: space-between;
   gap: 1rem;
   padding: 0.7rem 0;
-  border-bottom: 1px solid #ffffff20;
+  border-bottom: 1px solid var(--uw-line);
 }
 .sc-app .sc-modal {
-  background: var(--sc-panel);
-  color: var(--sc-text);
-  border: 1px solid var(--sc-line);
+  background: var(--uw-panel);
+  color: var(--uw-text);
+  border: 1px solid var(--uw-line);
   border-radius: 10px;
 }
