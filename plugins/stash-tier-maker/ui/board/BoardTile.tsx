@@ -13,6 +13,7 @@ type TileProps = {
   size: number;
   estimate: string;
   rank?: number;
+  outsideList?: boolean;
   change?: number;
   lifted: boolean;
   highlighted: boolean;
@@ -33,6 +34,7 @@ export const BoardTile = React.memo(function BoardTile({
   size,
   estimate,
   rank,
+  outsideList,
   change,
   lifted,
   highlighted,
@@ -49,10 +51,16 @@ export const BoardTile = React.memo(function BoardTile({
       type="button"
       title={title}
       aria-label={title}
-      aria-description={(rank ? 'Rank ' + rank + ', ' : '') + 'Proposed rating ' + estimate}
+      aria-description={
+        (outsideList ? 'Outside this list, preview only. ' : '') +
+        (rank ? 'Rank ' + rank + ', ' : '') +
+        'Proposed rating ' +
+        estimate
+      }
       aria-expanded={expanded}
       className={
         'tm-tile' +
+        (outsideList ? ' tm-outside-list' : '') +
         (lifted ? ' tm-lifted' : '') +
         (highlighted ? ' tm-highlight' : '') +
         (change ? ' tm-shifting' : '')
@@ -64,7 +72,7 @@ export const BoardTile = React.memo(function BoardTile({
         top: Math.floor(index / columns) * size,
       }}
       onClick={(e) => show({ id, anchor: e.currentTarget.getBoundingClientRect() })}
-      {...dragProps(drag, id, setDragging, disabled)}
+      {...dragProps(drag, id, setDragging, disabled || outsideList)}
     >
       {src ? (
         <img src={src} alt={title} draggable={false} decoding="async" />

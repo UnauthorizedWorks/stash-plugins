@@ -1,4 +1,5 @@
 import { createElement, Fragment, useMemo, useRef, useState } from '@shared/stash';
+import { libraryIcon } from '@shared/browser';
 import { useNativeCard } from '@shared/cards';
 import { ActionButton } from '../controls';
 import { label, type Kind, type Rows, type Tier } from '../model';
@@ -9,6 +10,7 @@ import { CandidateTray } from './CandidateTray';
 import { BoardRows } from './BoardRows';
 import type { Preview } from './BoardTile';
 import { TilePreview } from './TilePreview';
+import { TierScope } from './TierScope';
 import { useBoardGrid } from './useBoardGrid';
 import { useBoardViewport } from './useBoardViewport';
 import { useItems } from './useItems';
@@ -33,10 +35,12 @@ export type BoardProps = {
   busy: boolean;
   opening: boolean;
   saving: boolean;
+  placementStatus: 'idle' | 'placing' | 'saved';
   showFilters: () => void;
   entry: string;
   target?: string;
   focus?: TierFocus;
+  filtered?: boolean;
   enter?: (id: string) => void;
 };
 
@@ -49,7 +53,9 @@ export function Board(props: BoardProps) {
   const [dragging, setDragging] = useState(null),
     [preview, setPreview] = useState<Preview>(null);
 
-  const { positions, count, grid, tiles } = useBoardGrid(board, visible, dragging, viewport, focus);
+  const filtered = !!focus && props.filtered;
+  const full = filtered && viewport.full;
+  const { positions, count, grid, tiles } = useBoardGrid(board, visible, dragging, viewport, focus, full);
   const actions = useBoardDrag(props, viewport, positions, drag, dragging, setDragging);
   const { mark, result } = actions;
   const jumpState = useRankJump(props.target, !opening && !pending, grid, viewport);
@@ -81,10 +87,18 @@ export function Board(props: BoardProps) {
   const Native = useNativeCard(label(kind) + 'Card');
   return (
     <>
-      <div className={'tm-stats' + (focus ? ' tm-score-stats' : '')}>
+      <div className={'tm-stats' + (focus ? ' tm-score-stats' : '') + (filtered ? ' tm-filtered-stats' : '')}>
         {focus && dragging ? (
           <span className="tm-move-result" role="status">
             {mark?.placement ? destination(mark.placement) : '…'}
+          </span>
+        ) : filtered && result ? (
+          <span className="tm-move-result" role="status">
+            {result.text}
+          </span>
+        ) : filtered ? (
+          <span className="tm-tier-count" title={'Matching items in ' + focus.tier.name}>
+            <b>{count.toLocaleString()}</b> of {focus.ids.length.toLocaleString()} in {focus.tier.name}
           </span>
         ) : (
           <span>
@@ -105,21 +119,30 @@ export function Board(props: BoardProps) {
             </span>
           ))}
         {!focus && board.skipped > 0 && <span>{board.skipped + ' skipped'}</span>}
-        {result && (
+        {result && !filtered && (
           <span className="tm-move-result" role="status">
             {result.text}
           </span>
         )}
-        <BoardShortcuts grid={grid} focus={focus} dragging={dragging} actions={actions} />
-        <input
-          type="range"
-          aria-label="Thumbnail size"
-          min={50}
-          max={136}
-          step={2}
-          value={size}
-          onChange={(e) => setSize(+e.target.value)}
-        />
+        {filtered && <TierScope grid={grid} matches={visible} viewport={viewport} />}
+        <div className="tm-board-tools">
+          <BoardShortcuts grid={grid} focus={focus} dragging={dragging} actions={actions} />
+          <span className="tm-placement-status" role="status" aria-label="Placements">
+            {props.placementStatus === 'placing' && 'Saving…'}
+            {props.placementStatus === 'saved' && (
+              <span title="Placement saved">{libraryIcon('check', 15)}Saved</span>
+            )}
+          </span>
+          <input
+            type="range"
+            aria-label="Thumbnail size"
+            min={50}
+            max={136}
+            step={2}
+            value={size}
+            onChange={(e) => setSize(+e.target.value)}
+          />
+        </div>
       </div>
       {(thumbs.error || cards.error) && (
         <div role="alert">
@@ -146,6 +169,7 @@ export function Board(props: BoardProps) {
           {focus?.above && <TierStrip tier={focus.above} edge="above" actions={actions} />}
           <BoardRows
             board={board}
+            matches={full ? visible : undefined}
             focus={focus}
             enter={enter}
             busy={busy}

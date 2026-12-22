@@ -180,7 +180,7 @@ export function useViews(collection: Collection, reviewRevision: number, addTrac
       setProposedTitle(suggested || '');
       setFilters(updated);
       resetPage();
-    }
+    } else if (suggested) setProposedTitle(suggested);
   }
   function addView() {
     if (!state.trackers.length) {

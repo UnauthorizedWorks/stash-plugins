@@ -24,26 +24,29 @@ export function FilterBar({
   source,
   open,
   apply,
+  action,
   disabled,
 }: {
   rules: FilterRule[];
   source: FilterSource;
   open: (key?: string) => void;
   apply: (rules: FilterRule[]) => void;
+  action?: { label: string; run: () => void };
   disabled: boolean;
 }) {
   const ref = useRef(null);
   const [limit, setLimit] = useState(0);
   const labels = rules.map((r) => ruleText(source.fields.find((f) => f.key === r.field) || nativeField, r));
-  const size = JSON.stringify([source.scope, labels]);
+  const size = JSON.stringify([source.scope, labels, action?.label]);
   // Measure every chip offscreen, including those currently collapsed into +N.
   useLayoutEffect(() => {
     const el = ref.current;
     const measure = () => {
       const [trigger, ...chips] = Array.from(el.querySelector('.vf-measure').children) as HTMLElement[];
+      const actionWidth = action ? chips.pop()!.offsetWidth + 6 : 0;
       const more = chips.pop()!.offsetWidth;
       const fixed = source.scope ? chips.shift()!.offsetWidth + 6 : 0;
-      let used = trigger.offsetWidth + fixed,
+      let used = trigger.offsetWidth + fixed + actionWidth,
         n = 0;
       for (const chip of chips) {
         used += chip.offsetWidth + 6;
@@ -110,6 +113,17 @@ export function FilterBar({
           onClick={() => open()}
         >
           {'+' + (measure ? rules.length : rules.length - n)}
+        </button>
+      ),
+      action && (
+        <button
+          type="button"
+          key="action"
+          className="vf-btn vf-primary vf-filter-action"
+          disabled={disabled}
+          onClick={action.run}
+        >
+          {action.label}
         </button>
       ),
     ];

@@ -164,15 +164,101 @@ test('focused Undo stops at entry and review remembers visited neighbors after U
   assert.deepEqual([...t.startVisit('middle').touched], ['middle']);
 });
 
-test('tier URLs retain rank links and only apply to global boards', () => {
+test('matching and full tier share ranks, drop anchors and review scope', () => {
+  const { board, focus, tiers } = fixture(100);
+  const matches = new Set(['10', '80', 'd']);
+  const narrow = t.scoreRows(focus, matches);
+  const full = t.scoreRows(focus, matches, true);
+  assert.equal(narrow.count, 2);
+  assert.equal(full.count, 2);
+  assert.deepEqual(
+    Array.from(narrow.tiers, (tier) => tier.low),
+    [88, 82],
+  );
+  assert.deepEqual(Object.values(narrow.positions).flat(), [9, 79]);
+  assert.equal(full.tiers.length, 10);
+  const positions = full.positions['score-85'];
+  const drop = t.scoreDrop(focus, positions, 79, positions.indexOf(49));
+  assert.equal(drop.move.anchor, '50');
+  assert.equal(drop.to, 49);
+  const rows = t.moveRows(board.rows, drop.move);
+  assert.equal(rows.middle[49], '80');
+  assert.equal(rows.middle[50], '50');
+  const review = t.proposals({ ...board, rows }, matches, 'view', [tiers[1]]);
+  assert.deepEqual(
+    Array.from(review, ({ id, value }) => [id, value]),
+    [
+      ['10', 88],
+      ['80', 85],
+    ],
+  );
+  const down = t.adjacentDrop(board, focus, 79, false);
+  const moved = t.moveRows(board.rows, down.move);
+  const both = t.proposals({ ...board, rows: moved }, matches, 'view', tiers.slice(1));
+  assert.deepEqual(
+    Array.from(both, ({ id }) => id),
+    ['10', '80', 'd'],
+  );
+});
+
+test('scope changes can anchor to a match outside the mounted window', () => {
+  const { groups } = fixture(100);
+  const grid = t.layout(groups.tiers, groups.rows, 60, 120, 0, 60);
+  const matches = new Set(['10', '80']);
+  assert.equal(t.nearestMatch(grid, matches, 60, 4800), '80');
+  assert.equal(t.nearestMatch(grid, matches, 60, 60), '10');
+  assert.equal(t.nearestMatch(grid, new Set(), 60, 60), undefined);
+});
+
+test('outside-list tiles allow preview but cannot start a drag', () => {
+  const ui = app(undefined, { createElement: (type, props) => ({ type, props }) });
+  let preview;
+  const { props } = ui.BoardTile({
+    id: '50',
+    item: { title: 'Fifty' },
+    outsideList: true,
+    estimate: '8.5',
+    rank: 50,
+    show: (p) => (preview = p),
+  });
+  assert.equal(props.draggable, false);
+  let blocked = false;
+  props.onDragStart({ preventDefault: () => (blocked = true) });
+  assert.ok(blocked);
+  props.onClick({ currentTarget: { getBoundingClientRect: () => ({}) } });
+  assert.equal(preview.id, '50');
+});
+
+test('tier URLs retain rank links, filters and edit sources on every board', () => {
   for (const kind of ['scenes', 'performers', 'studios']) {
     for (const view of ['all', 'a'.repeat(32), 'draft']) {
-      const url = new URL(t.viewPath(kind, view), 'https://stash.test');
+      const edited = 'a'.repeat(32);
+      const url = new URL(t.viewPath(kind, view, { q: 'Orbit' }, edited), 'https://stash.test');
       url.searchParams.set('tier', 'middle');
       if (view !== 'draft') url.hash = 'item=12';
       const selection = t.readView(url);
-      assert.equal(selection.tier, view === 'all' ? 'middle' : undefined);
-      if (view !== 'draft') assert.equal(selection.target, '12');
+      assert.equal(selection.tier, 'middle');
+      if (view === 'draft') {
+        assert.equal(selection.edited, edited);
+        assert.equal(selection.filters.q, 'Orbit');
+      } else assert.equal(selection.target, '12');
     }
   }
+});
+
+test('entering and leaving a tier keeps the draft guard active for other navigation', () => {
+  const ui = app(undefined, { useEffect: (effect) => effect(), useRef: (current) => ({ current }) });
+  let guard;
+  let prompts = 0;
+  const location = { pathname: '/scenes/draft', hash: '#filters=test' };
+  const history = { location, block: (fn) => (guard = fn) };
+  ui.useViewGuard(history, true, () => prompts++);
+  const tier = { ...location, search: '?tier=A' };
+  assert.equal(guard(tier, 'PUSH'), undefined);
+  history.location = tier;
+  assert.equal(guard(location, 'POP'), undefined);
+  assert.equal(prompts, 0);
+  assert.equal(guard({ ...tier, hash: '#filters=other' }, 'POP'), false);
+  assert.equal(guard({ ...tier, pathname: '/scenes' }, 'PUSH'), false);
+  assert.equal(prompts, 2);
 });

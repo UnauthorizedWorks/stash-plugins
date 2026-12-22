@@ -18,13 +18,15 @@ export function tierFocus(board: Ranking, tier: Tier) {
 export type TierFocus = ReturnType<typeof tierFocus>;
 
 // These labels exist only in the grid. Scores and moves always use the real tier.
-export function scoreRows({ tier, ids, high }: TierFocus, visible: Set<string>) {
+export function scoreRows({ tier, ids, high }: TierFocus, visible: Set<string>, full = false) {
   const tiers: Tier[] = [],
     rows: Rows = {},
     positions: Record<string, number[]> = {};
   let count = 0;
   ids.forEach((id, index) => {
-    if (!visible.has(id)) return;
+    // Full tier adds reference tiles without expanding the list's membership.
+    if (visible.has(id)) count++;
+    else if (!full) return;
     const value = rating(high, tier.low, index, ids.length);
     const key = 'score-' + value;
     if (!rows[key]) {
@@ -34,7 +36,6 @@ export function scoreRows({ tier, ids, high }: TierFocus, visible: Set<string>) 
     }
     rows[key].push(id);
     positions[key].push(index);
-    count++;
   });
   return { tiers, rows, positions, count };
 }
@@ -55,7 +56,7 @@ export function scoreDrop(focus: TierFocus, positions: number[], from: number, g
   const firstGap = from < positions[0] ? 1 : 0;
   const lastGap = from > positions[last] ? last : positions.length;
   const slot = Math.max(firstGap, Math.min(gap, lastGap));
-  // A missing Stash record can separate two visible neighbors. Keep a drop
+  // Filtered or missing records can separate visible neighbors. Keep a drop
   // beside the source a no-op, and snap to the actual first item at the edge.
   const after = slot > last || positions[slot - 1] === from || (firstGap === 1 && slot === 1);
   const anchor = positions[after ? slot - 1 : slot];

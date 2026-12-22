@@ -90,8 +90,11 @@ export function FilterEditor({
   const valid = ready && !incomplete;
   const suggestion = ready ? shortViewName(source.suggest(normalized.filter(Boolean))) : '';
   const name = customName ?? suggestion;
-  const changed = valid && filterIdentity(normalized) !== filterIdentity(rules);
-  const offer = !create && changed && !!suggestion && currentName !== suggestion;
+  const offer =
+    !create &&
+    valid &&
+    !!suggestion &&
+    (currentName ? currentName !== suggestion : filterIdentity(normalized) !== filterIdentity(rules));
   const canSubmit = valid && !busy && (!create || !!name.trim());
   const previewKey = valid ? JSON.stringify(normalized) : '';
   useEffect(() => {

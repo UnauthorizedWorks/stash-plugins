@@ -34,8 +34,10 @@ export function useTierViews(
   const names = useNativeLabels(activeFilters.base);
   const rules = useMemo(() => boardRules(kind, activeFilters, names), [kind, activeFilters, names]);
   const [proposedTitle, setProposedTitle] = useState(history.location.state?.proposedTitle || '');
-  const dirty =
+  const filtersChanged =
     !!editing && !saved && filterIdentity(rules) !== filterIdentity(boardRules(kind, editing.filters));
+  const nameChanged = !!editing && !!proposedTitle && proposedTitle !== editing.name;
+  const dirty = filtersChanged || nameChanged;
   const [leaving, setLeaving] = useState(null);
   const proceed = useViewGuard(history, dirty, (resume) => setLeaving(() => resume));
   useUnloadWarning(saving || dirty);
@@ -115,12 +117,15 @@ export function useTierViews(
       setFocused('');
       setDialog('new-' + group);
     };
-    if (dirty)
-      setLeaving(
-        () => () =>
-          proceed(() => history.replace(viewPath(kind, editing.id), { libraryPath: path, newList: group })),
-      );
-    else start();
+    if (!dirty) return start();
+    setLeaving(() => () => {
+      if (saved) {
+        resetTitle();
+        start();
+      } else {
+        proceed(() => history.replace(viewPath(kind, editing.id), { libraryPath: path, newList: group }));
+      }
+    });
   }
   useEffect(() => {
     const group = history.location.state?.newList;
@@ -174,6 +179,7 @@ export function useTierViews(
   });
   function applyRules(next: FilterRule[], suggested?: string) {
     if (filterIdentity(next) === filterIdentity(rules)) {
+      if (suggested) setProposedTitle(suggested);
       close();
       return;
     }
@@ -193,13 +199,14 @@ export function useTierViews(
       proceed(() =>
         history[view === 'draft' ? 'replace' : 'push'](target, {
           libraryPath: path,
-          ...(suggested && !same && { proposedTitle: suggested }),
+          ...(suggested && { proposedTitle: suggested }),
           ...(view !== 'draft' && !same && { orderFrom: view }),
         }),
       );
   }
-  const update = async (stay = false) =>
-    !!(await manage(
+  async function update(stay = false) {
+    if (saved) return !!(await manage('renameView', { id: editing.id, name: proposedTitle }));
+    return !!(await manage(
       'saveView',
       {
         id: editing.id,
@@ -209,10 +216,18 @@ export function useTierViews(
       },
       stay,
     ));
+  }
   const saveAs = () => {
     setError('');
     setDialog('save');
   };
+  function filterAction() {
+    if (dirty) {
+      const label = filtersChanged ? (nameChanged ? 'Save changes' : 'Save filters') : 'Save name';
+      return { label, run: () => update() };
+    }
+    if (!editing && view === 'draft' && rules.length) return { label: 'Save as tier list…', run: saveAs };
+  }
   const items = editing
     ? [
         { label: 'Save as…', run: saveAs, disabled: locked },
@@ -220,7 +235,9 @@ export function useTierViews(
           ? [
               {
                 label: 'Revert changes',
-                run: () => proceed(() => history.replace(viewPath(kind, editing.id), { libraryPath: path })),
+                run: saved
+                  ? resetTitle
+                  : () => proceed(() => history.replace(viewPath(kind, editing.id), { libraryPath: path })),
                 disabled: locked,
               },
             ]
@@ -255,7 +272,7 @@ export function useTierViews(
     items,
     manage,
     update,
-    saveAs,
+    filterAction: filterAction(),
     leaving,
     cancelLeave: () => setLeaving(null),
   };

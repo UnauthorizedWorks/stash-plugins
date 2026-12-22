@@ -14,10 +14,43 @@
   font-weight: 600;
   color: var(--uw-text);
 }
+.tm-board-tools {
+  display: flex;
+  align-items: center;
+  flex: 1 1 250px;
+  min-width: 0;
+  gap: 12px;
+}
 .tm-stats input[type='range'] {
   width: 75px;
-  margin: 0;
+  margin: 0 0 0 auto;
   accent-color: var(--uw-accent);
+}
+.tm-placement-status {
+  flex: 0 0 55px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.tm-placement-status > span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+  color: var(--uw-success);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tm-placement-status > span {
+    animation: tm-saved 2200ms ease-out forwards;
+  }
+  @keyframes tm-saved {
+    0%,
+    85% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+    }
+  }
 }
 .tm-jump-rows,
 .tm-board {
@@ -29,7 +62,6 @@
 }
 .tm-jumps {
   display: flex;
-  flex: 1;
   min-width: 0;
   gap: 4px;
   justify-content: flex-start;
@@ -43,6 +75,42 @@
 .tm-score-stats > span:first-child {
   flex: 0 0 88px;
   white-space: nowrap;
+}
+.tm-filtered-stats > span:first-child {
+  flex: 0 1 130px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tm-tier-scope {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--uw-raised);
+  box-shadow: inset 0 0 0 1px var(--uw-line);
+}
+.tm-tier-scope button {
+  padding: 4px 9px;
+  font-size: 12px;
+  line-height: 1.3;
+  font-weight: 600;
+  color: var(--uw-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+.tm-tier-scope button:hover {
+  color: var(--uw-text);
+  background: var(--uw-hover);
+}
+.tm-tier-scope button[aria-pressed='true'] {
+  color: var(--uw-text);
+  background: var(--uw-selected);
+  box-shadow: inset 0 0 0 1px var(--uw-selected-line);
+}
+.tm-tier-scope button:focus-visible {
+  outline: 2px solid var(--uw-accent);
 }
 .tm-score-stats .tm-jumps > button {
   max-width: 24%;
@@ -189,6 +257,13 @@
 .tm-tile:is(:hover, :focus-visible, [aria-expanded='true']) {
   outline: 2px solid white;
   outline-offset: -2px;
+}
+.tm-tile.tm-outside-list {
+  cursor: pointer;
+  opacity: 0.38;
+}
+.tm-outside-list:is(:hover, :focus-visible, [aria-expanded='true'], .tm-shifting) {
+  opacity: 0.8;
 }
 .tm-tile.tm-highlight::after {
   content: '';

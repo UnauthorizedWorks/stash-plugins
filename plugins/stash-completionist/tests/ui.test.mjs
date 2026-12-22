@@ -774,6 +774,23 @@ test('Add view creates in the current folder and opens without waiting for count
   assert.equal(app.find(app.render(),n=>n.type?.name==='FilterEditor'),undefined);
 });
 
+test('a suggested title alone can be applied, reverted and saved on a view', () => {
+  const app = interactiveApp({ savedView: savedFixture, filters: savedFixture.filters });
+  const { rules, source } = app.bar();
+  const title = source.suggest(rules);
+  app.bar().apply(rules, title);
+  assert.equal(app.browser().config.pageTitle, title);
+  assert.ok(app.find(app.render(), n => n.props?.className === 'vf-unsaved'));
+  const menu = app.find(app.render(), n => n.type?.name === 'ActionsMenu');
+  menu.props.items.find(i => i.label === 'Revert changes').run();
+  assert.equal(app.browser().config.pageTitle, savedFixture.name);
+  app.bar().apply(rules, title);
+  assert.equal(app.calls.length, 0);
+  app.find(app.render(), n => n.type === 'button' && n.children[0] === 'Save').props.onClick();
+  assert.equal(app.calls[0].args.id, savedFixture.id);
+  assert.equal(app.calls[0].args.name, title);
+});
+
 test('accepting a new title stages it with filter changes and revert restores both',()=>{
   const app=interactiveApp({savedView:savedFixture,filters:savedFixture.filters});
   const rules=[{field:'title',op:'INCLUDES',value:'Festival'}];

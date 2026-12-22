@@ -10,12 +10,13 @@ export function useBoardGrid(
   dragging: string,
   { dim, size }: BoardViewport,
   focus?: TierFocus,
+  full = false,
 ) {
   // Retain original positions for scoring, but calculate only mounted tiles.
   // A move preserves the arrays of untouched tiers.
   const projected = useMemo(() => new WeakMap(), [visible]);
   const { tiers, rows, positions, count } = useMemo(() => {
-    if (focus) return scoreRows(focus, visible);
+    if (focus) return scoreRows(focus, visible, full);
     const rows: Rows = {},
       positions: Record<string, number[]> = {};
     let count = 0;
@@ -38,7 +39,7 @@ export function useBoardGrid(
       count += ids.length;
     }
     return { tiers: board.tiers, rows, positions, count };
-  }, [board.rows, board.tiers, projected, focus, visible]);
+  }, [board.rows, board.tiers, projected, focus, visible, full]);
   const lifted = useMemo(() => {
     if (!dragging) return;
     for (const tier in rows) {

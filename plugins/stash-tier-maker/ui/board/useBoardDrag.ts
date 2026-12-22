@@ -18,7 +18,7 @@ function locate(e: DragEvent, row: GridRow, size: number) {
 }
 
 export function destination(p: Placement) {
-  return '#' + (p.to + 1).toLocaleString() + ' · ' + score(p.value);
+  return '#' + (p.to + 1).toLocaleString() + ' (' + score(p.value) + ')';
 }
 
 export function useBoardDrag(
@@ -104,7 +104,7 @@ export function useBoardDrag(
       const same = p.move.tier === focus.tier.id;
       if (same && p.to === from) return;
       const tier = board.tiers.find((t) => t.id === p.move.tier);
-      setResult({ item: id, text: (same ? '' : 'Moved to ' + tier.name + ' · ') + destination(p) });
+      setResult({ item: id, text: (same ? '' : 'Moved to ' + tier.name + ' ') + destination(p) });
       act('move', p.move);
     } else if (row && typeof row !== 'string') {
       const slot = locate(e, row, size),

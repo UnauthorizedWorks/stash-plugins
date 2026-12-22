@@ -1,3 +1,26 @@
+.tm-list-kinds {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+.tm-list-kinds .vf-btn {
+  flex-direction: column;
+  gap: 9px;
+  padding: 16px 4px;
+}
+.tm-list-kinds svg {
+  color: var(--uw-accent);
+}
+@container (max-width: 360px) {
+  .tm-list-kinds {
+    grid-template-columns: 1fr;
+  }
+  .tm-list-kinds .vf-btn {
+    flex-direction: row;
+    justify-content: flex-start;
+    padding: 10px 14px;
+  }
+}
 .tm-error {
   padding: 8px 15px;
   display: flex;

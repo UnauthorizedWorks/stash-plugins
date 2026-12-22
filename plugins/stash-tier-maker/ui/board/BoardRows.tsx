@@ -11,6 +11,7 @@ import type { useBoardGrid } from './useBoardGrid';
 type RowProps = Pick<BoardProps, 'focus' | 'enter' | 'board' | 'busy'> &
   Pick<ReturnType<typeof useBoardGrid>, 'grid' | 'positions'> & {
     size: number;
+    matches?: Set<string>;
     actions: ReturnType<typeof useBoardDrag>;
     jumpState: string;
     preview?: string;
@@ -20,6 +21,7 @@ type RowProps = Pick<BoardProps, 'focus' | 'enter' | 'board' | 'busy'> &
 
 export function BoardRows({
   board,
+  matches,
   focus,
   enter,
   busy,
@@ -45,9 +47,11 @@ export function BoardRows({
     const Label = open ? 'button' : 'div';
     const rankRange =
       focus &&
-      '#' +
-        (indexes[0] + 1).toLocaleString() +
-        (ids.length > 1 ? '–' + (indexes.at(-1) + 1).toLocaleString() : '');
+      (indexes.at(-1) - indexes[0] + 1 !== ids.length
+        ? ids.length.toLocaleString() + ' matches'
+        : '#' +
+          (indexes[0] + 1).toLocaleString() +
+          (ids.length > 1 ? '–' + (indexes.at(-1) + 1).toLocaleString() : ''));
     const title = focus
       ? 'Proposed rating ' + tier.name + ', ' + rankRange
       : (open ? 'Rank within ' : '') + tier.name + ', ' + range;
@@ -102,6 +106,7 @@ export function BoardRows({
                 size={size}
                 estimate={estimate}
                 rank={focus ? position + 1 : undefined}
+                outsideList={matches && !matches.has(id)}
                 change={change}
                 lifted={dragging === id}
                 highlighted={jumpState === id || result?.item === id}

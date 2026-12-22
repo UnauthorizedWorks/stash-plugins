@@ -1,5 +1,6 @@
 import { useThemeRef } from '@shared/theme';
-import { FilterBar, FilterEditor, LeaveDialog, NameDialog, ViewActions } from '@shared/filters';
+import { FilterBar, FilterEditor, LeaveDialog, NameDialog } from '@shared/filters';
+import { ActionsMenu } from '@shared/filters/ActionsMenu';
 import {
   Breadcrumbs,
   EditableTitle,
@@ -18,6 +19,7 @@ import { label } from './model';
 import { Ratings } from './ratings/Ratings';
 import { boardFilters } from './views/boardFilters';
 import { boardSource } from './views/boardSource';
+import { NewTierListButton } from './views/NewTierListButton';
 import { suggestedTitle } from './views/suggestedTitle';
 import { useTierViews } from './views/useTierViews';
 
@@ -44,6 +46,7 @@ export function Workspace(props: SessionOptions) {
     readOnly,
     opening,
     saving,
+    placementStatus,
     editing,
     activeFilters,
   } = session;
@@ -63,7 +66,7 @@ export function Workspace(props: SessionOptions) {
     items,
     manage,
     update,
-    saveAs,
+    filterAction,
     leaving,
     cancelLeave,
   } = useTierViews(props, session);
@@ -72,13 +75,7 @@ export function Workspace(props: SessionOptions) {
     <LibrarySidebar browser={browser}>
       {!home && (
         <div className="lb-footer">
-          <ActionButton
-            title="New tier list"
-            glyph="Plus"
-            className="tm-new"
-            disabled={locked}
-            onClick={() => createView(kind)}
-          />
+          <NewTierListButton disabled={locked} create={createView} />
         </div>
       )}
     </LibrarySidebar>
@@ -168,17 +165,8 @@ export function Workspace(props: SessionOptions) {
               </h1>
             </div>
           )}
-          {saving && <small role="status">Saving…</small>}
-          {!focus && (
-            <ViewActions
-              dirty={dirty}
-              saved={!!editing}
-              locked={locked}
-              save={() => (editing ? update() : saveAs())}
-              items={items}
-              id="tm-view-actions"
-            />
-          )}
+          {!focus && dirty && <small className="vf-unsaved">Unsaved</small>}
+          {!focus && !!items.length && <ActionsMenu items={items} id="tm-view-actions" />}
           <ActionButton title="Refresh board" glyph="Sync" disabled={locked} compact onClick={reload} />
           <ActionButton
             title="Undo"
@@ -213,6 +201,7 @@ export function Workspace(props: SessionOptions) {
               rules={rules}
               open={showFilters}
               apply={applyRules}
+              action={filterAction}
               disabled={locked}
             />
           </div>
@@ -232,6 +221,7 @@ export function Workspace(props: SessionOptions) {
               kind + '-' + view + (focus?.tier.id || '')
             }
             target={!focus && props.selection.target}
+            filtered={view !== 'all'}
             focus={focus}
             enter={enter}
             kind={kind}
@@ -241,6 +231,7 @@ export function Workspace(props: SessionOptions) {
             busy={readOnly}
             opening={opening}
             saving={saving}
+            placementStatus={placementStatus}
             act={act}
             showFilters={() => showFilters()}
           />
@@ -288,6 +279,7 @@ export function Workspace(props: SessionOptions) {
           board={board}
           eligible={eligible}
           review={review}
+          filtered={view !== 'all'}
           close={close}
         />
       )}

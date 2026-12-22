@@ -5,7 +5,7 @@ import { WRITE_BATCH, preview, proposals, writeRatings } from './changes';
 import { useUnloadWarning } from '@shared/hooks';
 import { createElement, Fragment, useEffect, useMemo, useRef, useState } from '@shared/stash';
 
-export function Ratings({ kind, board, eligible, review, close }: any) {
+export function Ratings({ kind, board, eligible, review, filtered, close }: any) {
   const [scope, setScope] = useState('view'),
     [overwrite, setOverwrite] = useState(true);
   const [data, setData] = useState(null),
@@ -107,7 +107,8 @@ export function Ratings({ kind, board, eligible, review, close }: any) {
               [
                 'view',
                 review
-                  ? (review.length === 1 ? 'Tier ' : 'Tiers ') + review.map((t: Tier) => t.name).join(', ')
+                  ? (filtered ? 'Matching items in ' : review.length === 1 ? 'Tier ' : 'Tiers ') +
+                    review.map((t: Tier) => t.name).join(', ')
                   : 'Current tier list',
               ],
               ['all', 'All ranked ' + kind],

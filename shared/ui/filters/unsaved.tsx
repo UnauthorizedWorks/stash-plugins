@@ -19,8 +19,10 @@ export function useViewGuard(history: any, dirty: boolean, prompt: (resume: () =
     return history.block((dest: any, action: string) => {
       if (allowing.current) return;
       if (pluginId === 'stash-completionist' && action === 'POP' && dest.pathname === PATH) return;
+      // Tier Maker keeps the same draft mounted when entering or leaving a
+      // tier. The filter and edit source live in the hash, not the query.
       if (
-        action === 'REPLACE' &&
+        (action === 'REPLACE' || pluginId === 'stash-tier-maker') &&
         dest.pathname === history.location.pathname &&
         dest.hash === history.location.hash
       )

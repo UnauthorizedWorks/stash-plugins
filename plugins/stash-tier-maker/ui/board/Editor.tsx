@@ -36,10 +36,6 @@ export function Editor({ board, save, close }: any) {
   }
   return (
     <Modal title="Edit tiers" close={close} wide>
-      <p>
-        Add a tier above any row to split its range. Reordering keeps each card in its named tier. Saving
-        clears move history.
-      </p>
       {tiers.map((t: Tier, i: number) => {
         const high = i ? tiers[i - 1].low - 1 : 100;
         return (

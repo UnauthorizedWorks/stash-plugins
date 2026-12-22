@@ -35,7 +35,8 @@ export function useBoardSession({ selection, home, history, library, setLibrary 
     [error, setError] = useState(''),
     [opening, setOpening] = useState(true),
     [busy, setBusy] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [write, setWrite] = useState<'idle' | 'placing' | 'advancing' | 'saved'>('idle');
+  const saving = write === 'placing' || write === 'advancing';
   const [attempt, retry] = useState(0);
   const confirmed = useRef(null),
     sequence = useRef(0),
@@ -54,7 +55,7 @@ export function useBoardSession({ selection, home, history, library, setLibrary 
     epoch.current++;
     setBoard(confirmed.current);
     confirmed.current = null;
-    setSaving(false);
+    setWrite('idle');
     setBusy(false);
     close();
     report(e);
@@ -64,6 +65,7 @@ export function useBoardSession({ selection, home, history, library, setLibrary 
     const { signal } = controller;
     const run = epoch.current;
     setOpening(true);
+    setWrite('idle');
     setError('');
     setBoard(null);
     confirmed.current = null;
@@ -140,6 +142,11 @@ export function useBoardSession({ selection, home, history, library, setLibrary 
       });
     return () => controller.abort();
   }, [attempt]);
+  useEffect(() => {
+    if (write !== 'saved') return;
+    const timer = setTimeout(() => setWrite((current) => (current === 'saved' ? 'idle' : current)), 2200);
+    return () => clearTimeout(timer);
+  }, [write]);
   function optimistic(b: any, m: Move) {
     const hand = b.hand.filter((id: string) => id !== m.item);
     if (!m.tier) hand.unshift(m.item);
@@ -152,9 +159,9 @@ export function useBoardSession({ selection, home, history, library, setLibrary 
       run = epoch.current;
     setError('');
     if (advance) {
-      // Show the prefetched hand now. The normal draw still rechecks Stash
-      // and serializes any new drags behind its revision check.
-      setSaving(true);
+      // Show the prefetched hand now, keeping any queued placement pending
+      // until the draw finishes its revision check.
+      setWrite((current) => (current === 'placing' ? current : 'advancing'));
       setBoard((b: any) => ({
         ...b,
         hand: b.upcoming,
@@ -164,9 +171,12 @@ export function useBoardSession({ selection, home, history, library, setLibrary 
         back: b.hand.length ? 'batch' : b.back,
       }));
     } else if (op === 'move') {
-      setSaving(true);
+      setWrite('placing');
       setBoard((b: any) => optimistic(b, args));
-    } else setBusy(true);
+    } else {
+      setWrite('idle');
+      setBusy(true);
+    }
     pendingWrites = pendingWrites
       .then(async () => {
         if (run !== epoch.current) return;
@@ -201,7 +211,7 @@ export function useBoardSession({ selection, home, history, library, setLibrary 
           );
           setDialog('');
           setBusy(false);
-          setSaving(false);
+          setWrite((current) => (data.move || (advance && current === 'placing') ? 'saved' : 'idle'));
         }
       })
       .catch(stopWrites);
@@ -225,6 +235,7 @@ export function useBoardSession({ selection, home, history, library, setLibrary 
     readOnly,
     opening,
     saving,
+    placementStatus: write === 'advancing' ? 'idle' : write,
     saved,
     editing,
     activeFilters,

@@ -1,5 +1,7 @@
 import '../ui';
 export { Workspace } from '../ui/Workspace';
+export { NewTierListButton } from '../ui/views/NewTierListButton';
+export { useTierViews } from '../ui/views/useTierViews';
 export { Board } from '../ui/board/Board';
 export { BoardRows } from '../ui/board/BoardRows';
 export { BoardTile } from '../ui/board/BoardTile';
@@ -36,3 +38,5 @@ export { CandidateTray } from '../ui/board/CandidateTray';
 export { ActionButton, SortDirection } from '../ui/controls';
 export { tierFocus, scoreRows, scoreDrop, adjacentDrop, changedScore } from '../ui/board/scoreRows';
 export { startVisit } from '../ui/board/useTierFocus';
+export { nearestMatch } from '../ui/board/TierScope';
+export { useViewGuard } from '@shared/filters/unsaved';

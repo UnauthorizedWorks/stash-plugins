@@ -449,6 +449,42 @@ test('filter dropdowns stay anchored and fit the visible viewport above a mobile
   }
 });
 
+test('saved filters offer a differing name immediately and require opt-in to apply it', () => {
+  for (const slug of ['completionist', 'tier-maker']) {
+    let cursor, applied;
+    const state = [];
+    const ui = load(slug, new Map(), undefined, {
+      useLayoutEffect() {},
+      useState(initial) {
+        const i = cursor++;
+        return [state[i] ?? initial, (value) => { state[i] = value; }];
+      },
+    });
+    const source = {
+      fields: [{ key: 'title', label: 'Title', type: 'text' }],
+      suggest: () => 'Festival scenes',
+    };
+    const rules = [{ field: 'title', op: 'INCLUDES', value: 'Festival' }];
+    function render(currentName) {
+      cursor = 0;
+      return ui.FilterEditor({ source, rules, currentName, apply: (...args) => { applied = args; } });
+    }
+    const offers = (tree) => elements(tree, (n) => n.props?.className === 'vf-suggestion');
+    const apply = (tree) => elements(tree, (n) => n.children?.[0] === 'Apply')[0].props.onClick();
+    assert.equal(offers(render('Festival scenes')).length, 0);
+    assert.equal(offers(render(undefined)).length, 0);
+    const editor = render('My picks');
+    const [checkbox] = elements(offers(editor)[0], (n) => n.props?.type === 'checkbox');
+    assert.equal(checkbox.props.checked, false);
+    apply(editor);
+    assert.equal(applied[1], undefined);
+    checkbox.props.onChange({ target: { checked: true } });
+    apply(render('My picks'));
+    assert.equal(applied[1], 'Festival scenes');
+    assert.deepEqual(structuredClone(applied[0]), rules);
+  }
+});
+
 test('entity chips open one floating picker and Escape leaves the draft intact',()=>{
   for(const slug of ['completionist','tier-maker']){
     const fields=['performer','studio','tag'].map(key=>({key,label:key,type:'entity'}));

@@ -29,7 +29,10 @@ test('the home route reads the library without matching candidates or opening a 
   assert.ok(saved);
   assert.deepEqual(calls, [{op:'library',kind:'scenes',view:'',snapshot:false}]);
 });
-async function openingBoard(rows, open) {
+function boardReply(data) {
+  return { ok: true, json: async () => ({ data: { runPluginOperation: data } }) };
+}
+async function openingBoard(rows, open, moves = []) {
   const snapshot = { tiers: [{id: 'S'}], rows, hand: ['2'], rev: 3, generation: 5 };
   const pool = Promise.withResolvers(), next = Promise.withResolvers(), requests = [], slots = [];
   let index, effect, rendered;
@@ -38,11 +41,12 @@ async function openingBoard(rows, open) {
     if (!args) return pool.promise;
     requests.push(args);
     if (args.op === 'next') return next.promise;
+    if (args.op === 'move' && moves.length) return moves.shift().promise;
     if (args.op === 'open' && open) return open.promise;
     const data = args.op === 'library' ? { views: [], orders: {}, snapshot }
       : args.op === 'move' ? { move: args, rev: args.rev + 1, generation: args.generation + 1, hand: [] }
       : { rev: 4, generation: 7, hand: [], remaining: 1, upcoming: ['3'], skipped: 0 };
-    return {ok: true, json: async () => ({data: {runPluginOperation: data}})};
+    return boardReply(data);
   }, {
     useState(initial) {
       const i = index++;
@@ -73,6 +77,7 @@ test('All scenes renders a resumable board and saves a drag before matching fini
   assert.deepEqual([...early.visible], ['2', '1']);
   early.act('move', {item: '2', tier: 'S'});
   const saved = await render();
+  assert.equal(saved.placementStatus, 'saved');
   assert.deepEqual([...saved.board.rows.S], ['1', '2']);
   assert.deepEqual(requests.map(a => a.op), ['library', 'move']);
   pool.resolve({ok: true, json: async () => ({data: {findScenes: {count: 3, scenes: ['1','2','3'].map(id => ({id}))}}})});
@@ -87,12 +92,51 @@ test('All scenes renders a resumable board and saves a drag before matching fini
   assert.deepEqual([...preview.board.hand], ['3']);
   assert.equal(preview.board.remaining, 0);
   assert.equal(preview.saving, true);
+  assert.equal(preview.placementStatus, 'idle');
   assert.equal(preview.busy, false);
   next.resolve({ok: true, json: async () => ({data: {runPluginOperation: {error: 'Newer revision'}}})});
   const rollback = await render();
   assert.equal(rollback.board.hand.length, 0);
   assert.equal(rollback.board.remaining, 1);
   assert.equal(rollback.busy, true);
+  assert.equal(rollback.placementStatus, 'idle');
+  cleanup();
+});
+test('only the final confirmed placement shows Saved, and a failed drag clears it', async () => {
+  const first = Promise.withResolvers(), last = Promise.withResolvers(), failed = Promise.withResolvers();
+  const { render, cleanup, requests } = await openingBoard({ S: ['1'], A: [] }, null, [first, last, failed]);
+  const board = await render();
+  assert.equal(board.placementStatus, 'idle');
+  board.act('move', { item: '2', tier: 'S' });
+  board.act('move', { item: '1', tier: 'A' });
+  assert.equal((await render()).placementStatus, 'placing');
+  first.resolve(boardReply({ move: requests[1], rev: 4, generation: 6 }));
+  assert.equal((await render()).placementStatus, 'placing');
+  last.resolve(boardReply({ move: requests[2], rev: 5, generation: 7 }));
+  const confirmed = await render();
+  assert.equal(confirmed.placementStatus, 'saved');
+  confirmed.act('move', { item: '2', tier: 'A' });
+  assert.equal((await render()).placementStatus, 'placing');
+  failed.resolve(boardReply({ error: 'Newer revision' }));
+  const rollback = await render();
+  assert.equal(rollback.placementStatus, 'idle');
+  assert.deepEqual([...rollback.board.rows.S], ['2']);
+  cleanup();
+});
+test('drawing the next batch during a move keeps the placement pending through the revision check', async () => {
+  const move = Promise.withResolvers();
+  const { render, cleanup, requests, pool, next } = await openingBoard({ S: ['1'], A: [] }, null, [move]);
+  const scenes = [{ id: '1' }, { id: '3' }];
+  pool.resolve({ ok: true, json: async () => ({ data: { findScenes: { count: 2, scenes } } }) });
+  const board = await render();
+  board.act('move', { item: '1', tier: 'A' });
+  (await render()).act('next', {});
+  move.resolve(boardReply({ move: requests[2], rev: 5, generation: 8 }));
+  const drawing = await render();
+  assert.equal(requests[3].op, 'next');
+  assert.equal(drawing.placementStatus, 'placing');
+  next.resolve(boardReply({ hand: ['3'], remaining: 0, rev: 6, generation: 8 }));
+  assert.equal((await render()).placementStatus, 'saved');
   cleanup();
 });
 test('a drag queued during deletion verification uses the refreshed rows and revision', async () => {

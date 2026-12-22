@@ -63,10 +63,11 @@ export function readView({
     .replace(/\/$/, '')
     .split('/');
   if (!isKind(kind) || rest.length) return null;
+  const tier = new URLSearchParams(search).get('tier');
+  const focus = tier ? { tier } : {};
   if (view === 'all' || savedId.test(view)) {
     const target = /^#item=([1-9]\d{0,18})$/.exec(hash)?.[1];
-    const tier = view === 'all' && new URLSearchParams(search).get('tier');
-    return { kind, view, filters: {}, target, ...(tier && { tier }) };
+    return { kind, view, filters: {}, target, ...focus };
   }
   if (view !== 'draft') return null;
   try {
@@ -78,7 +79,7 @@ export function readView({
       filterKey(filters).length <= 200000 &&
       (!edited || savedId.test(edited))
     )
-      return { kind, view, filters, edited };
+      return { kind, view, filters, edited, ...focus };
   } catch {}
   return null;
 }

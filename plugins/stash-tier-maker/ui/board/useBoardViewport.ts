@@ -50,7 +50,8 @@ export function useBoardViewport(entry: string, tiers: Tier[], focused = false) 
     }
   });
   const [dim, setDim] = useState({ w: 800, h: 0, top: 0, bottom: 0 }),
-    [closed, setClosed] = useState(!!start.closed);
+    [closed, setClosed] = useState(!!start.closed),
+    [full, setFull] = useState(!!start.full);
   const [size, setSize] = useState(() =>
     Number.isInteger(start.size) && start.size >= 50 && start.size <= 136
       ? start.size
@@ -58,7 +59,7 @@ export function useBoardViewport(entry: string, tiers: Tier[], focused = false) 
   );
   const display = useRef(null);
   const visited = useRef<string>(start.visited);
-  display.current = { size, closed, dock };
+  display.current = { size, closed, dock, full };
   const labelWidth = focused ? 12 : Math.max(...tiers.map((t: Tier) => t.name.length)) + 2;
   useLayoutEffect(() => {
     const el = pane.current;
@@ -125,6 +126,8 @@ export function useBoardViewport(entry: string, tiers: Tier[], focused = false) 
     changeDock,
     closed,
     setClosed,
+    full,
+    setFull,
     dim,
     size,
     setSize,

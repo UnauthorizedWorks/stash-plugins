@@ -50,7 +50,7 @@ export function useTierFocus(
     leave,
     act,
     review,
-    enter: selection.view === 'all' && !focus ? changeTier : undefined,
+    enter: focus ? undefined : changeTier,
     canUndo: !!board?.undo && (!focus || visit.canUndo()),
   };
 }
