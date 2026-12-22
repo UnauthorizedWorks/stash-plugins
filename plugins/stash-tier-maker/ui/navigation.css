@@ -60,3 +60,14 @@
     gap: 0;
   }
 }
+
+.tm-head .tm-title.tm-focus-title {
+  flex: 1 1 0;
+  min-width: 44px;
+}
+.tm-focus-title small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

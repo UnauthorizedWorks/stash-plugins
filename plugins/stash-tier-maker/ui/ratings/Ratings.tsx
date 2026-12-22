@@ -1,11 +1,11 @@
 import { ActionButton } from '../controls';
 import { Modal } from '../Modal';
-import { errorText, label, score } from '../model';
+import { errorText, label, score, type Tier } from '../model';
 import { WRITE_BATCH, preview, proposals, writeRatings } from './changes';
 import { useUnloadWarning } from '@shared/hooks';
 import { createElement, Fragment, useEffect, useMemo, useRef, useState } from '@shared/stash';
 
-export function Ratings({ kind, board, eligible, close }: any) {
+export function Ratings({ kind, board, eligible, review, close }: any) {
   const [scope, setScope] = useState('view'),
     [overwrite, setOverwrite] = useState(true);
   const [data, setData] = useState(null),
@@ -26,7 +26,7 @@ export function Ratings({ kind, board, eligible, close }: any) {
     setData(null);
     setPage(0);
     setError('');
-    preview(kind, proposals(board, eligible, scope), c.signal)
+    preview(kind, proposals(board, eligible, scope, review), c.signal)
       .then((result) => {
         if (!c.signal.aborted) setData(result);
       })
@@ -104,7 +104,12 @@ export function Ratings({ kind, board, eligible, close }: any) {
             aria-label="Apply scope"
           >
             {[
-              ['view', 'Current tier list'],
+              [
+                'view',
+                review
+                  ? (review.length === 1 ? 'Tier ' : 'Tiers ') + review.map((t: Tier) => t.name).join(', ')
+                  : 'Current tier list',
+              ],
               ['all', 'All ranked ' + kind],
             ].map(([id, text]) => (
               <option key={id} value={id}>

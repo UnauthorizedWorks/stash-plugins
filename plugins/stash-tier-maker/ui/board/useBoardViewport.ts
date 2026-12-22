@@ -3,7 +3,7 @@ import type { Tier } from '../model';
 
 export type BoardViewport = ReturnType<typeof useBoardViewport>;
 
-export function useBoardViewport(entry: string, tiers: Tier[]) {
+export function useBoardViewport(entry: string, tiers: Tier[], focused = false) {
   const area = useRef<HTMLDivElement>(null);
   const pane = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
@@ -41,13 +41,13 @@ export function useBoardViewport(entry: string, tiers: Tier[]) {
   const display = useRef(null);
   const visited = useRef<string>(start.visited);
   display.current = { size, closed, dock };
-  const labelWidth = Math.max(...tiers.map((t: Tier) => t.name.length)) + 2;
+  const labelWidth = focused ? 12 : Math.max(...tiers.map((t: Tier) => t.name.length)) + 2;
   useLayoutEffect(() => {
     const el = pane.current;
     const measure = () => {
       setCanDock(area.current.clientWidth >= 540);
       setDim({
-        w: el.querySelector('.tm-cells').getBoundingClientRect().width,
+        w: el.querySelector('.tm-cells')?.getBoundingClientRect().width ?? el.clientWidth,
         h: el.clientHeight,
         y: el.scrollTop,
       });
@@ -71,6 +71,7 @@ export function useBoardViewport(entry: string, tiers: Tier[]) {
   useLayoutEffect(() => {
     if (!dim.h) return;
     const el = pane.current;
+    const tray = strip.current;
     el.scrollTop = start.top || 0;
     if (strip.current && (!start.dock || start.dock === dock)) {
       strip.current.scrollLeft = start.left || 0;
@@ -84,8 +85,8 @@ export function useBoardViewport(entry: string, tiers: Tier[]) {
             ...display.current,
             visited: visited.current,
             top: el.scrollTop,
-            left: strip.current?.scrollLeft || 0,
-            stripTop: strip.current?.scrollTop || 0,
+            left: tray?.scrollLeft || 0,
+            stripTop: tray?.scrollTop || 0,
           }),
         );
       } catch {}

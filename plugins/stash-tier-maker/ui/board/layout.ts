@@ -9,9 +9,10 @@ export function layout(
   top: number,
   size: number,
   drag?: { tier: string; i: number },
+  offset = 0,
 ) {
   const columns = Math.max(1, Math.floor(cellsWidth / size));
-  let y = 0;
+  let y = offset;
   return tiers.map((tier) => {
     const ids = rows[tier.id],
       lines = Math.max(1, Math.ceil(ids.length / columns));

@@ -145,7 +145,7 @@ export function useBoardSession({ selection, home, history, library, setLibrary 
     if (!m.tier) hand.unshift(m.item);
     return { ...b, hand, rows: moveRows(b.rows, m) };
   }
-  function commit(op: string, args: any) {
+  function commit(op: string, args: any, onSaved?: (op: string, move: Move) => void) {
     const advance = op === 'next' && board.upcoming?.length;
     if (readOnly || !confirmed.current || (op !== 'move' && (opening || (saving && !advance)))) return;
     const ticket = ++sequence.current,
@@ -191,6 +191,7 @@ export function useBoardSession({ selection, home, history, library, setLibrary 
         } else if (data.move) data.rows = moveRows(base.rows, data.move);
         const result = { ...base, ...data };
         confirmed.current = result;
+        if (data.move) onSaved?.(op, data.move);
         if (pool) setMatches(pool);
         if (ticket === sequence.current) {
           // The server confirmed our last optimistic move. Keep the rendered rows.
@@ -204,6 +205,7 @@ export function useBoardSession({ selection, home, history, library, setLibrary 
   }
   return {
     board,
+    attempt,
     eligible,
     playTimes: matches.playTimes,
     commit,

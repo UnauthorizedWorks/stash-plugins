@@ -8,10 +8,11 @@ import {
   LibraryPane,
   LibrarySidebar,
 } from '@shared/browser';
-import { createElement } from '@shared/stash';
+import { createElement, Fragment } from '@shared/stash';
 import { Board } from './board/Board';
 import { Editor } from './board/Editor';
 import { useBoardSession, type SessionOptions } from './board/useBoardSession';
+import { useTierFocus } from './board/useTierFocus';
 import { ActionButton, icon } from './controls';
 import { label } from './model';
 import { Ratings } from './ratings/Ratings';
@@ -33,7 +34,6 @@ export function Workspace(props: SessionOptions) {
     board,
     eligible,
     playTimes,
-    commit,
     reload,
     dialog,
     setDialog,
@@ -67,6 +67,7 @@ export function Workspace(props: SessionOptions) {
     leaving,
     cancelLeave,
   } = useTierViews(props, session);
+  const { focus, enter, leave, act, review, canUndo } = useTierFocus(props, session);
   const sidebar = (
     <LibrarySidebar browser={browser}>
       {!home && (
@@ -135,52 +136,66 @@ export function Workspace(props: SessionOptions) {
           {browser.hidden && (
             <LibraryButton title="Library home" glyph="home" onClick={() => browser.navigate(path)} />
           )}
-          <div className="tm-title">
-            {editing?.folder ? (
-              <Breadcrumbs
-                browser={browser}
-                group={browser.config.groups.find((g) => g.id === kind)!}
-                id={editing.folder}
-              />
-            ) : (
-              <small>{kind}</small>
-            )}
-            <h1 title={title}>
-              {editing ? (
-                <EditableTitle
-                  title={title}
-                  locked={locked}
-                  rename={(name: string) => manage('renameView', { id: editing.id, name })}
+          {focus ? (
+            <>
+              <ActionButton title={title} glyph="ChevronLeft" onClick={leave} compact />
+              <div className="tm-title tm-focus-title">
+                <small>{title}</small>
+                <h1 title={focus.tier.name}>{focus.tier.name}</h1>
+              </div>
+            </>
+          ) : (
+            <div className="tm-title">
+              {editing?.folder ? (
+                <Breadcrumbs
+                  browser={browser}
+                  group={browser.config.groups.find((g) => g.id === kind)!}
+                  id={editing.folder}
                 />
               ) : (
-                title
+                <small>{kind}</small>
               )}
-            </h1>
-          </div>
+              <h1 title={title}>
+                {editing ? (
+                  <EditableTitle
+                    title={title}
+                    locked={locked}
+                    rename={(name: string) => manage('renameView', { id: editing.id, name })}
+                  />
+                ) : (
+                  title
+                )}
+              </h1>
+            </div>
+          )}
           {saving && <small role="status">Saving…</small>}
-          <ViewActions
-            dirty={dirty}
-            saved={!!editing}
-            locked={locked}
-            save={() => (editing ? update() : saveAs())}
-            items={items}
-            id="tm-view-actions"
-          />
+          {!focus && (
+            <ViewActions
+              dirty={dirty}
+              saved={!!editing}
+              locked={locked}
+              save={() => (editing ? update() : saveAs())}
+              items={items}
+              id="tm-view-actions"
+            />
+          )}
           <ActionButton title="Refresh board" glyph="Sync" disabled={locked} compact onClick={reload} />
           <ActionButton
             title="Undo"
             glyph="Undo"
-            disabled={disabled || !board?.undo}
+            disabled={disabled || !canUndo}
             compact="adaptive"
-            onClick={() => commit('undo', {})}
+            onClick={() => act('undo', {})}
           />
-          <ActionButton
-            title="Edit tiers"
-            glyph="SlidersH"
-            disabled={disabled}
-            compact="adaptive"
-            onClick={() => setDialog('tiers')}
-          />
+          {!focus && (
+            <ActionButton
+              title="Edit tiers"
+              glyph="SlidersH"
+              disabled={disabled}
+              compact="adaptive"
+              onClick={() => setDialog('tiers')}
+            />
+          )}
           <ActionButton
             title="Review ratings…"
             glyph="Eye"
@@ -191,9 +206,17 @@ export function Workspace(props: SessionOptions) {
             onClick={() => setDialog('ratings')}
           />
         </header>
-        <div className="tm-filters">
-          <FilterBar source={source} rules={rules} open={showFilters} apply={applyRules} disabled={locked} />
-        </div>
+        {!focus && (
+          <div className="tm-filters">
+            <FilterBar
+              source={source}
+              rules={rules}
+              open={showFilters}
+              apply={applyRules}
+              disabled={locked}
+            />
+          </div>
+        )}
         {error && (
           <div className="tm-error" role="alert">
             {error}
@@ -202,13 +225,15 @@ export function Workspace(props: SessionOptions) {
         )}
         {board ? (
           <Board
-            key={kind + view}
+            key={kind + view + (focus?.tier.id || '')}
             entry={
               history.location.key ||
               (props.selection.target && (window as any).navigation?.currentEntry?.key) ||
-              kind + '-' + view
+              kind + '-' + view + (focus?.tier.id || '')
             }
-            target={props.selection.target}
+            target={!focus && props.selection.target}
+            focus={focus}
+            enter={enter}
             kind={kind}
             board={board}
             visible={eligible}
@@ -216,7 +241,7 @@ export function Workspace(props: SessionOptions) {
             busy={readOnly}
             opening={opening}
             saving={saving}
-            act={commit}
+            act={act}
             showFilters={() => showFilters()}
           />
         ) : (
@@ -254,10 +279,17 @@ export function Workspace(props: SessionOptions) {
         />
       )}
       {dialog === 'tiers' && board && (
-        <Editor board={board} close={close} save={(a: any) => commit('configure', a)} />
+        <Editor board={board} close={close} save={(a: any) => act('configure', a)} />
       )}
       {dialog === 'ratings' && board && (
-        <Ratings kind={kind} board={board} eligible={eligible} close={close} />
+        <Ratings
+          key={focus?.tier.id || 'board'}
+          kind={kind}
+          board={board}
+          eligible={eligible}
+          review={review}
+          close={close}
+        />
       )}
     </div>
   );

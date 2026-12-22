@@ -4,7 +4,14 @@ import { filterKey } from './filterKey';
 import { genderLabels } from './genders';
 import { PATH } from '@shared/stash';
 
-export type Selection = { kind: Kind; view: string; filters: any; edited?: string; target?: string };
+export type Selection = {
+  kind: Kind;
+  view: string;
+  filters: any;
+  edited?: string;
+  target?: string;
+  tier?: string;
+};
 const savedId = /^[a-f0-9]{32}$/;
 
 export function viewPath(kind: Kind, view = 'all', filters: any = {}, edited?: string) {
@@ -42,7 +49,15 @@ function validFilters(f: any, kind: Kind) {
   );
 }
 
-export function readView({ pathname, hash }: { pathname: string; hash: string }): Selection | null {
+export function readView({
+  pathname,
+  hash,
+  search,
+}: {
+  pathname: string;
+  hash: string;
+  search?: string;
+}): Selection | null {
   const [kind, view = 'all', ...rest] = pathname
     .slice(PATH.length + 1)
     .replace(/\/$/, '')
@@ -50,7 +65,8 @@ export function readView({ pathname, hash }: { pathname: string; hash: string })
   if ((kind !== 'scenes' && kind !== 'performers') || rest.length) return null;
   if (view === 'all' || savedId.test(view)) {
     const target = /^#item=([1-9]\d{0,18})$/.exec(hash)?.[1];
-    return { kind, view, filters: {}, target };
+    const tier = view === 'all' && new URLSearchParams(search).get('tier');
+    return { kind, view, filters: {}, target, ...(tier && { tier }) };
   }
   if (view !== 'draft') return null;
   try {

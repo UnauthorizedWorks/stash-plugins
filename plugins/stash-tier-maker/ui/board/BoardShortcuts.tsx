@@ -1,0 +1,59 @@
+import { createElement } from '@shared/stash';
+import type { Tier } from '../model';
+import { contrast, type layout } from './layout';
+import { stripHeight, type TierFocus } from './scoreRows';
+import type { useBoardDrag } from './useBoardDrag';
+
+type Drag = ReturnType<typeof useBoardDrag>;
+
+export function BoardShortcuts({
+  grid,
+  focus,
+  dragging,
+  actions,
+}: {
+  grid: ReturnType<typeof layout>;
+  focus?: TierFocus;
+  dragging: string;
+  actions: Drag;
+}) {
+  function button(tier: Tier, top: number | 'end', key: string, arrow = '') {
+    return (
+      <button
+        key={key}
+        type="button"
+        style={{ background: tier.color, color: contrast(tier.color) }}
+        onClick={() => actions.jump(top)}
+        title={'Jump to ' + tier.name}
+        onDragEnter={() => {
+          if (dragging) actions.jump(top);
+        }}
+      >
+        {arrow}
+        {tier.name}
+      </button>
+    );
+  }
+  return (
+    <div className="tm-jumps">
+      {focus?.above && button(focus.above, 0, 'above', '↑ ')}
+      <div className="tm-jump-rows">{grid.map((row) => button(row.tier, row.y, row.tier.id))}</div>
+      {focus?.below && button(focus.below, 'end', 'below', '↓ ')}
+    </div>
+  );
+}
+
+export function TierStrip({ tier, edge, actions }: { tier: Tier; edge: 'above' | 'below'; actions: Drag }) {
+  const text = (edge === 'above' ? '↑ Move to bottom of ' : '↓ Move to top of ') + tier.name;
+  return (
+    <div
+      className={'tm-tier-strip' + (actions.mark?.key === edge ? ' tm-strip-over' : '')}
+      style={{ height: stripHeight, background: tier.color, color: contrast(tier.color) }}
+      title={text}
+      onDragOver={(e) => actions.over(e, edge)}
+      onDrop={(e) => actions.drop(e, edge)}
+    >
+      {text}
+    </div>
+  );
+}

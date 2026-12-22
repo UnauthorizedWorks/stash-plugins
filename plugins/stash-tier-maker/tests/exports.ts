@@ -1,6 +1,7 @@
 import '../ui';
 export { Workspace } from '../ui/Workspace';
 export { Board } from '../ui/board/Board';
+export { BoardRows } from '../ui/board/BoardRows';
 export { useItems, withPerformerPlays } from '../ui/board/useItems';
 export { pickerPage, loadStudios } from '../ui/views/pickers';
 export { searchStudios } from '@shared/filters/studios';
@@ -31,3 +32,5 @@ export { sidebarCollapsed, foldedFolders } from '@shared/browser/settings';
 export * from '../../../tests/browser';
 export { CandidateTray } from '../ui/board/CandidateTray';
 export { ActionButton, SortDirection } from '../ui/controls';
+export { tierFocus, scoreRows, scoreDrop, adjacentDrop, changedScore } from '../ui/board/scoreRows';
+export { startVisit } from '../ui/board/useTierFocus';

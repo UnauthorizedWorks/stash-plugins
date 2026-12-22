@@ -3,9 +3,10 @@ import { rating, tierHigh } from '../board/moves';
 import { errorText, titleOf, type Kind, type Tier } from '../model';
 import { gql } from '@shared/requests';
 
-export function proposals(board: any, eligible: Set<string>, scope: string) {
+export function proposals(board: any, eligible: Set<string>, scope: string, review?: Tier[]) {
   const out: any[] = [];
   board.tiers.forEach((tier: Tier, i: number) => {
+    if (scope !== 'all' && review && !review.some((t) => t.id === tier.id)) return;
     const ids = board.rows[tier.id],
       high = tierHigh(board.tiers, i);
     ids.forEach((id: string, j: number) => {

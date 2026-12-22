@@ -287,8 +287,9 @@ test('both boards have adjoining draggable tiles that open the native card on cl
   for (const kind of ['scenes', 'performers']) {
     let preview;
     const tiles = [], ranges = [], estimates = [];
-    const { Board, stashCard } = app(undefined, {
+    const { Board, BoardRows, stashCard } = app(undefined, {
       createElement(type, props, ...children) {
+        if (type === BoardRows) return type(props);
         if (props?.className === 'tm-tile') tiles.push(props);
         if (props?.className === 'tm-range') ranges.push(children[0]);
         if (props?.className === 'tm-estimate') estimates.push(children.at(-1));
