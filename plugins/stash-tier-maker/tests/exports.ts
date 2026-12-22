@@ -2,6 +2,7 @@ import '../ui';
 export { Workspace } from '../ui/Workspace';
 export { Board } from '../ui/board/Board';
 export { BoardRows } from '../ui/board/BoardRows';
+export { BoardTile } from '../ui/board/BoardTile';
 export { useItems, withPerformerPlays } from '../ui/board/useItems';
 export { pickerPage, loadStudios } from '../ui/views/pickers';
 export { searchStudios } from '@shared/filters/studios';

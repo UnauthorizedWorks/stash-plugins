@@ -52,10 +52,11 @@ export function useBoardViewport(entry: string, tiers: Tier[], focused = false) 
         y: el.scrollTop,
       });
     };
-    // Overscan covers at least 50px even at the smallest tile size.
+    // The grid mounts two extra lines on each side. Move the window by
+    // one tile height, keeping at least one line ready in either direction.
     const scroll = () => {
       const y = el.scrollTop;
-      setDim((d: any) => (Math.abs(y - d.y) < 50 ? d : { ...d, y }));
+      setDim((d: any) => (Math.abs(y - d.y) < display.current.size ? d : { ...d, y }));
     };
     const observer = new ResizeObserver(measure);
     observer.observe(el);

@@ -304,13 +304,52 @@ test('native cards open beside their tiles and stay within the viewport', () => 
     { left: 402, top: 72 },
   );
 });
+test('moving the drag marker and scrolling reuse unchanged ranked tiles', () => {
+  const renders = [];
+  const { BoardRows } = app(undefined, {
+    // Model React.memo's shallow comparison for each keyed tile.
+    memo(render) {
+      const cache = new Map();
+      return props => {
+        const prev = cache.get(props.key);
+        if (prev && Object.keys(props).length === Object.keys(prev).length &&
+            Object.keys(props).every(key => Object.is(props[key], prev[key]))) return;
+        cache.set(props.key, props);
+        return render(props);
+      };
+    },
+    createElement(type, props) {
+      if (typeof type === 'function') return type(props);
+      if (props?.className?.split(' ').includes('tm-tile')) renders.push(props.title);
+    },
+  });
+  const ids = Array.from({ length: 410 }, (_, i) => String(i + 1));
+  const tiers = [{id:'S', name:'S', color:'#ffeeff', low:90}];
+  const board = {tiers, rows: {S:ids}, remaining:0};
+  const records = new Map(ids.map(id => [id, {id, title:id}]));
+  const props = {board, positions:{S:ids.map((_, i) => i)}, size:90, show() {},
+    record:id => records.get(id), actions:{drag:{current:'1'}, dragging:'1', setDragging(){}}};
+  function render(slot, top = 0) {
+    const grid = t.layout(tiers, board.rows, 1800, 900, top, 90, {tier:'S',i:0});
+    BoardRows({...props, grid, actions:{...props.actions,mark:{key:'S',slot}}});
+    return renders.splice(0);
+  }
+  const initial = render(1);
+  assert.equal(initial.length, 240);
+  assert.equal(render(2).length, 0);
+  assert.deepEqual(render(3, 90), ids.slice(240, 260));
+  records.set('5', {id:'5',title:'Loaded title'});
+  assert.deepEqual(render(3, 90), ['Loaded title']);
+  props.preview = '8';
+  assert.deepEqual(render(3, 90), ['8']);
+});
 test('both boards have adjoining draggable tiles that open the native card on click', () => {
   for (const kind of ['scenes', 'performers']) {
     let preview;
     const tiles = [], ranges = [], estimates = [];
-    const { Board, BoardRows, stashCard } = app(undefined, {
+    const { Board, BoardRows, BoardTile, stashCard } = app(undefined, {
       createElement(type, props, ...children) {
-        if (type === BoardRows) return type(props);
+        if (type === BoardRows || type === BoardTile) return type(props);
         if (props?.className === 'tm-tile') tiles.push(props);
         if (props?.className === 'tm-range') ranges.push(children[0]);
         if (props?.className === 'tm-estimate') estimates.push(children.at(-1));

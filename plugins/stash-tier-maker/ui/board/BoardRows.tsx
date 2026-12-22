@@ -1,14 +1,14 @@
 import { createElement, Fragment } from '@shared/stash';
 import { icon } from '../controls';
-import { imageOf, score, titleOf } from '../model';
+import { score } from '../model';
+import { BoardTile, type Preview } from './BoardTile';
 import type { BoardProps } from './Board';
-import { contrast, dragProps, type layout } from './layout';
+import { contrast, type layout } from './layout';
 import { rating, tierHigh } from './moves';
 import { changedScore } from './scoreRows';
 import type { useBoardDrag } from './useBoardDrag';
 import type { useBoardGrid } from './useBoardGrid';
 
-export type Preview = { id: string; anchor: DOMRect };
 type RowProps = Pick<BoardProps, 'focus' | 'enter' | 'board' | 'busy'> &
   Pick<ReturnType<typeof useBoardGrid>, 'grid' | 'positions'> & {
     size: number;
@@ -35,46 +35,6 @@ export function BoardRows({
 }: RowProps) {
   const { mark, result, drag, dragging, setDragging } = actions;
   const pending = board.remaining == null;
-  function tile(id: string, i: number, columns: number, estimate: string, position: number, change?: number) {
-    const r = record(id),
-      title = titleOf(r, id),
-      src = imageOf(r);
-    return (
-      <button
-        key={id}
-        type="button"
-        title={title}
-        aria-label={title}
-        aria-description={(focus ? 'Rank ' + (position + 1) + ', ' : '') + 'Proposed rating ' + estimate}
-        aria-expanded={preview === id}
-        className={
-          'tm-tile' +
-          (dragging === id ? ' tm-lifted' : '') +
-          (jumpState === id || result?.item === id ? ' tm-highlight' : '') +
-          (change ? ' tm-shifting' : '')
-        }
-        style={{
-          width: size,
-          height: size,
-          left: (i % columns) * size,
-          top: Math.floor(i / columns) * size,
-        }}
-        onClick={(e) => show({ id, anchor: e.currentTarget.getBoundingClientRect() })}
-        {...dragProps(drag, id, setDragging, busy || (pending && (!r || r.missing)))}
-      >
-        {src ? <img src={src} alt={title} draggable={false} /> : <span>{r ? title : '…'}</span>}
-        {change && (
-          <span className="tm-shift" aria-hidden>
-            {'→ ' + score(change)}
-          </span>
-        )}
-        <span className="tm-estimate" aria-hidden>
-          {!focus && icon('Star')}
-          {focus ? '#' + (position + 1).toLocaleString() : estimate}
-        </span>
-      </button>
-    );
-  }
   function tierRow(row: ReturnType<typeof layout>[number], index: number) {
     const { tier, ids, columns, height, shown } = row;
     const high = focus ? focus.high : tierHigh(board.tiers, index);
@@ -135,7 +95,27 @@ export function BoardRows({
               : score(rating(high, tier.low, position, board.rows[tier.id].length));
             const change =
               focus && mark?.placement && changedScore(focus, mark.placement, position, tier.low);
-            return tile(id, i, columns, estimate, position, change);
+            const item = record(id);
+            return (
+              <BoardTile
+                key={id}
+                id={id}
+                item={item}
+                index={i}
+                columns={columns}
+                size={size}
+                estimate={estimate}
+                rank={focus ? position + 1 : undefined}
+                change={change}
+                lifted={dragging === id}
+                highlighted={jumpState === id || result?.item === id}
+                expanded={preview === id}
+                show={show}
+                drag={drag}
+                setDragging={setDragging}
+                disabled={busy || (pending && (!item || item.missing))}
+              />
+            );
           })}
           {on && (
             <div

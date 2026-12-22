@@ -146,6 +146,9 @@
   position: absolute;
 }
 .tm-tile {
+  /* Keep the image and its overlays together. Changing stacking order on
+     hover forces Chromium to repaint the surrounding thumbnails. */
+  contain: strict;
   padding: 0;
   border: 0;
   color: inherit;
@@ -157,6 +160,8 @@
   user-select: none;
 }
 .tm-tile img {
+  /* Inside the tile's own stacking context, keep the outline above the image. */
+  z-index: -1;
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -171,7 +176,6 @@
 .tm-tile:is(:hover, :focus-visible, [aria-expanded='true']) {
   outline: 2px solid white;
   outline-offset: -2px;
-  z-index: 1;
 }
 .tm-tile.tm-highlight::after {
   content: '';
@@ -294,7 +298,6 @@ button.tm-label strong svg {
 .tm-tile.tm-shifting {
   outline: 2px solid var(--uw-highlight);
   outline-offset: -2px;
-  z-index: 1;
 }
 .tm-shift {
   position: absolute;
