@@ -164,8 +164,8 @@ test('focused Undo stops at entry and review remembers visited neighbors after U
   assert.deepEqual([...t.startVisit('middle').touched], ['middle']);
 });
 
-test('tier URLs retain rank links and only apply to the two global boards', () => {
-  for (const kind of ['scenes', 'performers']) {
+test('tier URLs retain rank links and only apply to global boards', () => {
+  for (const kind of ['scenes', 'performers', 'studios']) {
     for (const view of ['all', 'a'.repeat(32), 'draft']) {
       const url = new URL(t.viewPath(kind, view), 'https://stash.test');
       url.searchParams.set('tier', 'middle');

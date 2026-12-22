@@ -12,7 +12,14 @@ function predicate(field: string, rule: any, column: Facts[string]): Test | unde
     if (modifier === 'IS_NULL') return (i) => column[i] === null;
     if (modifier === 'INCLUDES') return (i) => rule.value_list.includes(column[i]);
   }
-  if (field === 'filter_favorites') return (i) => !!column[i] === rule;
+  if (['filter_favorites', 'favorite', 'organized'].includes(field)) return (i) => !!column[i] === rule;
+  if (field === 'scene_count' || field === 'child_count') {
+    if (modifier === 'EQUALS') return (i) => column[i] === value;
+    if (modifier === 'NOT_EQUALS') return (i) => column[i] !== value;
+    if (modifier === 'LESS_THAN') return (i) => column[i] < value;
+    if (modifier === 'GREATER_THAN') return (i) => column[i] > value;
+    if (modifier === 'BETWEEN') return (i) => column[i] >= value && column[i] <= rule.value2;
+  }
   if (field === 'rating100') {
     if (modifier === 'IS_NULL') return (i) => column[i] === null;
     if (modifier === 'NOT_NULL') return (i) => column[i] !== null;
@@ -21,7 +28,7 @@ function predicate(field: string, rule: any, column: Facts[string]): Test | unde
     if (modifier === 'GREATER_THAN') return (i) => !!column[i];
     if (modifier === 'EQUALS') return (i) => !column[i];
   }
-  if (['studios', 'tags', 'performers'].includes(field)) {
+  if (['studios', 'parents', 'tags', 'performers'].includes(field)) {
     const wanted = new Set<string>(value.map(String));
     const excluded = new Set<string>((rule.excludes || []).map(String));
     return (i) => {

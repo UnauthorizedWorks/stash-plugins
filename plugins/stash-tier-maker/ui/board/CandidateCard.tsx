@@ -10,9 +10,10 @@ export function stashCard(
   width: number,
   zoomIndex: number,
 ) {
+  const image = imageOf(record);
   const fallback = (
-    <a href={'/' + kind + '/' + id} className="tm-card-fallback">
-      {imageOf(record) && <img src={imageOf(record)} alt="" />}
+    <a href={'/' + kind + '/' + id} className={'tm-card-fallback tm-card-' + kind}>
+      {image && <img src={image} alt="" />}
       {record ? titleOf(record, id) : 'Loading…'}
     </a>
   );
@@ -22,7 +23,7 @@ export function stashCard(
       <Native
         {...(kind === 'scenes'
           ? { scene: record, compact: false, zoomIndex, width }
-          : { performer: record, zoomIndex, cardWidth: width })}
+          : { [kind.slice(0, -1)]: record, zoomIndex, cardWidth: width })}
       />
     </Boundary>
   );
@@ -31,5 +32,5 @@ export function stashCard(
 // Candidate cards are expensive native components. A board scroll, drag marker
 // or saving indicator does not change their contents.
 export const CandidateCard = React.memo(function CandidateCard({ kind, id, record, Native }: any) {
-  return stashCard(kind, id, record, Native, kind === 'scenes' ? 238 : 172, 0);
+  return stashCard(kind, id, record, Native, kind === 'performers' ? 172 : 238, 0);
 });

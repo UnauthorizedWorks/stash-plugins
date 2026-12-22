@@ -27,7 +27,7 @@ function fixture({
       data = { runPluginOperation: { tier, rev: tier === placement.tier ? 6 : 7, count } };
     } else if (v.args?.op === 'revision') data = { runPluginOperation: { rev } };
     else if (v.ids) {
-      const key = kind === 'scenes' ? 'findScenes' : 'findPerformers';
+      const key = 'find' + kind[0].toUpperCase() + kind.slice(1);
       data = { [key]: { [kind]: [{ id: '22', rating100: current }] } };
     } else {
       writes.push(v);
@@ -42,7 +42,7 @@ function fixture({
 }
 
 test('detail ratings match Review ratings at the end of empty and populated custom tiers', async () => {
-  for (const kind of ['scenes', 'performers']) {
+  for (const kind of ['scenes', 'performers', 'studios']) {
     for (const count of [1, 2, 100]) {
       const { calls, writes, pick } = fixture({ kind, count, baseline: count === 1 ? null : 95 });
       const { next, value, warning } = await pick('next');

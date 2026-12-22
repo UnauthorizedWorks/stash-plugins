@@ -9,7 +9,7 @@ export const pickerPageSize = 25;
 
 // A page of name matches can separate children from their parents. Fetch just the
 // links and labels once per editor, then search the complete tree locally.
-export async function loadStudios(saved: any[], signal: AbortSignal) {
+export async function loadStudios(saved: any[], signal: AbortSignal, parentsOnly = false) {
   const items = [...saved]; // Keep saved IDs that are missing from Stash removable.
   for (let page = 1; ; page++) {
     const { findStudios } = await gql(
@@ -20,7 +20,18 @@ export async function loadStudios(saved: any[], signal: AbortSignal) {
     items.push(...findStudios.studios);
     if (!findStudios.studios.length || items.length - saved.length >= findStudios.count) break;
   }
-  return { tree: studioTree(items), totals: new Map(), page: 1 };
+  const totals = new Map<string, number>();
+  if (parentsOnly) {
+    for (const row of items) {
+      const parent = row.parent_studio?.id;
+      if (parent) totals.set(parent, (totals.get(parent) || 0) + 1);
+    }
+    // Each parent selects its direct children. Adding descendants to the
+    // selection would also include their children in the result.
+    const tree = studioTree(items.filter((row) => totals.has(row.id)));
+    return { tree: { ...tree, branch: (id: string) => [id] }, totals, page: 1 };
+  }
+  return { tree: studioTree(items), totals, page: 1 };
 }
 
 // The gender buttons narrow the picker only. They never alter the board's gender filter.
@@ -44,7 +55,7 @@ export async function pickerPage(
     vars.where = unset ? { ...where, OR: unset } : where;
   }
   const fields = entity === 'performer' ? 'gender disambiguation' : '';
-  const count = kind === 'scenes' ? 'scene_count' : 'performer_count';
+  const count = kind.slice(0, -1) + '_count';
   const query =
     'query($filter:FindFilterType!' +
     (vars.where ? ',$where:PerformerFilterType!' : '') +

@@ -87,3 +87,13 @@
   max-height: 160px;
   object-fit: cover;
 }
+.tm-card .studio-card-header {
+  height: 110px;
+}
+.tm-card-studios img,
+:is(.tm-card, .tm-tile-preview) .studio-card-image {
+  width: 100%;
+  max-width: 100%;
+  object-fit: contain;
+  height: 100%;
+}

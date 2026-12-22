@@ -15,6 +15,7 @@ COMMON_SORTS = {"o_counter", "play_count", "play_duration", "rating", "created_a
 SORTS = {
     "scenes": COMMON_SORTS | {"title", "date", "last_played_at"},
     "performers": COMMON_SORTS | {"name", "scenes_count"},
+    "studios": {"name", "scenes_count", "performer_count", "child_count", "o_counter", "rating", "created_at"},
 }
 DEFAULTS = [
     dict(id=name, name=name, color=color, low=low)
@@ -108,7 +109,7 @@ class Store:
             self.db.execute("BEGIN IMMEDIATE")
             if "parent" not in {row["name"] for row in self.db.execute("PRAGMA table_info(folders)")}:
                 self.db.execute("ALTER TABLE folders ADD COLUMN parent TEXT")
-            for kind in ("scenes", "performers"):
+            for kind in SORTS:
                 self.db.execute("INSERT OR IGNORE INTO boards VALUES (?,0,?,'[]')", (kind, encode(DEFAULTS)))
         self.lock = threading.Lock()
 
@@ -424,7 +425,7 @@ class Store:
 
     def dispatch(self, a, *, check=False, changes=None):
         kind, op = a["kind"], a["op"]
-        need(kind in ("scenes", "performers"), "Unknown board.")
+        need(isinstance(kind, str) and kind in SORTS, "Unknown board.")
         if op == "cardTiers":
             return self.card_tiers(kind, a.get("ids"))
         if op == "setTier":

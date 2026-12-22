@@ -25,6 +25,10 @@ class LibraryFixture(unittest.TestCase):
             INSERT INTO schema_migrations VALUES(86,0);
             CREATE TABLE scenes(id INTEGER PRIMARY KEY, studio_id INTEGER, rating INTEGER);
             CREATE TABLE performers(id INTEGER PRIMARY KEY, gender TEXT, favorite INTEGER, rating INTEGER);
+            CREATE TABLE studios(id INTEGER PRIMARY KEY, parent_id INTEGER, favorite INTEGER, organized INTEGER, rating INTEGER);
+            CREATE TABLE studios_tags(studio_id INTEGER, tag_id INTEGER);
+            INSERT INTO studios VALUES(8,NULL,1,0,80),(3,8,0,1,NULL),(7,8,0,1,40);
+            INSERT INTO studios_tags VALUES(3,11);
             CREATE TABLE performers_scenes(performer_id INTEGER, scene_id INTEGER);
             CREATE TABLE images(id INTEGER PRIMARY KEY, studio_id INTEGER, o_counter INTEGER);
             CREATE TABLE galleries(id INTEGER PRIMARY KEY, studio_id INTEGER);
@@ -50,6 +54,16 @@ class LibraryFixture(unittest.TestCase):
 
 
 class SnapshotTest(LibraryFixture):
+    def test_studio_snapshot_includes_direct_counts_and_omits_missing_studios(self):
+        filters = dict(studios=[dict(id='8')], tags=[dict(id='11')], rating='no',
+                       rules=[dict(field=k) for k in ('favorite', 'organized', 'child_count', 'scene_count')])
+        ctx = dict(ids=['3', '5', '8', '7'], views=[dict(filters=filters)])
+        result = ranks.snapshot(self.path, 'studios', ctx)
+        self.assertEqual(result['ids'], ['3', '8', '7'])
+        self.assertEqual(result['facts'], dict(parents=[8, None, 8], tags=['11', None, None],
+                         favorite=[0, 1, 0], organized=[1, 0, 1], rating100=[None, 80, 40],
+                         child_count=[0, 2, 0], scene_count=[1, 1, 0]))
+
     def test_bounded_id_only_lookup_preserves_order_and_omits_orphans(self):
         ids = [str(n) for n in range(1100, 0, -1)]
         context = dict(ids=ids, rev=3)

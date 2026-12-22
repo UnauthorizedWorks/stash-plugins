@@ -136,6 +136,7 @@ export function Board(props: BoardProps) {
       <div ref={area} className={'tm-workarea tm-' + dock + (side ? ' tm-side' : '')}>
         <div
           className="tm-board"
+          data-kind={kind}
           style={{ '--tm-label-width': labelWidth + 'ch' }}
           ref={pane}
           onDragLeave={(e) => {

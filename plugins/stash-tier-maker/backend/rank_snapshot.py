@@ -34,7 +34,7 @@ def database_path(conn):
 
 
 # Fixed SQL only. Return IDs and flags, never library names or media paths.
-# Counters are presence checks. Exact numeric comparisons stay with Stash.
+# Play and O counters are presence checks. Exact comparisons stay with Stash.
 SCENE = {
     "studios": "s.studio_id",
     "performers": "(SELECT group_concat(performer_id) FROM performers_scenes WHERE scene_id=s.id)",
@@ -60,6 +60,14 @@ PERFORMER = {
                     OR EXISTS(SELECT 1 FROM performers_images p JOIN images i
                     ON i.id=p.image_id WHERE p.performer_id=s.id AND i.o_counter>0)""",
 }
+STUDIO = {
+    "parents": "s.parent_id",
+    "tags": "(SELECT group_concat(tag_id) FROM studios_tags WHERE studio_id=s.id)",
+    "favorite": "s.favorite",
+    "organized": "s.organized",
+    "scene_count": "(SELECT count(*) FROM scenes WHERE studio_id=s.id)",
+}
+COLUMNS = {"scenes": SCENE, "performers": PERFORMER, "studios": STUDIO}
 
 
 def projection(kind, views):
@@ -74,22 +82,30 @@ def projection(kind, views):
             if f.get(key):
                 fields.add(field)
         fields.update(rule["field"] for rule in f.get("rules", []))
-    columns = SCENE if kind == "scenes" else PERFORMER
+    if kind == "studios" and "studios" in fields:
+        fields.add("parents")
+    columns = COLUMNS[kind]
     return {k: sql for k, sql in dict(columns, rating100="s.rating").items() if k in fields}
 
 
 def snapshot(path, kind, context):
     """Align compact columns with the board order, omitting deleted records."""
-    if kind not in ("scenes", "performers"):
+    if kind not in COLUMNS:
         raise ValueError("Invalid board")
     ids = context["ids"]
-    columns = projection(kind, context.get("views", []))
+    views = context.get("views", [])
+    columns = projection(kind, views)
+    children = None
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=0.1)) as db:
         db.execute("PRAGMA query_only=ON")
         db.execute("BEGIN")
         # Unsupported schemas fall back to the public API.
         if db.execute("SELECT version,dirty FROM schema_migrations").fetchone() != (86, 0):
             return context
+        # Stash has no index on parent_id. Count the children once for all lists.
+        if kind == "studios" and any(rule["field"] == "child_count" for view in views
+                                      for rule in view["filters"].get("rules", [])):
+            children = dict(db.execute("SELECT parent_id, count(*) FROM studios GROUP BY parent_id"))
         select = ", ".join(["s.id", *columns.values()])
         rows = {}
         for start in range(0, len(ids), 500):
@@ -99,6 +115,8 @@ def snapshot(path, kind, context):
             rows.update((str(row[0]), row[1:]) for row in db.execute(sql, batch))
     live = [key for key in ids if key in rows]
     facts = {field: [rows[key][i] for key in live] for i, field in enumerate(columns)}
+    if children is not None:
+        facts["child_count"] = [children.get(int(key), 0) for key in live]
     return dict(context, ids=live, facts=facts)
 
 

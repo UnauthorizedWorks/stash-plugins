@@ -5,6 +5,7 @@ import '@shared/browser/browser.css';
 import '@shared/filters/filters.css';
 import { importedPath, readView, viewPath } from './views/navigation';
 import { Workspace } from './Workspace';
+import { kinds } from './model';
 import { registerRanks } from './rankings/Details';
 import { registerCardTiers } from './rankings/TierBadge';
 import { register } from '@shared/register';
@@ -20,7 +21,7 @@ function App() {
   const home = path === PATH;
   if (home && new URLSearchParams(location.search).has('selection')) return <Redirect to={importedPath()} />;
   if (!selection && !home)
-    return <Redirect to={viewPath(path.startsWith(PATH + '/performers/') ? 'performers' : 'scenes')} />;
+    return <Redirect to={viewPath(kinds.find((k) => path.startsWith(PATH + '/' + k + '/')) ?? 'scenes')} />;
   return (
     <Workspace
       key={location.pathname + location.hash}

@@ -38,8 +38,9 @@ export function boardSource(kind: Kind): FilterSource {
         const data = await pickerPage(key, kind, q, hidden, page, signal);
         return { items: data.items, more: page * pickerPageSize < data.count };
       }
-      const result = cache.get('studios') || (await loadStudios([], signal));
-      cache.set('studios', result);
+      const cacheKey = kind === 'studios' ? 'parents' : 'studios';
+      const result = cache.get(cacheKey) || (await loadStudios([], signal, kind === 'studios'));
+      cache.set(cacheKey, result);
       const { tree, totals } = result;
       const matches = searchStudios(tree.rows, q),
         end = page * pickerPageSize;

@@ -27,7 +27,9 @@ export function TierPicker({ kind, item, rating100, placement, refresh }: Picker
     setRating(
       kind === 'scenes'
         ? node.closest('.scene-tabs')?.querySelector('.scene-toolbar-group')
-        : node.closest('.performer-head')?.querySelector('.quality-group'),
+        : node
+            .closest(kind === 'studios' ? '.studio-head' : '.performer-head')
+            ?.querySelector('.quality-group'),
     );
   }, [kind]);
 

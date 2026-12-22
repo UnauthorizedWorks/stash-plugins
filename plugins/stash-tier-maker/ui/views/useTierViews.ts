@@ -2,7 +2,7 @@ import { filterIdentity, ruleSummary, type FilterRule, useViewGuard } from '@sha
 import { libraryQuery, readLibraryPath, type LibraryPath, useLibraryBrowser } from '@shared/browser';
 import { PATH, useEffect, useMemo, useState } from '@shared/stash';
 import { rpc } from '../api';
-import { label, type Kind } from '../model';
+import { isKind, kinds, label, type Kind } from '../model';
 import { orderedRequest, type SessionOptions, type useBoardSession } from '../board/useBoardSession';
 import { boardFields, boardFilters, boardRules } from './boardFilters';
 import { boardSource } from './boardSource';
@@ -89,8 +89,8 @@ export function useTierViews(
     () => tierEntries(library, kind, editing?.id || view),
     [library, kind, view, editing?.id],
   );
-  const newKind = dialog === 'new-performers' ? 'performers' : dialog === 'new-scenes' ? 'scenes' : kind;
-  const creating = dialog.startsWith('new');
+  const newKind = kinds.find((k) => dialog === 'new-' + k) ?? kind;
+  const creating = dialog.startsWith('new-');
   const title =
     (editing && proposedTitle) ||
     editing?.name ||
@@ -124,7 +124,7 @@ export function useTierViews(
   }
   useEffect(() => {
     const group = history.location.state?.newList;
-    if (group === 'scenes' || group === 'performers') {
+    if (isKind(group)) {
       history.replace({ ...history.location, state: { libraryPath: path } });
       setDialog('new-' + group);
     }
@@ -137,10 +137,10 @@ export function useTierViews(
     entries,
     ready: !!library,
     locked,
-    groups: (['scenes', 'performers'] as Kind[]).map((k) => ({
+    groups: kinds.map((k) => ({
       id: k,
       label: label(k) + 's',
-      glyph: k === 'scenes' ? 'scene' : 'performer',
+      glyph: label(k).toLowerCase(),
       fixed: { id: 'all', group: k, name: 'All ' + k, active: kind === k && view === 'all' },
       createView: () => createView(k),
     })),

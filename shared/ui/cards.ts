@@ -11,7 +11,8 @@ export function useNativeCard(key: string) {
   const [ready, setReady] = useState(!!api.components?.[key]);
   useEffect(() => {
     let live = true;
-    const load = api.loadableComponents?.[key];
+    // Stash 0.32 exposes StudioCard via the lazy Studios module.
+    const load = api.loadableComponents?.[key] ?? (key === 'StudioCard' && api.loadableComponents?.Studios);
     if (load && api.utils?.loadComponents)
       Promise.resolve(api.utils.loadComponents([load]))
         .then(() => {

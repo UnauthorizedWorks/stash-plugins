@@ -18,7 +18,7 @@ export function previewPosition(anchor: DOMRect, width: number, height: number, 
 export function TilePreview({ kind, id, anchor, Native, setPreview }: any) {
   const ref = useRef(null);
   const item = useItems(kind, [id], true);
-  const width = kind === 'scenes' ? 340 : 240;
+  const width = kind === 'performers' ? 240 : 340;
   useLayoutEffect(() => {
     const el = ref.current;
     const stopTheme = watchTheme(el);

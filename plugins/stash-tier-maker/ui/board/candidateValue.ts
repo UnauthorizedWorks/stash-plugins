@@ -19,6 +19,10 @@ export function candidateValue(field: string, record: any, performerTime?: numbe
       return (record.o_counter ?? 0).toLocaleString();
     case 'scenes_count':
       return (record.scene_count ?? 0).toLocaleString();
+    case 'performer_count':
+      return (record.performer_count ?? 0).toLocaleString();
+    case 'child_count':
+      return (record.child_studios?.length ?? 0).toLocaleString();
     case 'rating':
       return record.rating100 == null ? 'Unrated' : score(record.rating100);
     case 'date':

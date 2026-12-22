@@ -32,6 +32,26 @@ class BoardTest(unittest.TestCase):
         self.kind, self.view = kind, view
         return self.call('open', ids=list(ids), signature=signature)
 
+    def test_upgrading_adds_an_independent_studio_board_with_shared_saved_placements(self):
+        for kind, tier in [('scenes', 'S'), ('performers', 'A')]:
+            self.call('setTier', kind=kind, item=1, tier=tier, rev=0)
+        with self.store.db:
+            self.store.db.execute("DELETE FROM boards WHERE kind='studios'")
+        self.store.db.close()
+        self.store = tiers.Store(self.path)
+        board = self.open([1, 2], kind='studios')
+        self.assertEqual((board['rev'], board['rows']['S']), (0, []))
+        folder = self.call('saveFolder', name='Networks')['id']
+        saved = self.call('saveView', name='Studios', folder=folder, filters={'q': 'North'})['id']
+        self.open([1], saved, 'studios', '{"q":"North"}')
+        self.call('move', item=1, tier='B')
+        self.assertEqual(self.open([1, 2], kind='studios')['rows']['B'], ['1'])
+        self.assertEqual(self.call('rankContext', item=1, includeLists=True)['views'][0]['id'], saved)
+        self.call('undo')
+        self.assertEqual(self.store.ordered('studios', 'B'), [])
+        self.assertEqual(self.store.ordered('scenes', 'S'), ['1'])
+        self.assertEqual(self.store.ordered('performers', 'A'), ['1'])
+
     def test_rank_context_is_read_only_and_scoped_to_placed_items(self):
         self.call('saveView', kind='performers', name='People', filters={})
         folder = self.call('saveFolder', name='Favourites')['id']
@@ -130,7 +150,7 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(self.call('cardTiers', ids=['1']), dict(tiers=[]))
 
     def test_detail_placement_appends_without_a_session_and_undo_restores_order(self):
-        for kind in ('scenes', 'performers'):
+        for kind in ('scenes', 'performers', 'studios'):
             self.kind = kind
             for rev, key in enumerate([3, 1, 2]):
                 result = self.call('setTier', item=key, tier='A', rev=rev)
@@ -205,7 +225,7 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(self.call('unskip', **current)['hand'][0], '1')
 
     def test_sizes_and_resume(self):
-        for kind,n in [('scenes',11310),('performers',3776),('scenes',50000)]:
+        for kind,n in [('scenes',11310),('performers',3776),('studios',1600),('scenes',50000)]:
             ids = range(1,n+1)
             view='draft' if n==50000 else 'all'
             board = self.open(ids,view,kind)
@@ -219,7 +239,7 @@ class BoardTest(unittest.TestCase):
 
     def test_upcoming_is_a_peek_and_survives_moves_skips_and_back(self):
         ids = list(range(1, 58))
-        for kind in ('scenes', 'performers'):
+        for kind in ('scenes', 'performers', 'studios'):
             for view, order in [('all', ''), ('draft', '-rating')]:
                 args = dict(ids=ids, signature='{}', order=order)
                 board = self.open(ids, view, kind)
@@ -257,7 +277,7 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(first['hand'], [])
         self.assertFalse(self.store.one('SELECT 1 FROM sessions'))
         ids = list(range(1, 10001))
-        for kind in ('scenes', 'performers'):
+        for kind in ('scenes', 'performers', 'studios'):
             self.open(ids, kind=kind)
             opts = dict(ids=ids, signature='{}', order='-rating')
             self.call('sort', **opts)
@@ -320,7 +340,7 @@ class BoardTest(unittest.TestCase):
         self.assertTrue(set(shuffled['hand']).issubset(waiting[25:]))
         self.assertEqual(self.open(ids), shuffled)
 
-    def test_play_time_order_persists_on_both_boards(self):
+    def test_play_time_order_persists_on_scene_and_performer_boards(self):
         ids = ['2', '3', '1']
         for kind in ('scenes', 'performers'):
             self.open(ids, kind=kind)

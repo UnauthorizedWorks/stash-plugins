@@ -22,7 +22,7 @@ test('the home route reads the library without matching candidates or opening a 
   const pane=tree.children[1].children.find(node=>node?.type?.name==='LibraryPane');
   const browser=pane.props.browser;
   assert.equal(browser.config.path.performers,'a');
-  assert.deepEqual(Array.from(browser.config.groups,g=>g.fixed.name),['All scenes','All performers']);
+  assert.deepEqual(Array.from(browser.config.groups,g=>g.fixed.name),['All scenes','All performers','All studios']);
   const cleanup=effect();
   await new Promise(setImmediate);
   cleanup();
@@ -375,8 +375,8 @@ test('moving the drag marker and scrolling reuse unchanged ranked tiles', () => 
   props.preview = '8';
   assert.deepEqual(render(3, 90), ['8']);
 });
-test('both boards have adjoining draggable tiles that open the native card on click', () => {
-  for (const kind of ['scenes', 'performers']) {
+test('all boards have adjoining draggable tiles that open the native card on click', () => {
+  for (const kind of ['scenes', 'performers', 'studios']) {
     let preview;
     const tiles = [], ranges = [], estimates = [];
     const { Board, BoardRows, BoardTile, stashCard } = app(undefined, {
@@ -412,7 +412,7 @@ test('both boards have adjoining draggable tiles that open the native card on cl
     const native = Symbol('Stash card');
     const card = stashCard(kind, preview.id, record, native, 240, 1).children[0];
     assert.equal(card.type, native);
-    assert.equal(card.props[kind === 'scenes' ? 'scene' : 'performer'], record);
+    assert.equal(card.props[kind.slice(0, -1)], record);
     assert.equal(card.props[kind === 'scenes' ? 'width' : 'cardWidth'], 240);
   }
 });
@@ -751,7 +751,7 @@ function ratingFixture({ kind = 'scenes', count = 43, partial = false, changeBoa
     if (v.args) data = { runPluginOperation: { rev } };
     else if (v.ids) {
       if (cancelAt === 'before') cancel.current = true;
-      const key = kind === 'scenes' ? 'findScenes' : 'findPerformers';
+      const key = 'find' + kind[0].toUpperCase() + kind.slice(1);
       reads.push(v.ids);
       data = { [key]: { [kind]: v.ids.filter(id => native.has(id))
         .map(id => ({ id, rating100: native.get(id) })).reverse() } };
@@ -772,8 +772,8 @@ function ratingFixture({ kind = 'scenes', count = 43, partial = false, changeBoa
   const run = () => app(request).writeRatings(kind, { rev: 1 }, changes, p => progress.push(p), cancel);
   return { changes, native, writes, reads, progress, run };
 }
-test('scene and performer batches verify by ID and group tied performer scores', async () => {
-  for (const kind of ['scenes', 'performers']) {
+test('rating batches verify by ID and group tied performer and studio scores', async () => {
+  for (const kind of ['scenes', 'performers', 'studios']) {
     const { run, changes, native, writes, reads, progress } = ratingFixture({ kind });
     const result = await run();
     assert.equal(result.saved, 43);
@@ -781,10 +781,10 @@ test('scene and performer batches verify by ID and group tied performer scores',
     assert.deepEqual(progress.map(p => p.saved), [20, 40, 43]);
     assert.deepEqual(reads.map(r => r.length), [20, 20, 20, 20, 3, 3]);
     for (const entry of changes) assert.equal(native.get(entry.id), entry.value);
-    if (kind === 'performers') {
+    if (kind !== 'scenes') {
       assert.equal(Object.keys(writes[0].v).length, 7);
       assert.deepEqual(writes[0].v.g0, { ids: ['1', '2', '3'], rating100: 100 });
-      assert.match(writes[0].query, /bulkPerformerUpdate/);
+      assert.match(writes[0].query, kind === 'studios' ? /bulkStudioUpdate/ : /bulkPerformerUpdate/);
     } else assert.match(writes[0].query, /scenesUpdate/);
   }
 });

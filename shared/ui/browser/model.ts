@@ -47,7 +47,7 @@ export function readLibraryPath(search: string) {
   const path: LibraryPath = {};
   if (!search) return path;
   const query = new URLSearchParams(search);
-  for (const key of ['saved', 'scenes', 'performers']) {
+  for (const key of ['saved', 'scenes', 'performers', 'studios']) {
     const id = query.get(key);
     if (id && /^[\w-]+$/.test(id)) path[key] = id;
   }

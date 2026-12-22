@@ -11,8 +11,12 @@ export async function rpc(args: any, signal?: AbortSignal) {
 export const sceneCard = sceneFields + ' created_at last_played_at';
 export const performerCard = `id name disambiguation image_path gender birthdate death_date favorite country rating100 created_at
   scene_count image_count gallery_count group_count o_counter tags{id name} urls stash_ids{endpoint stash_id}`;
+export const studioCard = `id name image_path favorite organized rating100 created_at
+  parent_studio{id name} child_studios{id} tags{id name}
+  scene_count image_count gallery_count group_count performer_count o_counter
+  scene_count_all:scene_count(depth:-1) performer_count_all:performer_count(depth:-1) o_counter_all:o_counter(depth:-1)`;
 export async function records(
-  kind: Kind | 'studios' | 'tags',
+  kind: Kind | 'tags',
   ids: string[],
   fields: string,
   signal?: AbortSignal,
@@ -42,6 +46,3 @@ export async function records(
     ];
   }
 }
-
-// Stash's performer play-count sort counts distinct play timestamps, including
-// when two scenes share a timestamp. Cache only the resulting count.

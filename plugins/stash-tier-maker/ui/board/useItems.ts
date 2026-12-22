@@ -1,7 +1,8 @@
-import { performerCard, records, sceneCard } from '../api';
+import { performerCard, records, sceneCard, studioCard } from '../api';
 import { errorText, imageOf, type Kind } from '../model';
 import { useEffect, useMemo, useState } from '@shared/stash';
 
+// Stash counts distinct play timestamps even when two scenes share a timestamp.
 export function withPerformerPlays({ scenes, ...card }: any) {
   const plays = new Set<string>();
   for (const scene of scenes) for (const date of scene.play_history) plays.add(date);
@@ -28,14 +29,12 @@ export function useItems(kind: Kind, ids: string[], full: boolean, sortField = '
     if (!key || blocked) return;
     const controller = new AbortController(),
       { signal } = controller;
-    const fields =
-      kind === 'scenes'
-        ? full
-          ? sceneCard
-          : 'id title paths{screenshot}'
-        : full
-          ? performerCard + (withPlays ? ' scenes{play_history}' : '')
-          : 'id name image_path';
+    const fields = full
+      ? { scenes: sceneCard, performers: performerCard, studios: studioCard }[kind] +
+        (withPlays ? ' scenes{play_history}' : '')
+      : kind === 'scenes'
+        ? 'id title paths{screenshot}'
+        : 'id name image_path';
     records(kind, batch, fields, signal)
       .then((rows) => {
         if (signal.aborted) return;

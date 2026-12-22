@@ -46,6 +46,7 @@ test('Tier Maker loads all detail links on mount without a popover or a second r
   for (const [kind, matches] of [
     ['scenes', true],
     ['performers', true],
+    ['studios', true],
     ['scenes', false],
   ]) {
     const patches = new Map(),
@@ -64,7 +65,7 @@ test('Tier Maker loads all detail links on mount without a popover or a second r
         useEffect: (fn) => effects.push(fn),
       },
       register: { route() {} },
-      patch: { before: (name, fn) => patches.set(name, fn) },
+      patch: { before: (name, fn) => patches.set(name, fn), after: (name, fn) => patches.set(name, fn) },
       libraries: {
         ReactRouterDOM: { Link: ({ to, children }) => React.createElement('a', { href: to }, children) },
       },
@@ -72,7 +73,7 @@ test('Tier Maker loads all detail links on mount without a popover or a second r
     const snapshot = {
       ids: ['1', '2'],
       rev: 5,
-      facts: { studios: [4, matches ? 8 : 9] },
+      facts: { [kind === 'studios' ? 'parents' : 'studios']: [4, matches ? 8 : 9] },
       folders: [],
       views: [{ id: view, name: 'My list', filters: { studios: [{ id: '8' }] } }],
     };
@@ -90,7 +91,9 @@ test('Tier Maker loads all detail links on mount without a popover or a second r
       kind === 'scenes'
         ? patches.get('ScenePage.TabContent')({ scene: { id: '2' }, children: [pane] })[0].children[0].props
             .children[0]
-        : patches.get('PerformerDetailsPanel.DetailGroup')({ performer: { id: '2' } })[0].children[0];
+        : kind === 'studios'
+          ? patches.get('StudioDetailsPanel')({ studio: { id: '2' } }, pane).props.children[0]
+          : patches.get('PerformerDetailsPanel.DetailGroup')({ performer: { id: '2' } })[0].children[0];
     assert.equal(renderToStaticMarkup(detail), '');
     const cleanup = effects.map((effect) => effect());
     await new Promise(setImmediate);
@@ -105,7 +108,7 @@ test('Tier Maker loads all detail links on mount without a popover or a second r
       continue;
     }
     assert.ok(html.includes('/plugins/stash-tier-maker/' + kind + '/' + view + '#item=2'));
-    assert.match(html, /#2.*All (scenes|performers).*#1.*My list/);
+    assert.match(html, /#2.*All (scenes|performers|studios).*#1.*My list/);
   }
 });
 
@@ -126,8 +129,9 @@ for (const order of [[slugs[0]], [slugs[1]], slugs, [...slugs].reverse()]) {
           else details.set(name, patch);
         },
         after(name, patch) {
-          assert.ok(!['SceneList', 'PerformerList'].includes(name), 'Unexpected Stash list patch: ' + name);
-          cards.set(name, patch);
+          assert.ok(!['SceneList', 'PerformerList', 'StudioList'].includes(name), 'Unexpected Stash list patch: ' + name);
+          if (name === 'StudioDetailsPanel') details.set(name, patch);
+          else cards.set(name, patch);
         },
       },
       libraries: {
@@ -150,22 +154,25 @@ for (const order of [[slugs[0]], [slugs[1]], slugs, [...slugs].reverse()]) {
     assert.equal(patches.length, order.length);
     assert.deepEqual(
       [...details.keys()],
-      order.includes('tier-maker') ? ['ScenePage.TabContent', 'PerformerDetailsPanel.DetailGroup'] : [],
+      order.includes('tier-maker') ? ['ScenePage.TabContent', 'PerformerDetailsPanel.DetailGroup', 'StudioDetailsPanel'] : [],
     );
     assert.deepEqual(
       [...cards.keys()],
-      order.includes('tier-maker') ? ['SceneCard.Image', 'PerformerCard.Overlays'] : [],
+      order.includes('tier-maker') ? ['SceneCard.Image', 'PerformerCard.Overlays', 'StudioCard'] : [],
     );
     for (const [hook, patch] of cards) {
       const original = React.createElement('span', null, 'Native overlay');
-      const props = hook === 'SceneCard.Image' ? { scene: { id: '32' } } : { performer: { id: '32' } };
-      assert.equal(patch({}, {}, original), original);
-      const result = patch(props, {}, original);
+      const studio = hook === 'StudioCard';
+      const props = { [studio ? 'studio' : hook === 'SceneCard.Image' ? 'scene' : 'performer']: { id: '32' } };
+      const native = studio ? React.createElement('div', { overlays: original }) : original;
+      assert.equal(patch({}, {}, native), native);
+      const card = patch(props, {}, native);
+      const result = studio ? card.props.overlays : card;
       assert.equal(result.props.children[0], original);
       assert.equal(result.props.children[1].props.id, '32');
       assert.equal(renderToStaticMarkup(result), '<span>Native overlay</span>');
       location.pathname = '/plugins/stash-tier-maker/scenes';
-      assert.equal(patch(props, {}, original), original);
+      assert.equal(patch(props, {}, native), native);
       location.pathname = '/';
     }
     if (details.size) {

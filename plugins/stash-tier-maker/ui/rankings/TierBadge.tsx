@@ -1,4 +1,4 @@
-import { api, createElement, Fragment, PATH, useEffect, useState } from '@shared/stash';
+import { api, createElement, Fragment, PATH, React, useEffect, useState } from '@shared/stash';
 import { contrast } from '../board/layout';
 import type { Kind, TierLabel } from '../model';
 import { cardTiers } from './cardTiers';
@@ -15,7 +15,11 @@ export function TierBadge({ tier, title }: { tier: TierLabel; title?: string }) 
   );
 }
 
-const subscribe = { scenes: cardTiers('scenes'), performers: cardTiers('performers') };
+const subscribe = {
+  scenes: cardTiers('scenes'),
+  performers: cardTiers('performers'),
+  studios: cardTiers('studios'),
+};
 
 function CardTier({ kind, id }: { kind: Kind; id: string }) {
   const [tier, show] = useState<TierLabel>();
@@ -40,4 +44,11 @@ export function registerCardTiers() {
   api.patch.after?.('PerformerCard.Overlays', (...args: any[]) =>
     overlay('performers', args[0]?.performer?.id, args.at(-1)),
   );
+  // StudioCard returns a GridCard without a separately patchable overlay.
+  api.patch.after?.('StudioCard', (...args: any[]) => {
+    const card = args.at(-1);
+    if (!React.isValidElement<{ overlays?: React.ReactNode }>(card)) return card;
+    const overlays = overlay('studios', args[0]?.studio?.id, card.props.overlays);
+    return overlays === card.props.overlays ? card : React.cloneElement(card, { overlays });
+  });
 }

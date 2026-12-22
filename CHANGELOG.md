@@ -6,11 +6,12 @@ Completionist and Tier Maker have separate version numbers.
 
 ### Tier Maker
 
+- Rank studios in All studios or saved lists filtered by parent studio, tags, ratings and more. Studio cards and detail pages show placements. The detail picker updates that studio’s rating, while board changes wait for Review ratings.
 - Scrolling back through a large board reuses recently viewed rows of thumbnails.
 - Clickable tier labels use a subtle dotted shade on hover. In-tier drop areas show diagonal stripes in the destination tier’s color on the board’s gray background.
 - Hovering, dragging and scrolling on large boards are smoother, especially when many thumbnails fit on screen.
-- Opening All scenes or All performers closes ranking gaps left by deleted or merged records once Stash confirms they are missing. Tier Maker keeps their positions in case the same IDs return. This does not change Stash ratings.
-- On All scenes and All performers, select a tier label to rank its items in rows by proposed score. Drag to the adjacent tier above or below, or undo moves from this visit. Review ratings defaults to the open tier and any neighbors you moved items into. Only applying the review writes ratings.
+- Opening a global board closes ranking gaps left by deleted or merged records once Stash confirms they are missing. Tier Maker keeps their positions in case the same IDs return. This does not change Stash ratings.
+- On All scenes, All performers and All studios, select a tier label to rank its items in rows by proposed score. Drag to the adjacent tier above or below, or undo moves from this visit. Review ratings defaults to the open tier and any neighbors you moved items into. Only applying the review writes ratings.
 - The tier picker shows a color swatch beside each tier name and a checkmark on the current tier, including on macOS.
 - Picking a tier on a scene or performer detail page places the item at the end of that tier and updates its Stash rating, replacing any existing score. Other items keep their ratings. Removing the placement or using Undo leaves the rating in place.
 - Scene and performer cards show a read-only badge with the saved tier name and color.

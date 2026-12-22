@@ -20,7 +20,7 @@ export function suggestedTitle(kind: Kind, filters: any, imported: any = {}) {
   const base = { ...f.base };
   const phrases = {
     performers: kind === 'scenes' ? 'with' : 'appearing with',
-    studios: 'from',
+    studios: kind === 'studios' ? 'under' : 'from',
     tags: 'tagged',
   };
   for (const key of titleEntities) {

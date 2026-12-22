@@ -1,4 +1,4 @@
-import { type Kind } from '../model';
+import { isKind, type Kind } from '../model';
 import { validBoardRules } from './boardFilters';
 import { filterKey } from './filterKey';
 import { genderLabels } from './genders';
@@ -62,7 +62,7 @@ export function readView({
     .slice(PATH.length + 1)
     .replace(/\/$/, '')
     .split('/');
-  if ((kind !== 'scenes' && kind !== 'performers') || rest.length) return null;
+  if (!isKind(kind) || rest.length) return null;
   if (view === 'all' || savedId.test(view)) {
     const target = /^#item=([1-9]\d{0,18})$/.exec(hash)?.[1];
     const tier = view === 'all' && new URLSearchParams(search).get('tier');
@@ -90,7 +90,7 @@ export function importedPath() {
     const last = JSON.parse(sessionStorage.getItem(key) || 'null');
     if (
       last &&
-      ['scenes', 'performers'].includes(last.kind) &&
+      isKind(last.kind) &&
       (last.view === 'all' ||
         savedId.test(last.view) ||
         (last.view === 'draft' && validFilters(last.filters, last.kind)))

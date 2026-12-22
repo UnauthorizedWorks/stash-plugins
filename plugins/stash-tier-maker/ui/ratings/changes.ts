@@ -1,6 +1,6 @@
 import { records, rpc } from '../api';
 import { rating, tierHigh } from '../board/moves';
-import { errorText, titleOf, type Kind, type Tier } from '../model';
+import { errorText, label, titleOf, type Kind, type Tier } from '../model';
 import { gql } from '@shared/requests';
 
 export function proposals(board: any, eligible: Set<string>, scope: string, review?: Tier[]) {
@@ -59,8 +59,9 @@ async function submitRatings(kind: Kind, entries: RatingChange[]) {
     await gql('mutation($input:[SceneUpdateInput!]!){scenesUpdate(input:$input){id}}', { input });
     return;
   }
-  // Stash accepts one score per bulk performer update. Group ties and send
+  // Stash accepts one score per bulk performer or studio update. Group ties and send
   // distinct scores as separate fields in the same mutation.
+  const type = label(kind);
   const groups = new Map<number, string[]>();
   for (const { id, value } of entries) {
     if (!groups.has(value)) groups.set(value, []);
@@ -72,8 +73,8 @@ async function submitRatings(kind: Kind, entries: RatingChange[]) {
   for (const [rating100, ids] of groups) {
     const key = 'g' + fields.length;
     variables[key] = { ids, rating100 };
-    declarations.push('$' + key + ':BulkPerformerUpdateInput!');
-    fields.push(key + ':bulkPerformerUpdate(input:$' + key + '){id}');
+    declarations.push('$' + key + ':Bulk' + type + 'UpdateInput!');
+    fields.push(key + ':bulk' + type + 'Update(input:$' + key + '){id}');
   }
   await gql('mutation(' + declarations.join(',') + '){' + fields.join(' ') + '}', variables);
 }

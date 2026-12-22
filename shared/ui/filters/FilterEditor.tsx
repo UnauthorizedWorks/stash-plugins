@@ -153,7 +153,10 @@ export function FilterEditor({
   };
   return (
     <FilterDialog
-      title={create?.title || (source.noun === 'scene' ? 'Scene' : 'Performer') + ' filters'}
+      title={
+        create?.title ||
+        (source.noun ? source.noun[0].toUpperCase() + source.noun.slice(1) + ' filters' : 'Filters')
+      }
       busy={busy}
       close={close}
       error={error}

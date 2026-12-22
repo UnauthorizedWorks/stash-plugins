@@ -14,7 +14,8 @@ export function ruleText(field: FilterField, r: FilterRule): string {
     return 'Stash search (' + keys(r.value).join(', ') + ')';
   }
   if (field.type === 'choice') return r.value.map((x: string) => field.options![x]).join(' or ');
-  if (field.type === 'flag') return r.value ? label : 'Not a favorite';
+  if (field.type === 'flag')
+    return r.value ? label : field.key === 'organized' ? 'Unorganized' : 'Not a favorite';
   if (field.type === 'entity') {
     const included = r.value.map((x: FilterItem) => x.name).join(r.op === 'all' ? ' and ' : ' or ');
     const excluded = (r.exclude || []).map((x) => x.name).join(' or ');
@@ -46,7 +47,7 @@ export function titleConditions(fields: FilterField[], rules: FilterRule[]) {
       const f = fields.find((x) => x.key === rule.field)!;
       const value = ruleText(f, rule);
       if (f.type === 'choice') return f.label.toLowerCase() + ' is ' + value.toLowerCase();
-      if (f.type === 'flag') return rule.value ? 'favorite is set' : 'favorite is unset';
+      if (f.type === 'flag') return f.label.toLowerCase() + (rule.value ? ' is set' : ' is unset');
       if (rule.op === 'BETWEEN')
         return (
           f.label.toLowerCase() +

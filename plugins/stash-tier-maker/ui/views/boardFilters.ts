@@ -15,11 +15,27 @@ import { editableGenderFilters, genderLabels } from './genders';
 export function boardFields(kind: Kind): FilterField[] {
   const fields: FilterField[] = [
     { key: 'q', label: 'Search', type: 'search' },
-    ...filterEntities(kind === 'performers'),
+    ...(kind === 'studios'
+      ? [
+          { key: 'studio', label: 'Parent studios', type: 'entity' as const },
+          { key: 'tag', label: 'Tags', type: 'entity' as const },
+        ]
+      : filterEntities(kind === 'performers')),
     { key: 'rating100', label: 'Rating', type: 'number', min: 1, max: 100, nullable: true },
+  ];
+  if (kind === 'studios')
+    return [
+      ...fields,
+      { key: 'name', label: 'Name', type: 'text' },
+      { key: 'favorite', label: 'Favorite', type: 'flag' },
+      { key: 'organized', label: 'Organized', type: 'flag' },
+      { key: 'scene_count', label: 'Scene count', type: 'number' },
+      { key: 'child_count', label: 'Sub-studio count', type: 'number' },
+    ];
+  fields.push(
     { key: 'play_count', label: 'Play count', type: 'number' },
     { key: 'o_counter', label: 'O count', type: 'number' },
-  ];
+  );
   if (kind === 'scenes')
     fields.push(
       titleField,
@@ -46,7 +62,7 @@ export function boardFields(kind: Kind): FilterField[] {
 }
 
 export function graphValue(r: FilterRule) {
-  if (r.field === 'filter_favorites') return r.value;
+  if (typeof r.value === 'boolean') return r.value;
   if (r.field === 'orientation') return { value: r.value };
   // Stash requires a value even for presence checks.
   const blank = ['title', 'name', 'date'].includes(r.field) ? '' : 0;
@@ -115,7 +131,12 @@ export function boardRules(kind: Kind, filters: any, names = new Map<string, str
   const base = { ...filters.base };
   if (!base.AND && !base.OR && !base.NOT)
     for (const field of boardFields(kind)) {
-      const key = field.type === 'entity' ? field.key + 's' : field.key;
+      const key =
+        kind === 'studios' && field.key === 'studio'
+          ? 'parents'
+          : field.type === 'entity'
+            ? field.key + 's'
+            : field.key;
       if (key === 'q' || !Object.hasOwn(base, key) || rules.some((r) => r.field === field.key)) continue;
       const converted = nativeRule(field, base[key], names);
       if (converted) {
@@ -143,6 +164,11 @@ export function boardFilters(rules: FilterRule[]) {
 }
 
 export function validBoardRules(kind: Kind, f: any) {
+  if (
+    kind === 'studios' &&
+    (f.played || f.o || f.genders?.length || f.performers?.length || f.performer_exclude?.length)
+  )
+    return false;
   if (f.rules !== undefined && !Array.isArray(f.rules)) return false;
   const fields = boardFields(kind);
   const seen = new Set([f.o && 'o_counter', f.played && 'play_count', f.rating && 'rating100']);

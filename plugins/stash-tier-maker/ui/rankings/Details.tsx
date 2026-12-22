@@ -90,4 +90,20 @@ export function registerRanks() {
       };
     return args;
   });
+  api.patch.after?.('StudioDetailsPanel', (...args: any[]) => {
+    const studio = args[0]?.studio;
+    const panel = args.at(-1);
+    if (!studio?.id || !panel) return panel;
+    return (
+      <>
+        <DetailRank
+          key={'tm-studio-' + studio.id}
+          kind="studios"
+          item={String(studio.id)}
+          rating100={studio.rating100}
+        />
+        {panel}
+      </>
+    );
+  });
 }

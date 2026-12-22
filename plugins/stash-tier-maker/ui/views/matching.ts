@@ -3,7 +3,7 @@ import { label, type Kind } from '../model';
 import { graphValue } from './boardFilters';
 import { gql } from '@shared/requests';
 
-export function criteria(f: any) {
+export function criteria(f: any, kind?: Kind) {
   const quick: any = {};
   if (f.rating) quick.rating100 = { modifier: f.rating === 'yes' ? 'NOT_NULL' : 'IS_NULL', value: 0 };
   for (const [key, field] of [
@@ -19,7 +19,7 @@ export function criteria(f: any) {
     const excludes = (f[field + '_exclude'] || []).map((x: any) => x.id);
     if (!value.length && !excludes.length) continue;
     const all = field !== 'studio' && f[field + '_mode'] === 'all';
-    quick[key] = value.length
+    quick[kind === 'studios' && field === 'studio' ? 'parents' : key] = value.length
       ? { modifier: all ? 'INCLUDES_ALL' : 'INCLUDES', value, ...(excludes.length ? { excludes } : {}) }
       : { modifier: 'EXCLUDES', value: excludes };
   }
@@ -27,7 +27,7 @@ export function criteria(f: any) {
 }
 
 export function matchFilters(kind: Kind, f: any) {
-  const where = criteria(f);
+  const where = criteria(f, kind);
   if (kind !== 'performers' || !f.genders?.length) return [where];
   const values = f.genders.filter((g: string) => g !== 'UNSET');
   const filters = [];
@@ -38,6 +38,17 @@ export function matchFilters(kind: Kind, f: any) {
 }
 
 export function candidateOrders(kind: Kind) {
+  if (kind === 'studios')
+    return [
+      ['', 'Random'],
+      ['name', 'Name'],
+      ['scenes_count', 'Scene count'],
+      ['performer_count', 'Performer count'],
+      ['child_count', 'Sub-studio count'],
+      ['o_counter', 'O-count'],
+      ['rating', 'Stash rating'],
+      ['created_at', 'Date added'],
+    ];
   return [
     ['', 'Random'],
     ['o_counter', 'O-count'],
