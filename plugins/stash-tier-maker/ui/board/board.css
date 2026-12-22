@@ -76,14 +76,18 @@
   background: #121212;
   overscroll-behavior: contain;
 }
-.tm-tier {
+.tm-tier,
+.tm-tier-strip {
   display: flex;
   box-sizing: border-box;
-  border-bottom: 3px solid #101010;
   background: #262626;
 }
-.tm-tier:nth-child(even) {
+.tm-tier:nth-child(even),
+.tm-tier-strip:nth-child(even) {
   background: #1c1c1c;
+}
+.tm-tier {
+  border-bottom: 3px solid #101010;
 }
 .tm-tier.tm-over {
   background: var(--uw-selected);
@@ -265,26 +269,60 @@ button.tm-label {
   font: inherit;
 }
 button.tm-label:hover {
-  box-shadow: inset 0 0 0 2px currentColor;
-}
-button.tm-label strong svg {
-  margin-left: 5px;
-  font-size: 0.65em;
-  vertical-align: 0.05em;
+  background-image:
+    radial-gradient(circle, color-mix(in srgb, currentColor 15%, transparent) 0.7px, transparent 1.1px),
+    linear-gradient(#0001, #0001);
+  background-size:
+    4px 4px,
+    auto;
 }
 .tm-tier-strip {
-  box-sizing: border-box;
-  padding: 0 10px;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(8px, 2vw, 18px);
+  color: #eee;
   text-align: center;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: 13px;
-  font-weight: 650;
-  line-height: 36px;
+  font-weight: 500;
+  line-height: 15px;
 }
-.tm-strip-over {
-  box-shadow: inset 0 0 0 3px currentColor;
+/* Fade along the same diagonal so each stripe runs cleanly past the label. */
+.tm-tier-strip::before,
+.tm-tier-strip::after {
+  content: '';
+  flex: 1 0 32px;
+  align-self: stretch;
+  background: repeating-linear-gradient(
+    135deg,
+    transparent 0 24px,
+    var(--tm-tier-color) 24.75px 33.25px,
+    transparent 34px
+  );
+  mask-image: linear-gradient(135deg, transparent 12px, black min(95%, 102px));
+  pointer-events: none;
+}
+.tm-tier-strip::before {
+  /* Start both patterns at the label, regardless of its width. */
+  transform: rotate(180deg);
+}
+.tm-tier-strip > span {
+  display: -webkit-box;
+  min-width: 0;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  pointer-events: none;
+}
+.tm-tier-strip strong {
+  /* Keep dark custom colors legible against the neutral board. */
+  color: color-mix(in srgb, var(--tm-tier-color) 45%, white);
+  color: oklch(from var(--tm-tier-color) max(l, 0.78) c h);
+  font-weight: 750;
+}
+.tm-tier-strip.tm-strip-over {
+  background-image: linear-gradient(#fff2, #fff2);
 }
 .tm-move-result {
   font-weight: 650;

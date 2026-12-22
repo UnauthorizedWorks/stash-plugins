@@ -44,16 +44,19 @@ export function BoardShortcuts({
 }
 
 export function TierStrip({ tier, edge, actions }: { tier: Tier; edge: 'above' | 'below'; actions: Drag }) {
-  const text = (edge === 'above' ? '↑ Move to bottom of ' : '↓ Move to top of ') + tier.name;
+  const arrow = edge === 'above' ? '↑' : '↓';
+  const action = edge === 'above' ? 'Move to bottom of' : 'Move to top of';
   return (
     <div
       className={'tm-tier-strip' + (actions.mark?.key === edge ? ' tm-strip-over' : '')}
-      style={{ height: stripHeight, background: tier.color, color: contrast(tier.color) }}
-      title={text}
+      style={{ height: stripHeight, '--tm-tier-color': tier.color }}
+      title={arrow + ' ' + action + ' ' + tier.name}
       onDragOver={(e) => actions.over(e, edge)}
       onDrop={(e) => actions.drop(e, edge)}
     >
-      {text}
+      <span>
+        <strong aria-hidden>{arrow}</strong> {action} <strong>{tier.name}</strong>
+      </span>
     </div>
   );
 }

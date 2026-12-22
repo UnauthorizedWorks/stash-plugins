@@ -1,5 +1,4 @@
 import { createElement, Fragment } from '@shared/stash';
-import { icon } from '../controls';
 import { score } from '../model';
 import { BoardTile, type Preview } from './BoardTile';
 import type { BoardProps } from './Board';
@@ -64,7 +63,7 @@ export function BoardRows({
           className={tier.name.length > 4 ? 'tm-label tm-long-label' : 'tm-label'}
           title={title}
           tabIndex={0}
-          style={{ background: tier.color, color: contrast(tier.color) }}
+          style={{ backgroundColor: tier.color, color: contrast(tier.color) }}
           {...(open && {
             type: 'button' as const,
             'aria-label': 'Rank within ' + tier.name,
@@ -72,10 +71,7 @@ export function BoardRows({
           })}
         >
           <div>
-            <strong>
-              {tier.name}
-              {open && icon('ChevronRight')}
-            </strong>
+            <strong>{tier.name}</strong>
             {focus ? (
               <small>{rankRange}</small>
             ) : (
