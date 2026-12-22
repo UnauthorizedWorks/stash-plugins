@@ -6,6 +6,7 @@ import sqlite3
 import threading
 import uuid
 from pathlib import Path
+from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parents[1]
 BATCH = 25
@@ -26,6 +27,10 @@ CREATE TABLE IF NOT EXISTS boards(kind TEXT PRIMARY KEY, rev INTEGER, tiers TEXT
 CREATE TABLE IF NOT EXISTS placements(
  kind TEXT, item TEXT, tier TEXT, pos INTEGER, PRIMARY KEY(kind,item));
 CREATE INDEX IF NOT EXISTS ordering ON placements(kind,tier,pos);
+CREATE TABLE IF NOT EXISTS inactive_placements(kind TEXT, item TEXT, PRIMARY KEY(kind,item));
+CREATE VIEW IF NOT EXISTS active_placements AS
+ SELECT p.* FROM placements p WHERE NOT EXISTS (
+   SELECT 1 FROM inactive_placements i WHERE i.kind=p.kind AND i.item=p.item);
 CREATE TABLE IF NOT EXISTS folders(id TEXT PRIMARY KEY, kind TEXT, name TEXT, parent TEXT);
 CREATE TABLE IF NOT EXISTS views(id TEXT PRIMARY KEY, kind TEXT, name TEXT, filters TEXT, folder TEXT);
 CREATE TABLE IF NOT EXISTS sessions(
@@ -72,6 +77,22 @@ def validate_tiers(rows):
         result.append(dict(id=key, color=color, low=low, name=name(row["name"])))
     need(ceiling == 1, "The lowest tier must start at 0.1.")
     return result
+
+
+class PlacementCheck(NamedTuple):
+    rev: int
+    missing: set
+    returning: set
+
+    def verify(self, conn, kind):
+        from rank_snapshot import verified_context
+        result = verified_context(conn, kind, dict(ids=list(self.missing | self.returning)))
+        if "facts" not in result:  # Unavailable library or unsupported schema.
+            return None
+        live = set(result["ids"])
+        missing, returning = self.missing - live, self.returning & live
+        if missing or returning:
+            return PlacementCheck(self.rev, missing, returning)
 
 
 class Store:
@@ -203,8 +224,9 @@ class Store:
             need(self.one("SELECT 1 FROM folders WHERE id=? AND kind=?", target, kind), "Unknown folder.")
         return target
 
-    def ordered(self, kind, tier):
-        return [r[0] for r in self.query("SELECT item FROM placements WHERE kind=? AND tier=? ORDER BY pos", kind, tier)]
+    def ordered(self, kind, tier, *, include_inactive=False):
+        table = "placements" if include_inactive else "active_placements"
+        return [r[0] for r in self.query(f"SELECT item FROM {table} WHERE kind=? AND tier=? ORDER BY pos", kind, tier)]
 
     def layout(self, kind, tiers):
         return dict(tiers=tiers, rows={t["id"]: self.ordered(kind, t["id"]) for t in tiers})
@@ -216,7 +238,7 @@ class Store:
         markers = ",".join("?" for _ in keys)
         groups = {}
         for key, tier in self.query(
-                f"SELECT item,tier FROM placements WHERE kind=? AND item IN ({markers})", kind, *keys):
+                f"SELECT item,tier FROM active_placements WHERE kind=? AND item IN ({markers})", kind, *keys):
             groups.setdefault(tier, []).append(key)
         if not groups:
             return dict(tiers=[])
@@ -226,7 +248,7 @@ class Store:
 
     def rank_context(self, kind, key, include_lists):
         rev, tiers = self.one("SELECT rev,tiers FROM boards WHERE kind=?", kind)
-        place = self.one("SELECT tier,pos FROM placements WHERE kind=? AND item=?", kind, key)
+        place = self.one("SELECT tier,pos FROM active_placements WHERE kind=? AND item=?", kind, key)
         tiers = json.loads(tiers)
         ids = []
         result = dict(rev=rev, ids=ids)
@@ -239,7 +261,7 @@ class Store:
         for tier in tiers:
             if not include_lists and tier["id"] == place["tier"]:
                 ids.extend(r[0] for r in self.query(
-                    "SELECT item FROM placements WHERE kind=? AND tier=? AND pos<=? ORDER BY pos",
+                    "SELECT item FROM active_placements WHERE kind=? AND tier=? AND pos<=? ORDER BY pos",
                     kind, place["tier"], place["pos"]))
                 break
             ids.extend(self.ordered(kind, tier["id"]))
@@ -247,6 +269,12 @@ class Store:
             result.update(views=self.saved_views(kind),
                           folders=[dict(r) for r in self.query("SELECT * FROM folders WHERE kind=?", kind)])
         return result
+
+    def inactive(self, kind):
+        # Start with the small inactive index, even on heavily ranked boards.
+        return dict(self.query(
+            "SELECT i.item,p.tier FROM inactive_placements i LEFT JOIN placements p USING(kind,item) WHERE i.kind=?",
+            kind))
 
     def snapshot(self, kind, order):
         # Only unfiltered boards can show placements before Stash returns the matches.
@@ -256,16 +284,18 @@ class Store:
         if session:
             # A candidate may have been placed in another view since the last visit.
             ranked = {key for row in result["rows"].values() for key in row}
+            ranked.update(key for key, tier in self.inactive(kind).items() if tier in result["rows"])
             result.update(generation=session["generation"],
                           hand=[key for key in json.loads(session["hand"]) if key not in ranked])
         return result
 
     def position(self, kind, tier, anchor=None, after=False):
+        # Keep inactive slots in the physical order, including during rebalancing.
         if not anchor:
             last = self.one("SELECT max(pos) FROM placements WHERE kind=? AND tier=?", kind, tier)[0]
             return (last or 0) + GAP
         for attempt in range(2):
-            row = self.one("SELECT pos FROM placements WHERE kind=? AND tier=? AND item=?", kind, tier, anchor)
+            row = self.one("SELECT pos FROM active_placements WHERE kind=? AND tier=? AND item=?", kind, tier, anchor)
             need(row, "That placement has changed. Reload the board.")
             pos = row[0]
             if after:
@@ -279,20 +309,22 @@ class Store:
             if right - left > 1:
                 return (left + right) // 2
             # Repeated drops in the very same gap exhausted its integer space.
+            keys = self.ordered(kind, tier, include_inactive=True)
             self.db.executemany("UPDATE placements SET pos=? WHERE kind=? AND item=?",
-                                [(i * GAP, kind, key) for i, key in enumerate(self.ordered(kind, tier), 1)])
+                                [(i * GAP, kind, key) for i, key in enumerate(keys, 1)])
         raise ValueError("Could not allocate a rank.")
 
     def previous(self, kind, key):
-        row = self.one("SELECT tier,pos FROM placements WHERE kind=? AND item=?", kind, key)
+        row = self.one("SELECT tier,pos FROM active_placements WHERE kind=? AND item=?", kind, key)
         if not row:
             return dict(item=key, tier=None)
-        nxt = self.one("SELECT item FROM placements WHERE kind=? AND tier=? AND pos>? ORDER BY pos LIMIT 1",
+        nxt = self.one("SELECT item FROM active_placements WHERE kind=? AND tier=? AND pos>? ORDER BY pos LIMIT 1",
                        kind, row["tier"], row["pos"])
         return dict(item=key, tier=row["tier"], anchor=nxt[0] if nxt else None, after=False)
 
     def apply_move(self, kind, move, tiers):
         key, tier = move["item"], move["tier"]
+        self.query("DELETE FROM inactive_placements WHERE kind=? AND item=?", kind, key)
         self.query("DELETE FROM placements WHERE kind=? AND item=?", kind, key)
         if tier:
             need(tier in {r["id"] for r in tiers}, "Unknown tier.")
@@ -322,7 +354,7 @@ class Store:
             # The picker appends, so the new size also gives the item's position
             # for the same rating calculation used by Review ratings.
             result["count"] = self.one(
-                "SELECT COUNT(*) FROM placements WHERE kind=? AND tier=?", kind, target)[0]
+                "SELECT COUNT(*) FROM active_placements WHERE kind=? AND tier=?", kind, target)[0]
         return result
 
     def configure(self, kind, old, a):
@@ -331,21 +363,66 @@ class Store:
         for row in old:
             if row["id"] in keep:
                 continue
-            keys = self.ordered(kind, row["id"])
+            keys = self.ordered(kind, row["id"], include_inactive=True)
             if keys:
                 dest = a.get("destinations", {}).get(row["id"])
+                if not dest and not self.ordered(kind, row["id"]):
+                    # An empty tier has no destination picker. Keep its unavailable
+                    # records dormant unless the original tier also returns.
+                    continue
                 need(dest in keep, "Select a destination for every populated tier you remove.")
                 start = self.position(kind, dest)
                 self.db.executemany("UPDATE placements SET tier=?,pos=? WHERE kind=? AND item=?",
                                     [(dest, start+i*GAP, kind, k) for i,k in enumerate(keys)])
         return new
 
-    def request(self, a):
+    def placement_check(self, rev, placed, inactive, history, eligible):
+        missing = {key for key in placed if key not in eligible and key not in inactive}
+        # An unplaced item can still have an inverse that puts it back on the board.
+        missing.update(step["item"] for step in history if step["item"] not in eligible)
+        returning = {key for key in inactive if key in eligible and key in placed}
+        if missing or returning:
+            return PlacementCheck(rev, missing, returning)
+
+    def reconcile(self, kind, changes, placed, history):
+        missing, returning = changes.missing, changes.returning
+        # Inverses point at the old right neighbor. Only replay tiers that lost
+        # an anchor, so an unrelated Undo still lands in the original gap.
+        for tier in {step["tier"] for step in history if step.get("anchor") in missing}:
+            row = self.ordered(kind, tier)
+            for step in reversed(history):
+                key = step["item"]
+                if key in row:
+                    row.remove(key)
+                if step["tier"] != tier:
+                    continue
+                anchor = step.get("anchor")
+                index = row.index(anchor) if anchor in row else len(row)
+                if anchor in missing:
+                    step["anchor"] = next((k for k in row[index:] if k not in missing), None)
+                row.insert(index, key)
+        history[:] = [step for step in history if step["item"] not in missing]
+        # Keep the tier and physical position so the same Stash ID can return.
+        self.db.executemany("INSERT INTO inactive_placements VALUES(?,?)",
+                            [(kind, key) for key in missing & placed])
+        self.db.executemany("DELETE FROM inactive_placements WHERE kind=? AND item=?",
+                            [(kind, key) for key in returning])
+
+    def request(self, a, conn=None):
         with self.lock, self.db:
             self.db.execute("BEGIN" if a.get("op") in ("cardTiers", "rankContext", "revision") else "BEGIN IMMEDIATE")
-            return self.dispatch(a)
+            result = self.dispatch(a, check=bool(conn))
+        if not isinstance(result, PlacementCheck):
+            return result
 
-    def dispatch(self, a):
+        # Only a mismatch needs Stash. Release both locks for the read and
+        # recheck the board revision and session before applying its answer.
+        changes = result.verify(conn, a["kind"])
+        with self.lock, self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            return self.dispatch(a, changes=changes)
+
+    def dispatch(self, a, *, check=False, changes=None):
         kind, op = a["kind"], a["op"]
         need(kind in ("scenes", "performers"), "Unknown board.")
         if op == "cardTiers":
@@ -384,6 +461,7 @@ class Store:
         hand = json.loads(session["hand"]) if session else []
         deferred = json.loads(session["deferred"]) if session else []
         move = None
+        reconciled = False
         if draw:
             order = a.get("order", "")
             need(isinstance(order, str) and (not order or order.removeprefix("-") in SORTS[kind]),
@@ -403,17 +481,32 @@ class Store:
             # Dict order preserves Stash's sort. A shuffled draw only needs a set.
             ids = map(item, a["ids"])
             eligible = dict.fromkeys(ids) if order else set(ids)
-            ranked = {r[0] for r in self.query("SELECT item FROM placements WHERE kind=?", kind)}
+            # Dormant slots in existing tiers stay out of the candidate tray
+            # until Stash confirms a returning ID. Ignore slots in removed tiers.
+            placed = {r[0] for r in self.query("SELECT item FROM placements WHERE kind=?", kind)}
+            inactive = self.inactive(kind)
+            if inactive:
+                tier_ids = {tier["id"] for tier in tiers}
+                placed.difference_update(key for key, tier in inactive.items() if tier not in tier_ids)
+            if check and op == "open" and view == "all" and signature == "{}":
+                pending = self.placement_check(rev, placed, inactive, history, eligible)
+                if pending:
+                    return pending
+            if changes and changes.rev == rev:
+                self.reconcile(kind, changes, placed, history)
+                hand = [key for key in hand if key not in changes.missing]
+                rev = self.save_board(kind, rev, tiers, history)
+                reconciled = True
             if order:
-                for key in ranked:
+                for key in placed:
                     eligible.pop(key, None)
             else:
-                eligible.difference_update(ranked)
+                eligible.difference_update(placed)
             restart = new_order or not session or session["signature"] != signature
             if restart:
                 hand, deferred = [], []
             else:
-                hand = [k for k in hand if k in eligible or (op == "open" and not order and k not in ranked)]
+                hand = [k for k in hand if k in eligible or (op == "open" and not order and k not in placed)]
                 deferred = [k for k in deferred if k in eligible]
             steps = self.skip_steps(kind, view, deferred)
             if op == "sort":
@@ -503,8 +596,8 @@ class Store:
         if draw:
             # Peek without consuming the queue or changing skip history.
             result.update(remaining=len(bag), order=order, upcoming=bag[:BATCH])
-        # A revision-checked draw cannot change placements. Older clients expect all rows.
-        if op == "configure" or (draw and a.get("include_rows", True)) or (op == "open" and not a.get("resume")):
+        # A resumed snapshot also needs fresh rows when the active order changed.
+        if reconciled or op == "configure" or (draw and a.get("include_rows", True)) or (op == "open" and not a.get("resume")):
             result.update(self.layout(kind, tiers))
         return result
 
@@ -519,7 +612,7 @@ def run(fragment):
         if _instance is None:
             _instance = Store(ROOT / "data/tier-maker.sqlite3")
     args = fragment["args"]
-    result = _instance.request(args)
+    result = _instance.request(args, fragment.get("server_connection"))
     if args["op"] == "rankContext" and args.get("verify") and result["ids"]:
         from rank_snapshot import verified_context
         # Never hold the board lock or its transaction while waiting for Stash.

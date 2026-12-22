@@ -29,8 +29,8 @@ test('the home route reads the library without matching candidates or opening a 
   assert.ok(saved);
   assert.deepEqual(calls, [{op:'library',kind:'scenes',view:'',snapshot:false}]);
 });
-test('All scenes renders a resumable board and saves a drag before matching finishes', async () => {
-  const rows = { S: ['1'] }, snapshot = { tiers: [{id: 'S'}], rows, hand: ['2'], rev: 3, generation: 5 };
+async function openingBoard(rows, open) {
+  const snapshot = { tiers: [{id: 'S'}], rows, hand: ['2'], rev: 3, generation: 5 };
   const pool = Promise.withResolvers(), next = Promise.withResolvers(), requests = [], slots = [];
   let index, effect, rendered;
   const ui = app(async (_, opts) => {
@@ -38,8 +38,9 @@ test('All scenes renders a resumable board and saves a drag before matching fini
     if (!args) return pool.promise;
     requests.push(args);
     if (args.op === 'next') return next.promise;
+    if (args.op === 'open' && open) return open.promise;
     const data = args.op === 'library' ? { views: [], orders: {}, snapshot }
-      : args.op === 'move' ? { move: args, rev: 4, generation: 6, hand: [] }
+      : args.op === 'move' ? { move: args, rev: args.rev + 1, generation: args.generation + 1, hand: [] }
       : { rev: 4, generation: 7, hand: [], remaining: 1, upcoming: ['3'], skipped: 0 };
     return {ok: true, json: async () => ({data: {runPluginOperation: data}})};
   }, {
@@ -62,6 +63,10 @@ test('All scenes renders a resumable board and saves a drag before matching fini
   };
   await render();
   const cleanup = effect();
+  return {render, cleanup, requests, pool, next};
+}
+test('All scenes renders a resumable board and saves a drag before matching finishes', async () => {
+  const {render, cleanup, requests, pool, next} = await openingBoard({ S: ['1'] });
   const early = await render();
   assert.equal(early.opening, true);
   assert.equal(early.busy, false);
@@ -88,6 +93,22 @@ test('All scenes renders a resumable board and saves a drag before matching fini
   assert.equal(rollback.board.hand.length, 0);
   assert.equal(rollback.board.remaining, 1);
   assert.equal(rollback.busy, true);
+  cleanup();
+});
+test('a drag queued during deletion verification uses the refreshed rows and revision', async () => {
+  const open = Promise.withResolvers();
+  const {render, cleanup, requests, pool} = await openingBoard({ S: ['1','3'] }, open);
+  await render();
+  pool.resolve({ok: true, json: async () => ({data: {findScenes: {count: 2, scenes: [{id:'1'},{id:'2'}]}}})});
+  const checking = await render();
+  assert.deepEqual(requests.map(a => a.op), ['library', 'open']);
+  checking.act('move', {item: '2', tier: 'S'});
+  const refreshed = {rows: {S:['1']}, hand:['2'], rev:4, generation:5, remaining:0, skipped:0};
+  open.resolve({ok:true, json: async () => ({data: {runPluginOperation: refreshed}})});
+  const done = await render();
+  assert.equal(requests[2].rev, 4);
+  assert.deepEqual([...done.board.rows.S], ['1', '2']);
+  assert.deepEqual(Array.from(t.proposals(done.board, done.visible, 'all'), p => p.id), ['1', '2']);
   cleanup();
 });
 test('preloads only after visible cards, warms images and retries a failed preload on demand', async () => {

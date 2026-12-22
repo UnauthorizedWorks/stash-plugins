@@ -194,8 +194,11 @@ export function useBoardSession({ selection, home, history, library, setLibrary 
         if (data.move) onSaved?.(op, data.move);
         if (pool) setMatches(pool);
         if (ticket === sequence.current) {
-          // The server confirmed our last optimistic move. Keep the rendered rows.
-          setBoard((current: any) => (op === 'move' ? { ...result, rows: current.rows } : result));
+          // A drag queued on the provisional snapshot may have raced a change
+          // to the active placements. Use the move replayed on the fresh rows.
+          setBoard((current: any) =>
+            op === 'move' && current.remaining != null ? { ...result, rows: current.rows } : result,
+          );
           setDialog('');
           setBusy(false);
           setSaving(false);
