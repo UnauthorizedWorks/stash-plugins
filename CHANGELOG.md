@@ -6,6 +6,7 @@ Completionist and Tier Maker have separate version numbers.
 
 ### Tier Maker
 
+- Scrolling back through a large board reuses recently viewed rows of thumbnails.
 - Clickable tier labels use a subtle dotted shade on hover. In-tier drop areas show diagonal stripes in the destination tier’s color on the board’s gray background.
 - Hovering, dragging and scrolling on large boards are smoother, especially when many thumbnails fit on screen.
 - Opening All scenes or All performers closes ranking gaps left by deleted or merged records once Stash confirms they are missing. Tier Maker keeps their positions in case the same IDs return. This does not change Stash ratings.

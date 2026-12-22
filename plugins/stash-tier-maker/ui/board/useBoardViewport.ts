@@ -3,6 +3,24 @@ import type { Tier } from '../model';
 
 export type BoardViewport = ReturnType<typeof useBoardViewport>;
 
+type Dimensions = { w: number; h: number; top: number; bottom: number };
+
+// top and bottom cover recently visited lines. Keep h as the actual pane height
+// so jumps can still center a tile. The grid adds two more lines at either edge.
+export function scrollWindow(dim: Dimensions, y: number, size: number): Dimensions {
+  const { w, h, top, bottom } = dim;
+  const end = y + h;
+  if (y > top - size && end < bottom + size) return dim;
+  if (y > bottom || end < top) return { w, h, top: y, bottom: end };
+
+  // Share one allowance between both directions, with fewer lines on wide screens.
+  const columns = Math.max(1, Math.floor(w / size));
+  const extra = size * Math.min(10, Math.floor(240 / columns));
+  return y < top
+    ? { w, h, top: y, bottom: Math.min(bottom, end + extra) }
+    : { w, h, top: Math.max(top, y - extra), bottom: end };
+}
+
 export function useBoardViewport(entry: string, tiers: Tier[], focused = false) {
   const area = useRef<HTMLDivElement>(null);
   const pane = useRef<HTMLDivElement>(null);
@@ -31,7 +49,7 @@ export function useBoardViewport(entry: string, tiers: Tier[], focused = false) 
       return {};
     }
   });
-  const [dim, setDim] = useState({ w: 800, h: 0, y: 0 }),
+  const [dim, setDim] = useState({ w: 800, h: 0, top: 0, bottom: 0 }),
     [closed, setClosed] = useState(!!start.closed);
   const [size, setSize] = useState(() =>
     Number.isInteger(start.size) && start.size >= 50 && start.size <= 136
@@ -46,17 +64,14 @@ export function useBoardViewport(entry: string, tiers: Tier[], focused = false) 
     const el = pane.current;
     const measure = () => {
       setCanDock(area.current.clientWidth >= 540);
-      setDim({
-        w: el.querySelector('.tm-cells')?.getBoundingClientRect().width ?? el.clientWidth,
-        h: el.clientHeight,
-        y: el.scrollTop,
-      });
+      const w = el.querySelector('.tm-cells')?.getBoundingClientRect().width ?? el.clientWidth;
+      const h = el.clientHeight;
+      const top = el.scrollTop;
+      setDim({ w, h, top, bottom: top + h });
     };
-    // The grid mounts two extra lines on each side. Move the window by
-    // one tile height, keeping at least one line ready in either direction.
     const scroll = () => {
       const y = el.scrollTop;
-      setDim((d: any) => (Math.abs(y - d.y) < display.current.size ? d : { ...d, y }));
+      setDim((d) => scrollWindow(d, y, size));
     };
     const observer = new ResizeObserver(measure);
     observer.observe(el);
@@ -67,7 +82,7 @@ export function useBoardViewport(entry: string, tiers: Tier[], focused = false) 
       observer.disconnect();
       el.removeEventListener('scroll', scroll);
     };
-  }, [labelWidth]);
+  }, [labelWidth, size]);
   // Restore after measuring the real column count so the virtual rows have their final height.
   useLayoutEffect(() => {
     if (!dim.h) return;

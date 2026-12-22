@@ -282,6 +282,38 @@ test('a viewport bounds DOM size while preserving 50k global positions', () => {
     assert.ok(grid[1].shown.length > 0);
   }
 });
+test('scrolling back over recently viewed lines keeps the same grid mounted', () => {
+  const rows = { S: Array.from({length: 50000}, (_, i) => String(i)), A: [] };
+  const initial = {w: 1200, h: 600, top: 0, bottom: 600};
+  const shown = d => t.layout(tiers, rows, d.w, d.bottom - d.top, d.top, 60)[0].shown;
+  const first = shown(initial);
+  assert.equal(first.length, 12 * 20); // Just the viewport and the normal two lines ahead.
+  let dim = initial;
+  for (let y = 60; y <= 600; y += 60) dim = t.scrollWindow(dim, y, 60);
+  assert.deepEqual(shown(dim).slice(0, first.length), first);
+  assert.equal(t.scrollWindow(dim, 0, 60), dim);
+  assert.equal(t.scrollWindow(dim, 659, 60), dim);
+  const farther = t.scrollWindow(dim, 660, 60);
+  assert.equal(farther.top, 60);
+  const back = t.scrollWindow(farther, 0, 60);
+  assert.equal(back.top, 0);
+  assert.equal(back.bottom, dim.bottom);
+});
+test('long scrolls bound retained tiles on wide boards and distant jumps skip unseen lines', () => {
+  for (const w of [360, 1440, 3840]) {
+    const h = 600, size = 60, columns = w / size;
+    let dim = {w, h, top: 0, bottom: h};
+    for (let y = 0; y <= 12000; y += size) {
+      dim = t.scrollWindow(dim, y, size);
+      assert.ok(dim.top <= y && dim.bottom >= y + h);
+      const extra = (dim.bottom - dim.top - h) / size;
+      assert.ok(extra <= 10 && extra * columns <= 240);
+    }
+    const jump = t.scrollWindow(dim, 36000, size);
+    assert.deepEqual({...jump}, {w, h, top: 36000, bottom: 36600});
+    assert.deepEqual({...t.scrollWindow(jump, 0, size)}, {w, h, top: 0, bottom: h});
+  }
+});
 test('all rows fit exact tile boundaries including wraps and the tier divider', () => {
   const rows = { S: ['1', '2', '3'], A: [] };
   const grid = t.layout(tiers, rows, 210, 700, 0, 70);

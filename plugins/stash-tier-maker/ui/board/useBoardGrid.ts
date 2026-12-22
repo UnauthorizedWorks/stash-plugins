@@ -47,7 +47,8 @@ export function useBoardGrid(
     }
   }, [rows, dragging]);
   const grid = useMemo(
-    () => layout(tiers, rows, dim.w, dim.h, dim.y, size, lifted, focus?.above ? stripHeight : 0),
+    () =>
+      layout(tiers, rows, dim.w, dim.bottom - dim.top, dim.top, size, lifted, focus?.above ? stripHeight : 0),
     [tiers, rows, dim, size, lifted, focus],
   );
   // A newly placed candidate already has its title and thumbnail.

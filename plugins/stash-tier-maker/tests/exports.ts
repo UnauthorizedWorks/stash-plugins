@@ -15,6 +15,7 @@ export { candidateValue } from '../ui/board/candidateValue';
 export { criteria, matching, matchFilters } from '../ui/views/matching';
 export { filterKey } from '../ui/views/filterKey';
 export { layout, insertion } from '../ui/board/layout';
+export { scrollWindow } from '../ui/board/useBoardViewport';
 export { previewPosition } from '../ui/board/TilePreview';
 export { moveRows, rating } from '../ui/board/moves';
 export { proposals, writeRatings } from '../ui/ratings/changes';
