@@ -1,5 +1,5 @@
-import { createElement, Fragment, useState } from '@shared/stash';
-import { useItems } from '../board/useItems';
+import { createElement } from '@shared/stash';
+import { Manual } from './Manual';
 import { ActionButton } from '../controls';
 import { imageOf, score, titleOf, type Kind } from '../model';
 import { TierBadge } from '../rankings/TierBadge';
@@ -24,68 +24,6 @@ function Item({ record, id }: { record: any; id: string }) {
       {src && <img src={src} alt="" />}
       <span>{record ? titleOf(record, id) : 'Loading…'}</span>
     </span>
-  );
-}
-
-// Page through large conflicts without fetching titles for an entire tier.
-function Manual({ kind, search, step, advance, subject }: Props) {
-  const tier = step.result.tier;
-  const { ids, positions } = search.rows[tier];
-  const range = gaps(search, tier, step.picks);
-  const start = range.conflict ? range.start : 0;
-  const end = range.conflict ? range.end : positions.length;
-  const [at, setAt] = useState(start);
-  const stop = Math.min(at + 5, end + 1);
-  const neighbors = positions.slice(Math.max(0, at - 1), stop).map((i) => ids[i]);
-  const items = useItems(kind, neighbors, false);
-  const neighbor = (i: number) => {
-    const id = ids[positions[i]];
-    if (!id) return null;
-    const pick = step.picks.find((p) => p.id === id);
-    return (
-      <div className="tm-neighbor">
-        <span>#{positions[i] + 1}</span>
-        <Item record={items.map.get(id)} id={id} />
-        {pick?.won != null && <small>{pick.won ? 'Lost matchup' : 'Won matchup'}</small>}
-      </div>
-    );
-  };
-  return (
-    <div className="tm-manual">
-      <div className="tm-neighbor">
-        <TierBadge tier={search.tiers[tier]} />
-        <Item record={subject} id={search.item} />
-      </div>
-      {range.conflict && <p>No position fits both choices. Pick a gap to keep the other items in order.</p>}
-      {items.error && (
-        <p role="alert">
-          {items.error} <ActionButton title="Retry" onClick={items.retry} />
-        </p>
-      )}
-      {end - start >= 5 && (
-        <div className="tm-guide-actions">
-          <ActionButton title="Earlier" disabled={at === start} onClick={() => setAt(at - 5)} />
-          <ActionButton title="Later" disabled={stop > end} onClick={() => setAt(stop)} />
-        </div>
-      )}
-      {neighbor(at - 1)}
-      {Array.from({ length: stop - at }, (_, offset) => {
-        const slot = offset + at;
-        const { index } = destination(search, tier, slot);
-        return (
-          <Fragment key={slot}>
-            <button
-              className="tm-gap"
-              type="button"
-              onClick={() => advance({ ...step, slot, manual: false })}
-            >
-              Place here · #{index + 1}
-            </button>
-            {neighbor(slot)}
-          </Fragment>
-        );
-      })}
-    </div>
   );
 }
 
@@ -147,8 +85,8 @@ export function Result(props: Props) {
         {canRefine && (
           <ActionButton title="Refine position" onClick={() => advance(refineStep(search, step))} />
         )}
-        {canPick && !canRefine && (
-          <ActionButton title="Choose position" onClick={() => advance({ ...step, manual: true })} />
+        {canPick && (
+          <ActionButton title="Place manually" onClick={() => advance({ ...step, manual: true })} />
         )}
         <button type="button" className="tm-btn tm-primary" onClick={() => confirm(target)}>
           {text}

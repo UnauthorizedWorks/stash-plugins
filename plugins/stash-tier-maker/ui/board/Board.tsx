@@ -1,4 +1,4 @@
-import { createElement, Fragment, useMemo, useRef, useState } from '@shared/stash';
+import { api, createElement, Fragment, useMemo, useRef, useState } from '@shared/stash';
 import { libraryIcon } from '@shared/browser';
 import { useNativeCard } from '@shared/cards';
 import { ActionButton } from '../controls';
@@ -19,6 +19,7 @@ import { useItems } from './useItems';
 import { useRankJump } from './useRankJump';
 
 export type BoardProps = {
+  toolbar: React.RefObject<HTMLDivElement>;
   kind: Kind;
   board: {
     rev: number;
@@ -159,15 +160,18 @@ export function Board(props: BoardProps) {
             value={size}
             onChange={(e) => setSize(+e.target.value)}
           />
-          {canCompare && (
-            <RankTarget
-              actions={actions}
-              start={(item) => {
-                setPreview(null);
-                setGuide({ search: startSearch(board, item, visible), generation: board.generation });
-              }}
-            />
-          )}
+          {canCompare &&
+            props.toolbar.current &&
+            api.ReactDOM.createPortal(
+              <RankTarget
+                actions={actions}
+                start={(item) => {
+                  setPreview(null);
+                  setGuide({ search: startSearch(board, item, visible), generation: board.generation });
+                }}
+              />,
+              props.toolbar.current,
+            )}
         </div>
       </div>
       {(thumbs.error || cards.error) && (

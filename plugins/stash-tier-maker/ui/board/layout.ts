@@ -28,6 +28,24 @@ export function layout(
   });
 }
 
+type GridRow = ReturnType<typeof layout>[number];
+
+export function slotAt(row: GridRow, size: number, x: number, y: number) {
+  const col = Math.max(0, Math.min(row.columns, Math.round(x / size)));
+  const line = Math.max(0, Math.floor(y / size));
+  return Math.min(row.ids.length, line * row.columns + col);
+}
+
+export function markerStyle(row: GridRow, size: number, slot: number) {
+  const { ids, columns } = row;
+  const last = slot === ids.length && slot > 0 && slot % columns === 0;
+  return {
+    height: size,
+    left: Math.max(0, (last ? columns : slot % columns) * size - 3),
+    top: Math.floor((last ? slot - 1 : slot) / columns) * size,
+  };
+}
+
 export function dragProps(drag: any, id: string, setDrag: any, disabled: boolean) {
   return {
     draggable: !disabled,

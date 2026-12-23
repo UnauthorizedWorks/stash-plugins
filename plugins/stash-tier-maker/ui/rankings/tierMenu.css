@@ -63,12 +63,21 @@
   max-width: min(21rem, 100vw - 1.5rem);
   max-height: min(26rem, 46dvh);
   overflow: auto;
+  scrollbar-width: none;
   overscroll-behavior: contain;
   padding: 0.35rem;
   border-radius: 0.55rem;
   /* Darken the host theme's own dropdown color. */
   background-image: linear-gradient(rgb(0 0 0 / 22%) 0 0);
   box-shadow: 0 0.4rem 1rem rgb(0 0 0 / 25%);
+}
+
+.tm-tier-menu::-webkit-scrollbar {
+  display: none;
+}
+
+.tm-tier-menu .tm-tier-guide svg {
+  flex: 0 0 1rem;
 }
 
 .tm-tier-menu .dropdown-item {
@@ -116,11 +125,4 @@
   .tm-tier-menu .dropdown-item {
     min-height: 44px;
   }
-}
-
-.tm-tier-menu .tm-tier-guide {
-  justify-content: center;
-  margin-top: 0.25rem;
-  border-top: 1px solid color-mix(in srgb, currentColor 16%, transparent);
-  font-weight: 600;
 }

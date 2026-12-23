@@ -78,7 +78,8 @@ export function TierMenu({ id, tiers, current, action, saving, change, guide }: 
               eventKey="help:rank"
               className="tm-tier-guide"
             >
-              Help me rank
+              {libraryIcon('asc', 16)}
+              <span className="tm-tier-name">Help me rank</span>
             </Dropdown.Item>
             {current && (
               <Dropdown.Item

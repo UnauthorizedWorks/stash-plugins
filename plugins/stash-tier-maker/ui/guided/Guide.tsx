@@ -26,7 +26,7 @@ export function Guide(props: Props) {
   const [failure, setFailure] = useState('');
   useLayoutEffect(() => {
     const el = dialog.current;
-    const dispose = watchTheme(el);
+    const dispose = watchTheme(el.parentElement);
     // Native card popovers render in document.body. Keep those usable and
     // make just the Stash application (including the underlying ranks) inert.
     const root = document.getElementById('root');
@@ -55,27 +55,33 @@ export function Guide(props: Props) {
 
   return api.ReactDOM.createPortal(
     <div
-      ref={dialog}
-      className="tm-guide"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Help me rank"
-      tabIndex={-1}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape' && !e.defaultPrevented) {
-          e.stopPropagation();
-          props.close();
-        }
+      className="tm-shade tm-guide"
+      data-kind={props.kind}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) props.close();
       }}
     >
-      <div className="tm-guide-body">
+      <div
+        ref={dialog}
+        className="tm-modal tm-guide-body"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Help me rank"
+        tabIndex={-1}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && !e.defaultPrevented) {
+            e.stopPropagation();
+            props.close();
+          }
+        }}
+      >
         {search ? (
           <Session {...props} search={search} />
         ) : (
-          <>
+          <div className="tm-guide-content">
             {failure ? <p role="alert">{failure}</p> : <p role="status">Loading comparisons…</p>}
             <ActionButton title="Cancel" onClick={props.close} />
-          </>
+          </div>
         )}
       </div>
     </div>,
@@ -95,10 +101,11 @@ function Session({ search, kind, close, confirm, boardSearch }: Props & { search
   const advance = (next: Step) => setHistory([...history, next]);
   const choose = (won: boolean | null) => advance(answer(search, step, won));
   const round = 1 + picks.filter((p) => p.won !== null).length;
+  const content = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
     heading.current.focus({ preventScroll: true });
-    heading.current.closest('.tm-guide').scrollTop = 0;
+    content.current.scrollTop = 0;
   }, [step]);
   useEffect(() => {
     if (!question) return;
@@ -129,50 +136,54 @@ function Session({ search, kind, close, confirm, boardSearch }: Props & { search
           disabled={history.length === 1}
           onClick={() => setHistory(history.slice(0, -1))}
         />
-        <span>{question ? 'Round ' + round : 'Help me rank'}</span>
+        <div>
+          <span>{question ? 'Round ' + round : 'Help me rank'}</span>
+          <h2 ref={heading} tabIndex={-1}>
+            {question
+              ? 'Which do you prefer?'
+              : result
+                ? step.manual
+                  ? 'Place manually'
+                  : 'Suggested placement'
+                : 'No opponents available'}
+          </h2>
+        </div>
         <ActionButton title="Cancel" onClick={close} />
       </header>
-      <h2 ref={heading} tabIndex={-1}>
-        {question
-          ? 'Which do you prefer?'
-          : result
-            ? step.manual
-              ? 'Choose a position'
-              : 'Suggested placement'
-            : 'No opponents available'}
-      </h2>
-      {cards.error && (
-        <p role="alert">
-          {cards.error} <ActionButton title="Retry" onClick={cards.retry} />
-        </p>
-      )}
-      {subject?.missing ? (
-        <p role="alert">This item is no longer available in Stash.</p>
-      ) : question ? (
-        <>
-          <Comparison
+      <div className="tm-guide-content" ref={content}>
+        {cards.error && (
+          <p role="alert">
+            {cards.error} <ActionButton title="Retry" onClick={cards.retry} />
+          </p>
+        )}
+        {subject?.missing ? (
+          <p role="alert">This item is no longer available in Stash.</p>
+        ) : question ? (
+          <>
+            <Comparison
+              kind={kind}
+              ids={ids}
+              Native={Native}
+              records={cards.map}
+              choose={choose}
+              ready={ready}
+            />
+            <ActionButton title="Skip opponent" glyph="Forward" onClick={() => choose(null)} />
+          </>
+        ) : result ? (
+          <Result
             kind={kind}
-            ids={ids}
-            Native={Native}
-            records={cards.map}
-            choose={choose}
-            ready={ready}
+            subject={subject}
+            search={search}
+            step={step}
+            detail={!boardSearch}
+            advance={advance}
+            confirm={(target) => (target.unchanged ? close() : confirm(target, search))}
           />
-          <ActionButton title="Skip opponent" glyph="Forward" onClick={() => choose(null)} />
-        </>
-      ) : result ? (
-        <Result
-          kind={kind}
-          subject={subject}
-          search={search}
-          step={step}
-          detail={!boardSearch}
-          advance={advance}
-          confirm={(target) => (target.unchanged ? close() : confirm(target, search))}
-        />
-      ) : (
-        <ActionButton title="Return to direct placement" onClick={close} />
-      )}
+        ) : (
+          <ActionButton title="Return to direct placement" onClick={close} />
+        )}
+      </div>
     </>
   );
 }

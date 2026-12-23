@@ -105,6 +105,29 @@ test('filtered insertion takes the midpoint of the full gap, excluding the origi
   assert.deepEqual(board.rows.B, ids(10));
 });
 
+test('manual drops use the board midpoint on wrapped rows and preserve filtered positions', () => {
+  const { layout, slotAt, markerStyle } = app();
+  const board = ranking({ B: ids(10) });
+  const visible = ['1', '3', '7', '8', '9', '10'];
+  const search = startSearch(board, 'new', new Set(visible));
+  const [row] = layout([board.tiers[2]], { B: visible }, 300, 200, 0, 100);
+  for (const [x, y, slot, index] of [
+    [-4, 0, 0, 0],
+    [49, 30, 0, 0],
+    [50, 30, 1, 2],
+    [199, 55, 2, 5],
+    [290, 95, 3, 7],
+    [0, 100, 3, 7],
+    [250, 150, 6, 10],
+    [330, 240, 6, 10],
+  ]) {
+    assert.equal(slotAt(row, 100, x, y), slot);
+    assert.equal(destination(search, 2, slot).index, index);
+  }
+  assert.deepEqual({ ...markerStyle(row, 100, 3) }, { top: 100, left: 0, height: 100 });
+  assert.deepEqual({ ...markerStyle(row, 100, 6) }, { top: 100, left: 297, height: 100 });
+});
+
 test('refinement finds every insertion gap, reuses earlier votes and never asks for a skipped item', () => {
   const search = startSearch(ranking({ B: ids(37) }), 'new');
   for (let slot = 0; slot <= 37; slot++) {

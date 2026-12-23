@@ -9,7 +9,7 @@ import {
   LibraryPane,
   LibrarySidebar,
 } from '@shared/browser';
-import { createElement, Fragment } from '@shared/stash';
+import { createElement, Fragment, useRef } from '@shared/stash';
 import { Board } from './board/Board';
 import { Editor } from './board/Editor';
 import { useBoardSession, type SessionOptions } from './board/useBoardSession';
@@ -25,6 +25,7 @@ import { useTierViews } from './views/useTierViews';
 
 export function Workspace(props: SessionOptions) {
   const theme = useThemeRef();
+  const toolbar = useRef<HTMLDivElement>(null);
   const {
     history,
     home,
@@ -128,84 +129,86 @@ export function Workspace(props: SessionOptions) {
       {sidebar}
       <LibraryDialogs browser={browser} />
       <main>
-        <header className="tm-head">
-          {browser.expand}
-          {browser.hidden && (
-            <LibraryButton title="Library home" glyph="home" onClick={() => browser.navigate(path)} />
-          )}
-          {focus ? (
-            <>
-              <ActionButton title={title} glyph="ChevronLeft" onClick={leave} compact />
-              <div className="tm-title tm-focus-title">
-                <small>{title}</small>
-                <h1 title={focus.tier.name}>{focus.tier.name}</h1>
-              </div>
-            </>
-          ) : (
-            <div className="tm-title">
-              {editing?.folder ? (
-                <Breadcrumbs
-                  browser={browser}
-                  group={browser.config.groups.find((g) => g.id === kind)!}
-                  id={editing.folder}
-                />
-              ) : (
-                <small>{kind}</small>
-              )}
-              <h1 title={title}>
-                {editing ? (
-                  <EditableTitle
-                    title={title}
-                    locked={locked}
-                    rename={(name: string) => manage('renameView', { id: editing.id, name })}
+        <div className="tm-board-toolbar" ref={toolbar}>
+          <header className="tm-head">
+            {browser.expand}
+            {browser.hidden && (
+              <LibraryButton title="Library home" glyph="home" onClick={() => browser.navigate(path)} />
+            )}
+            {focus ? (
+              <>
+                <ActionButton title={title} glyph="ChevronLeft" onClick={leave} compact />
+                <div className="tm-title tm-focus-title">
+                  <small>{title}</small>
+                  <h1 title={focus.tier.name}>{focus.tier.name}</h1>
+                </div>
+              </>
+            ) : (
+              <div className="tm-title">
+                {editing?.folder ? (
+                  <Breadcrumbs
+                    browser={browser}
+                    group={browser.config.groups.find((g) => g.id === kind)!}
+                    id={editing.folder}
                   />
                 ) : (
-                  title
+                  <small>{kind}</small>
                 )}
-              </h1>
-            </div>
-          )}
-          {!focus && dirty && <small className="vf-unsaved">Unsaved</small>}
-          {!focus && !!items.length && <ActionsMenu items={items} id="tm-view-actions" />}
-          <ActionButton title="Refresh board" glyph="Sync" disabled={locked} compact onClick={reload} />
-          <ActionButton
-            title="Undo"
-            glyph="Undo"
-            disabled={disabled || !canUndo}
-            compact="adaptive"
-            onClick={() => act('undo', {})}
-          />
-          {!focus && (
+                <h1 title={title}>
+                  {editing ? (
+                    <EditableTitle
+                      title={title}
+                      locked={locked}
+                      rename={(name: string) => manage('renameView', { id: editing.id, name })}
+                    />
+                  ) : (
+                    title
+                  )}
+                </h1>
+              </div>
+            )}
+            {!focus && dirty && <small className="vf-unsaved">Unsaved</small>}
+            {!focus && !!items.length && <ActionsMenu items={items} id="tm-view-actions" />}
+            <ActionButton title="Refresh board" glyph="Sync" disabled={locked} compact onClick={reload} />
             <ActionButton
-              title="Edit tiers"
-              glyph="SlidersH"
+              title="Undo"
+              glyph="Undo"
+              disabled={disabled || !canUndo}
+              compact="adaptive"
+              onClick={() => act('undo', {})}
+            />
+            {!focus && (
+              <ActionButton
+                title="Edit tiers"
+                glyph="SlidersH"
+                disabled={disabled}
+                compact="adaptive"
+                onClick={() => setDialog('tiers')}
+              />
+            )}
+            <ActionButton
+              title="Review ratings…"
+              glyph="Eye"
+              className="tm-review"
               disabled={disabled}
               compact="adaptive"
-              onClick={() => setDialog('tiers')}
+              aria-haspopup="dialog"
+              onClick={() => setDialog('ratings')}
             />
+          </header>
+          {!focus && (
+            <div className="tm-filters">
+              <FilterBar
+                source={source}
+                rules={rules}
+                open={showFilters}
+                apply={applyRules}
+                action={filterAction}
+                disabled={locked}
+              />
+            </div>
           )}
-          <ActionButton
-            title="Review ratings…"
-            glyph="Eye"
-            className="tm-review"
-            disabled={disabled}
-            compact="adaptive"
-            aria-haspopup="dialog"
-            onClick={() => setDialog('ratings')}
-          />
-        </header>
-        {!focus && (
-          <div className="tm-filters">
-            <FilterBar
-              source={source}
-              rules={rules}
-              open={showFilters}
-              apply={applyRules}
-              action={filterAction}
-              disabled={locked}
-            />
-          </div>
-        )}
+        </div>
         {error && (
           <div className="tm-error" role="alert">
             {error}
@@ -214,6 +217,7 @@ export function Workspace(props: SessionOptions) {
         )}
         {board ? (
           <Board
+            toolbar={toolbar}
             key={kind + view + (focus?.tier.id || '')}
             entry={
               history.location.key ||
