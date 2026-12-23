@@ -1,6 +1,7 @@
 import { useUnloadWarning } from '@shared/hooks';
 import { api, createElement, Fragment, useLayoutEffect, useRef, useState } from '@shared/stash';
 import { orderedRequest } from '../board/useBoardSession';
+import { Guide } from '../guided/Guide';
 import { errorText, label } from '../model';
 import { placeFromDetail, type DetailItem } from './place';
 import type { Placement } from './ranks';
@@ -13,6 +14,7 @@ export function TierPicker({ kind, item, rating100, placement, refresh }: Picker
   const marker = useRef<HTMLSpanElement>(null);
   const [rating, setRating] = useState<Element>();
   const [saving, setSaving] = useState(false);
+  const [guide, setGuide] = useState<DetailItem>();
   const [error, setError] = useState('');
   useUnloadWarning(saving);
   const current = placement.tiers.find((t) => t.id === placement.tier);
@@ -33,13 +35,15 @@ export function TierPicker({ kind, item, rating100, placement, refresh }: Picker
     );
   }, [kind]);
 
-  async function change(tier: string | null) {
-    if (saving || tier === placement.tier) return;
+  async function change(tier: string | null, before?: string | null, initial = placement) {
+    if (saving || (before === undefined && tier === placement.tier)) return;
+    const subject = guide ?? { kind, item, rating100 };
+    setGuide(undefined);
     setSaving(true);
     setError('');
     try {
       const { next, value, warning } = await orderedRequest(() =>
-        placeFromDetail({ kind, item, rating100 }, placement, tier),
+        placeFromDetail(subject, initial, tier, before),
       );
       if (warning) setError(warning);
       if (value !== undefined && client) {
@@ -50,7 +54,7 @@ export function TierPicker({ kind, item, rating100, placement, refresh }: Picker
         if (id)
           cache.modify({
             id,
-            fields: { rating100: (old: number | null) => (old === rating100 ? value : old) },
+            fields: { rating100: (old: number | null) => (old === subject.rating100 ? value : old) },
           });
       }
       refresh(next);
@@ -74,9 +78,24 @@ export function TierPicker({ kind, item, rating100, placement, refresh }: Picker
             action={action}
             saving={saving}
             change={change}
+            guide={() => setGuide({ kind, item, rating100 })}
           />,
           rating,
         )}
+      {guide && (
+        <Guide
+          kind={kind}
+          item={item}
+          close={() => setGuide(undefined)}
+          confirm={({ move }, search) =>
+            change(move.tier, move.anchor, {
+              rev: search.rev,
+              tiers: search.tiers,
+              tier: search.tiers[search.current]?.id ?? null,
+            })
+          }
+        />
+      )}
       {error && (
         <div role="alert" className="alert alert-danger">
           {error}

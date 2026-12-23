@@ -345,13 +345,26 @@ class Store:
         key, target = item(a["item"]), a["tier"]
         tiers = json.loads(tiers)
         need(target is None or any(t["id"] == target for t in tiers), "Unknown tier.")
+        guided = a["op"] == "placeAt"
+        move = dict(item=key, tier=target)
+        if guided:
+            need(target is not None and "anchor" in a, "Expected a placement.")
+            anchor = a["anchor"]
+            move["anchor"] = item(anchor) if anchor is not None else None
+            need(move["anchor"] != key, "An item cannot be its own neighbor.")
         previous = self.previous(kind, key)
-        if target == previous["tier"]:
+        if target == previous["tier"] and (not guided or move["anchor"] == previous["anchor"]):
             return dict(rev=rev, tier=target)
-        self.apply_move(kind, dict(item=key, tier=target), tiers)
+        self.apply_move(kind, move, tiers)
         rev = self.save_board(kind, rev, tiers, json.loads(history) + [previous])
         result = dict(rev=rev, tier=target)
-        if target is not None:
+        if guided:
+            # Report the confirmed active position, even for a move within this tier.
+            index, count = self.one(
+                "SELECT SUM(pos < (SELECT pos FROM placements WHERE kind=? AND item=?)), COUNT(*) "
+                "FROM active_placements WHERE kind=? AND tier=?", kind, key, kind, target)
+            result.update(index=index, count=count)
+        elif target is not None:
             # The picker appends, so the new size also gives the item's position
             # for the same rating calculation used by Review ratings.
             result["count"] = self.one(
@@ -428,7 +441,7 @@ class Store:
         need(isinstance(kind, str) and kind in SORTS, "Unknown board.")
         if op == "cardTiers":
             return self.card_tiers(kind, a.get("ids"))
-        if op == "setTier":
+        if op in ("setTier", "placeAt"):
             return self.set_tier(kind, a)
         if op == "rankContext":
             return self.rank_context(kind, item(a["item"]), a.get("includeLists", False))
@@ -439,12 +452,14 @@ class Store:
         if op in ("library", "saveView", "deleteView", "saveFolder", "deleteFolder", "moveView", "moveItems", "renameView"):
             return self.library(a, kind)
         view = a.get("view", "all")
+        guided = op == "move" and a.get("guided")
         if view not in ("all", "draft"):
-            if op == "open" and a.get("fromRank"):
+            if guided or (op == "open" and a.get("fromRank")):
                 # Another tab may have edited the saved search while Stash
                 # matched it. Don't reconcile its hand against an obsolete pool.
                 saved = self.one("SELECT filters FROM views WHERE kind=? AND id=?", kind, view)
                 if not saved or json.loads(saved["filters"]) != json.loads(a["signature"]):
+                    need(not guided, "The tier list changed. Reload before placing.")
                     return dict(staleView=True)
             else:
                 need(self.one("SELECT 1 FROM views WHERE kind=? AND id=?", kind, view), "Tier list was removed.")
@@ -453,12 +468,14 @@ class Store:
         board = self.one("SELECT * FROM boards WHERE kind=?", kind)
         rev, tiers, history = board["rev"], json.loads(board["tiers"]), json.loads(board["history"])
         draw = op in ("open", "next", "sort", "unskip")
-        columns = "*" if draw else "generation,hand,deferred"
+        columns = "*" if draw else "generation,hand,deferred" + (",signature" if guided else "")
         session = self.one(f"SELECT {columns} FROM sessions WHERE kind=? AND view=?", kind, view)
         generation = session["generation"] if session else 0
         if op != "open" or a.get("resume"):
             need(session and rev == a.get("rev") and generation == a.get("generation"),
                  "This board changed in another tab. Reload before continuing.")
+        if guided:
+            need(session["signature"] == a.get("signature"), "The tier list changed. Reload before placing.")
         hand = json.loads(session["hand"]) if session else []
         deferred = json.loads(session["deferred"]) if session else []
         move = None

@@ -117,3 +117,10 @@
     min-height: 44px;
   }
 }
+
+.tm-tier-menu .tm-tier-guide {
+  justify-content: center;
+  margin-top: 0.25rem;
+  border-top: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+  font-weight: 600;
+}

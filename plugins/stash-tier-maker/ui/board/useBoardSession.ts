@@ -182,6 +182,13 @@ export function useBoardSession({ selection, home, history, library, setLibrary 
         if (run !== epoch.current) return;
         const base = confirmed.current;
         const request: any = { ...args, kind, view, op, rev: base.rev, generation: base.generation };
+        if (args.guided) {
+          // Confirmation belongs to the version the user compared, even if
+          // another queued operation finished while the dialog was open.
+          request.rev = args.rev;
+          request.generation = args.generation;
+          request.signature = signature;
+        }
         let pool;
         if (op === 'next' || op === 'sort' || op === 'unskip') {
           request.order = op === 'sort' ? args.order : base.order || '';

@@ -40,3 +40,8 @@ export { tierFocus, scoreRows, scoreDrop, adjacentDrop, changedScore } from '../
 export { startVisit } from '../ui/board/useTierFocus';
 export { nearestMatch } from '../ui/board/TierScope';
 export { useViewGuard } from '@shared/filters/unsaved';
+export { startSearch, narrow, opponent } from '../ui/guided/search';
+export { gaps, refine, destination } from '../ui/guided/position';
+export { answer, compare, refineStep } from '../ui/guided/session';
+export { Comparison } from '../ui/guided/Comparison';
+export { blindCard } from '../ui/rankings/TierBadge';

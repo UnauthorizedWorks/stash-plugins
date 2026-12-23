@@ -10,9 +10,10 @@ type Props = {
   action: string;
   saving: boolean;
   change: (tier: string | null) => void;
+  guide: () => void;
 };
 
-export function TierMenu({ id, tiers, current, action, saving, change }: Props) {
+export function TierMenu({ id, tiers, current, action, saving, change, guide }: Props) {
   const Dropdown = api.libraries.Bootstrap.Dropdown;
   const [open, setOpen] = useState(false);
   const title = current ? current.name + ' — ' + action : action;
@@ -22,7 +23,7 @@ export function TierMenu({ id, tiers, current, action, saving, change }: Props) 
       className="d-flex align-items-center"
       show={open}
       onToggle={(show: boolean) => setOpen(show && !saving)}
-      onSelect={(tier: string) => change(tier || null)}
+      onSelect={(tier: string) => (tier === 'help:rank' ? guide() : change(tier || null))}
     >
       <Dropdown.Toggle
         as="button"
@@ -70,6 +71,15 @@ export function TierMenu({ id, tiers, current, action, saving, change }: Props) 
                 {current?.id === tier.id && libraryIcon('check', 16)}
               </Dropdown.Item>
             ))}
+            <Dropdown.Item
+              as="button"
+              type="button"
+              role="menuitem"
+              eventKey="help:rank"
+              className="tm-tier-guide"
+            >
+              Help me rank
+            </Dropdown.Item>
             {current && (
               <Dropdown.Item
                 as="button"

@@ -1,6 +1,6 @@
 /* Each plugin ships this palette. Keep it off Stash's own pages and never
    redefine Bootstrap's tokens: native cards inside the plugins use them too. */
-:where(.tm-root, .tm-tile-preview, .tm-detail-rank, .sc-app) {
+:where(.tm-root, .tm-tile-preview, .tm-detail-rank, .tm-guide, .sc-app) {
   --uw-bg: var(--uw-page, #202b33);
   --uw-text: var(--uw-ink, #f5f8fa);
   --uw-surface: color-mix(in srgb, var(--uw-text) 8%, var(--uw-bg));
@@ -38,14 +38,14 @@
 }
 
 @supports (color: light-dark(black, white)) {
-  :where(.tm-root, .tm-tile-preview, .tm-detail-rank, .sc-app) {
+  :where(.tm-root, .tm-tile-preview, .tm-detail-rank, .tm-guide, .sc-app) {
     --uw-shade: light-dark(white, black);
     --uw-contrast: light-dark(black, white);
   }
 }
 
 @supports (color: contrast-color(red)) {
-  :where(.tm-root, .tm-tile-preview, .tm-detail-rank, .sc-app) {
+  :where(.tm-root, .tm-tile-preview, .tm-detail-rank, .tm-guide, .sc-app) {
     --uw-on-primary: var(--uw-button-text, contrast-color(var(--uw-primary)));
     --uw-on-danger: contrast-color(var(--uw-danger));
   }

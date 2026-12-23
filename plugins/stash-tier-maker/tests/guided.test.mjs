@@ -1,0 +1,164 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { app } from './harness.mjs';
+
+const { startSearch, compare, narrow, opponent, answer, gaps, refine, refineStep, destination, moveRows } =
+  app();
+const names = [...'SABCDF'];
+function ranking(rows = {}) {
+  return {
+    rev: 15,
+    tiers: names.map((id, i) => ({ id, low: [90, 80, 70, 60, 50, 1][i] })),
+    rows: Object.fromEntries(names.map((id) => [id, rows[id] ?? []])),
+  };
+}
+function run(search, prefer) {
+  let step = compare(search);
+  const seen = new Set();
+  while (step.question) {
+    const { id, row } = step.question;
+    assert.notEqual(id, search.item);
+    assert(!seen.has(id));
+    seen.add(id);
+    step = answer(search, step, prefer(row, id));
+  }
+  return step;
+}
+const ids = (n) => Array.from({ length: n }, (_, i) => String(i + 1));
+
+test('narrowing samples tiers independent of size and uses the original tier only to break ties', () => {
+  const rows = { A: ['a', 'b'], B: ids(500), C: ['x', 'y'] };
+  for (const source of ['new', 'a', 'x', '2']) {
+    const board = ranking(rows);
+    const search = startSearch(board, source);
+    assert.equal(compare(search).question.row, 2);
+    const result = run(search, (i) => i >= 2);
+    assert.equal(result.result.tier, source === 'a' ? 1 : 2);
+    assert.deepEqual([...result.result.choices], [1, 2]);
+    assert.ok(result.picks.length >= 3 && result.picks.length <= 6);
+    assert.equal(board.rows.B.length, 500);
+  }
+});
+
+test('a split within B recommends B despite messy ordering and refinement handles the contradiction manually', () => {
+  const search = startSearch(ranking({ B: ids(10) }), 'new');
+  const picks = [1, 7, 4].map((at) => ({ ...opponent(search, 2, at), won: at < 4 }));
+  const step = compare(search, picks);
+  assert.equal(step.result.tier, 2);
+  const manual = refineStep(search, step);
+  assert.equal(manual.manual, true);
+  const range = gaps(search, 2, picks);
+  assert.deepEqual([range.start, range.end], [1, 8]);
+  assert.equal(destination(search, 2, range.start).move.anchor, '2');
+  assert.equal(destination(search, 2, range.end).move.anchor, '9');
+});
+
+test('a gap offers all tiers, favors the current tier then the lower middle, and excludes empty extremes', () => {
+  for (const [item, tier] of [
+    ['new', 3],
+    ['old', 2],
+  ]) {
+    const search = startSearch(ranking({ A: ['a'], B: ['old'], F: ['f'] }), item, new Set(['a', 'f']));
+    const step = run(search, (i) => i === 5);
+    assert.deepEqual([...step.result.choices], [2, 3, 4]);
+    assert.equal(step.result.tier, tier);
+    assert.equal(run(search, () => true).result.tier, 1);
+    assert.equal(run(search, () => false).result.tier, 5);
+  }
+  const search = startSearch(ranking({ A: ['a'], D: ['d'] }), 'item');
+  assert.equal(run(search, (i) => i === 4).result.tier, 3);
+});
+
+test('Back can restore a complete pair and skips neither vote nor expand the filter', () => {
+  const search = startSearch(ranking({ B: ids(12) }), '4', new Set(['4', '5', '6']));
+  const first = compare(search);
+  const skipped = answer(search, first, null);
+  assert.notEqual(first.question.id, skipped.question.id);
+  assert.equal(first.picks.length, 0);
+  assert.equal(skipped.picks[0].won, null);
+  assert.deepEqual(new Set([skipped.question.id, first.question.id]), new Set(['5', '6']));
+  assert.equal(answer(search, skipped, null).result, undefined);
+  assert.equal(answer(search, skipped, true).result.tier, 2);
+  assert.equal(compare(startSearch(ranking({ B: ['4'] }), '4')).question, undefined);
+});
+
+test('filtered insertion takes the midpoint of the full gap, excluding the original item', () => {
+  const board = ranking({ B: ids(10) });
+  const filtered = startSearch(board, 'new', new Set(['2', '9']));
+  for (const [slot, index] of [
+    [0, 1],
+    [1, 5],
+    [2, 10],
+  ]) {
+    const target = destination(filtered, 2, slot);
+    assert.equal(target.index, index);
+    assert.equal(moveRows(board.rows, target.move).B.indexOf('new'), index);
+  }
+  const blind = destination(startSearch(board, 'new', new Set()), 2, 0);
+  assert.deepEqual([blind.index, blind.count, blind.value], [5, 11, 75]);
+  const existing = startSearch(board, '6', new Set(['2', '6', '9']));
+  const same = destination(existing, 2, 1);
+  assert.equal(same.count, 10);
+  assert.ok(same.unchanged);
+  assert.deepEqual(board.rows.B, ids(10));
+});
+
+test('refinement finds every insertion gap, reuses earlier votes and never asks for a skipped item', () => {
+  const search = startSearch(ranking({ B: ids(37) }), 'new');
+  for (let slot = 0; slot <= 37; slot++) {
+    const picks = [];
+    let result;
+    while ((result = refine(search, 2, picks)).next) {
+      const next = result.next;
+      assert(!picks.some((p) => p.id === next.id));
+      picks.push({ ...next, won: next.at >= slot });
+    }
+    assert.equal(result.range.slot, slot);
+    assert.ok(picks.length <= 6);
+  }
+  const skipped = { ...opponent(search, 2, 18), won: null };
+  assert.notEqual(refine(search, 2, [skipped]).next.id, skipped.id);
+});
+
+test('the search can exceed six comparisons on 100 populated tiers without scanning whole tiers', () => {
+  const tiers = ids(100).map((id, i) => ({ id, low: 100 - i }));
+  const rows = Object.fromEntries(tiers.map(({ id }) => [id, [id + 'a', id + 'b']]));
+  const search = startSearch({ tiers, rows, rev: 0 }, 'new');
+  for (let i = 1; i < 100; i++) {
+    const step = run(search, (row) => row >= i);
+    assert.equal(step.result.tier, i);
+    assert.ok(step.picks.length > 6 && step.picks.length <= 10);
+  }
+});
+
+test('each comparison uses blind native card copies, separate vote buttons and local navigation', () => {
+  const ui = app(undefined, React);
+  const host = { push: () => assert.fail('original tab navigated') };
+  ui.window.PluginApi.libraries.ReactRouterDOM = {
+    Router: ({ children }) => children,
+    useHistory: () => host,
+  };
+  for (const kind of ['scenes', 'performers', 'studios']) {
+    const key = kind.slice(0, -1);
+    const records = new Map([
+      ['1', { id: '1', name: 'Sun', rating100: 88 }],
+      ['2', { id: '2', name: 'Moon', rating100: 59 }],
+    ]);
+    const Native = (props) => {
+      const item = props[key];
+      assert.equal(item.rating100, null);
+      assert.equal(item[ui.blindCard], true);
+      return React.createElement('a', { href: '/' + kind + '/' + item.id }, item.name);
+    };
+    const markup = renderToStaticMarkup(
+      React.createElement(ui.Comparison, { kind, records, ids: ['1', '2'], Native, ready: true }),
+    );
+    assert.match(markup, /Choose Sun/);
+    assert.match(markup, /Choose Moon/);
+    assert.equal(markup.match(/<button/g).length, 2);
+    assert.equal(records.get('1').rating100, 88);
+    assert.equal(records.get('2')[ui.blindCard], undefined);
+  }
+});

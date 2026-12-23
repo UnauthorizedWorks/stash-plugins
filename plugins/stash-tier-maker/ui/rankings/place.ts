@@ -10,19 +10,30 @@ export async function placeFromDetail(
   { kind, item, rating100 }: DetailItem,
   placement: Placement,
   tier: string | null,
+  before?: string | null,
 ) {
-  const { rev, count } = await rpc({ op: 'setTier', kind, item, tier, rev: placement.rev });
+  const operation = before === undefined ? { op: 'setTier' } : { op: 'placeAt', anchor: before };
+  const { rev, count, index } = await rpc({ ...operation, kind, item, tier, rev: placement.rev });
   const next = { ...placement, rev, tier };
   if (!tier || rev === placement.rev) return { next };
 
-  // Only the appended item gets its new score. Rebalancing the other
+  // Only the placed item gets its new score. Rebalancing the other
   // placements remains an explicit action in Review ratings.
   const { tiers } = placement;
   const i = tiers.findIndex((t) => t.id === tier);
-  if (i < 0 || !Number.isInteger(count) || count < 1 || rating100 === undefined)
+  const position = before === undefined ? count - 1 : index;
+  if (
+    i < 0 ||
+    !Number.isInteger(count) ||
+    count < 1 ||
+    !Number.isInteger(position) ||
+    position < 0 ||
+    position >= count ||
+    rating100 === undefined
+  )
     return { next, warning: 'Tier saved. Reload the page to check the Stash rating.' };
 
-  const value = rating(tierHigh(tiers, i), tiers[i].low, count - 1, count);
+  const value = rating(tierHigh(tiers, i), tiers[i].low, position, count);
   const result = await writeRatings(kind, next, [{ id: item, old: rating100, value, title: label(kind) }]);
   if (result.saved || result.unchanged) return { next, value };
   const warning = result.conflicts

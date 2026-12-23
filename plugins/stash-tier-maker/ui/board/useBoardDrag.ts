@@ -90,14 +90,18 @@ export function useBoardDrag(
     const next = target(e, row);
     if (mark?.key !== next.key || mark?.slot !== next.slot) setMark(next);
   }
-  function drop(e: DragEvent, row?: GridRow | 'above' | 'below') {
+  function takeDrop(e: DragEvent) {
     if (!drag.current) return;
     e.preventDefault();
     const id = drag.current;
     drag.current = null;
     setDragging(null);
     clear();
-    if (busy) return;
+    return busy ? undefined : id;
+  }
+  function drop(e: DragEvent, row?: GridRow | 'above' | 'below') {
+    const id = takeDrop(e);
+    if (!id) return;
     if (focus) {
       if (!row || from < 0) return;
       const { placement: p } = target(e, row);
@@ -117,5 +121,5 @@ export function useBoardDrag(
       strip.current?.scrollTo({ left: 0, top: 0 });
     }
   }
-  return { drag, dragging, setDragging, mark, result, clear, jump, over, drop };
+  return { drag, dragging, setDragging, mark, result, clear, jump, over, drop, takeDrop };
 }

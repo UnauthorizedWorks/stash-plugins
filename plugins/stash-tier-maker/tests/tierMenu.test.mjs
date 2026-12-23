@@ -28,6 +28,7 @@ test('tier choices keep their color separate from the name and mark just the cur
     assert.ok(html.includes('class="tm-tier-swatch" style="background-color:' + tier.color + '"'));
     assert.ok(html.includes('<span class="tm-tier-name">' + tier.name + '</span>'));
   }
-  assert.equal(html.replace(/<[^>]+>/g, ''), 'Top tierNext tierRemove from tier');
+  assert.equal(html.replace(/<[^>]+>/g, ''), 'Top tierNext tierHelp me rankRemove from tier');
+  assert.match(render(undefined), /value="help:rank"[^>]*>Help me rank/);
   assert.doesNotMatch(render(undefined), /Remove from tier|aria-checked="true"/);
 });
