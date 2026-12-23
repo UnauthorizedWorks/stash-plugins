@@ -117,6 +117,7 @@ for (const order of [[slugs[0]], [slugs[1]], slugs, [...slugs].reverse()]) {
     const routes = new Map(),
       details = new Map(),
       cards = new Map(),
+      settings = [],
       patches = [];
     const location = new URL('http://localhost/');
     const PluginApi = {
@@ -126,6 +127,7 @@ for (const order of [[slugs[0]], [slugs[1]], slugs, [...slugs].reverse()]) {
       patch: {
         before(name, patch) {
           if (name === 'MainNavBar.MenuItems') patches.push(patch);
+          else if (name === 'CheckboxGroup') settings.push(patch);
           else details.set(name, patch);
         },
         after(name, patch) {
@@ -195,6 +197,8 @@ for (const order of [[slugs[0]], [slugs[1]], slugs, [...slugs].reverse()]) {
       for (const patch of patches) [menu] = patch(menu);
     }
     assert.equal(menu.children.length, order.length);
+    assert.equal(settings.length, order.length);
+    checkMenuSettings(PluginApi, settings, menu.children, order);
     for (const [path, App] of routes) {
       location.pathname = path;
       const html = renderToStaticMarkup(React.createElement(App));
@@ -203,4 +207,61 @@ for (const order of [[slugs[0]], [slugs[1]], slugs, [...slugs].reverse()]) {
       assert.match(html, path.endsWith('tier-maker') ? /Loading library/ : /Loading collection/);
     }
   });
+}
+
+function checkMenuSettings(api, patches, links, order) {
+  const labels = { 'tier-maker': 'Tier Maker', completionist: 'Completionist' };
+  const existing = ['scenes', 'images', 'tv', 'stashDiscoverLite'];
+  let menuItems = existing.slice();
+  api.GQL = {
+    useConfigurationQuery({ fetchPolicy }) {
+      assert.equal(fetchPolicy, 'cache-only');
+      return { data: { configuration: { interface: { menuItems } } } };
+    },
+  };
+  const apply = (props) => {
+    for (const patch of patches) {
+      const [next, extra] = patch(props, 'context');
+      assert.equal(extra, 'context');
+      props = next;
+    }
+    return props;
+  };
+  const other = { groupId: 'other', items: [] };
+  assert.equal(apply(other), other);
+  function group() {
+    return apply({
+      groupId: 'menu-items',
+      items: existing.map((id) => ({ id, headingID: id })),
+      checkedIds: menuItems,
+      onChange: (ids) => { menuItems = Array.from(ids); },
+    });
+  }
+  function toggle(id) {
+    const { items, checkedIds, onChange } = group();
+    onChange(items.map((item) => item.id).filter((key) => checkedIds.includes(key) !== (key === id)));
+  }
+  function verify(visible) {
+    const { items, checkedIds } = apply(group());
+    assert.deepEqual(Array.from(items, (item) => item.headingID), [...existing, ...order.map((s) => labels[s])]);
+    for (const [index, slug] of order.entries()) {
+      assert.equal(checkedIds.includes('stash-' + slug), visible.includes(slug));
+      assert.equal(links[index].type() !== null, visible.includes(slug));
+    }
+    assert.equal(new Set(menuItems).size, menuItems.length);
+  }
+  verify(order);
+  assert.deepEqual(menuItems, existing);
+  for (const slug of order) {
+    toggle('stash-' + slug);
+    verify(order.filter((s) => s !== slug));
+    toggle('images');
+    verify(order.filter((s) => s !== slug));
+    assert.deepEqual(menuItems.filter((id) => existing.includes(id)), ['scenes', 'tv', 'stashDiscoverLite']);
+    toggle('images');
+    toggle('stash-' + slug);
+    verify(order);
+  }
+  for (const slug of order) toggle('stash-' + slug);
+  verify([]);
 }
