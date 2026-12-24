@@ -43,7 +43,14 @@ function predicate(field: string, rule: any, column: Facts[string]): Test | unde
 
 // null means a definite non-member. undefined delegates to the existing Stash
 // matcher, including full-text, native compound filters and numeric ranges.
-export function snapshotRank(kind: Kind, filters: any, facts: Facts, target: number, size: number) {
+export function snapshotRank(
+  kind: Kind,
+  filters: any,
+  facts: Facts,
+  target: number,
+  size: number,
+  positions?: number[],
+) {
   const branches: Test[][] = [];
   let complete = !filters.q;
   for (const where of matchFilters(kind, filters)) {
@@ -66,6 +73,7 @@ export function snapshotRank(kind: Kind, filters: any, facts: Facts, target: num
     if (!member(i)) continue;
     population++;
     if (i < target) rank++;
+    if (i !== target) positions?.push(i);
   }
   return { rank, population };
 }

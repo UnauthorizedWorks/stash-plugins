@@ -58,3 +58,32 @@ export function destination(search: Search, tier: number, slot: number) {
   };
 }
 export type Destination = ReturnType<typeof destination>;
+
+// All ranks include the proposed item once. The search rows already exclude
+// its original position, including moves between tiers on a filtered board.
+export function previewRanks(search: Search, tier: number, slot: number, index: number) {
+  let overall = index + 1,
+    total = 1,
+    filtered = slot + 1,
+    matches = 1;
+  search.rows.forEach((row, i) => {
+    if (i < tier) {
+      overall += row.ids.length;
+      filtered += row.positions.length;
+    }
+    total += row.ids.length;
+    matches += row.positions.length;
+  });
+  return { overall, total, filtered, matches };
+}
+
+export function listPosition(positions: number[], overall: number) {
+  let lo = 0,
+    hi = positions.length;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (positions[mid] < overall - 1) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo + 1;
+}

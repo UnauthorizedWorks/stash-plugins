@@ -1,17 +1,40 @@
-import { useEffect, useLayoutEffect, useRef, useState } from '@shared/stash';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from '@shared/stash';
 import { layout, markerStyle, slotAt } from '../board/layout';
 import type { Tier } from '../model';
 
 type Point = { clientX: number; clientY: number };
 
-export function useManualGrid(tier: Tier, ids: string[], initial: number, place: (slot: number) => void) {
+export function useManualGrid(
+  tier: Tier,
+  ids: string[],
+  selected: number,
+  place: (slot: number) => void,
+  dropped?: string,
+) {
   const pane = useRef<HTMLDivElement>(null);
   const cells = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ width: 0, height: 0, top: 0 });
-  const [slot, setSlot] = useState(initial);
+  const [hover, setHover] = useState<number>();
+  const slot = hover ?? selected;
   const [pointer, setPointer] = useState<Point>(null);
-  const size = view.width ? Math.floor(view.width / Math.ceil(view.width / 104)) : 96;
-  const [row] = layout([tier], { [tier.id]: ids }, view.width, view.height, view.top, size);
+  const size = view.width ? Math.floor(view.width / Math.ceil(view.width / 84)) : 80;
+  // Show the proposed order at rest. Lift the subject out again while
+  // dragging so all drop coordinates use the original board's gaps.
+  const proposed = useMemo(() => {
+    if (!dropped) return ids;
+    const copy = ids.slice();
+    copy.splice(selected, 0, dropped);
+    return copy;
+  }, [ids, dropped, selected]);
+  const inserted = !!dropped && !pointer;
+  const [row] = layout(
+    [tier],
+    { [tier.id]: inserted ? proposed : ids },
+    view.width,
+    view.height,
+    view.top,
+    size,
+  );
   const marker = markerStyle(row, size, slot);
 
   useLayoutEffect(() => {
@@ -32,6 +55,12 @@ export function useManualGrid(tier: Tier, ids: string[], initial: number, place:
     if (view.width) pane.current.scrollTop = marker.top - (view.height - size) / 2;
   }, [view.width, view.height]);
 
+  useLayoutEffect(() => {
+    const el = pane.current;
+    if (marker.top < el.scrollTop || marker.top + size > el.scrollTop + el.clientHeight)
+      el.scrollTop = marker.top - (el.clientHeight - size) / 2;
+  }, [selected, dropped]);
+
   function locate({ clientX, clientY }: Point) {
     const bounds = pane.current.getBoundingClientRect();
     if (clientX < bounds.left || clientX >= bounds.right || clientY < bounds.top || clientY >= bounds.bottom)
@@ -48,13 +77,12 @@ export function useManualGrid(tier: Tier, ids: string[], initial: number, place:
     if (!speed || el.scrollHeight <= el.clientHeight) return;
     const timer = setInterval(() => {
       el.scrollTop += speed;
-      const next = locate(pointer);
-      if (next != null) setSlot(next);
+      setHover(locate(pointer));
     }, 16);
     return () => clearInterval(timer);
   }, [pointer, view.width, view.height]);
 
-  const handle: React.ButtonHTMLAttributes<HTMLButtonElement> = {
+  const handle: React.HTMLAttributes<HTMLDivElement> = {
     onPointerDown(e) {
       if (!e.isPrimary || e.button !== 0) return;
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -63,37 +91,19 @@ export function useManualGrid(tier: Tier, ids: string[], initial: number, place:
     onPointerMove(e) {
       if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
       setPointer({ clientX: e.clientX, clientY: e.clientY });
-      const next = locate(e);
-      if (next != null) setSlot(next);
+      setHover(locate(e));
     },
     onPointerUp(e) {
       if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
       setPointer(null);
+      setHover(undefined);
       const next = locate(e);
       if (next != null) place(next);
     },
-    onLostPointerCapture: () => setPointer(null),
-    onKeyDown(e) {
-      const keys: Record<string, number> = {
-        ArrowLeft: slot - 1,
-        ArrowRight: slot + 1,
-        ArrowUp: slot - row.columns,
-        ArrowDown: slot + row.columns,
-        Home: 0,
-        End: ids.length,
-      };
-      if (!Object.hasOwn(keys, e.key)) return;
-      e.preventDefault();
-      const next = Math.max(0, Math.min(ids.length, keys[e.key]));
-      setSlot(next);
-      const top = markerStyle(row, size, next).top;
-      const el = pane.current;
-      if (top < el.scrollTop || top + size > el.scrollTop + el.clientHeight)
-        el.scrollTop = top - (el.clientHeight - size) / 2;
-    },
-    onClick(e) {
-      if (e.detail === 0) place(slot);
+    onLostPointerCapture() {
+      setPointer(null);
+      setHover(undefined);
     },
   };
-  return { pane, cells, row, size, marker, slot, pointer, handle, locate };
+  return { pane, cells, row, size, marker, slot, pointer, handle, inserted };
 }

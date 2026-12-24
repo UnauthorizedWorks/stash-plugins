@@ -75,6 +75,10 @@ class BoardTest(unittest.TestCase):
                 result = self.call('rankContext', kind=kind, item=key, includeLists=True)
                 self.assertEqual(result['ids'], [])
                 self.assertNotIn('views', result)
+            for key, order in [('4', ['1', '2', '3', '4']), ('2', ['1', '3', '2'])]:
+                preview = self.call('rankContext', item=key, includeLists=True, preview=True)
+                self.assertEqual(preview['ids'], order)
+                self.assertEqual([v['id'] for v in preview['views']], [saved])
             with self.assertRaisesRegex(ValueError, 'Invalid library ID'):
                 self.call('rankContext', item='123x')
         finally:

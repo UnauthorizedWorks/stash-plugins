@@ -47,6 +47,7 @@ export function CandidateTray({
   const { strip, dock, side, canDock, changeDock, closed, setClosed } = viewport;
   const locked = busy || opening || saving;
   const pending = board.remaining == null;
+  const nextCount = Math.min(board.remaining, board.upcoming?.length || 25);
   const order = board.order || '';
   const field = order.replace(/^-/, '');
   const orders = candidateOrders(kind);
@@ -246,13 +247,15 @@ export function CandidateTray({
           )}
           <ActionButton
             title={
-              pending || board.remaining
-                ? 'Next 25'
-                : board.hand.length
-                  ? 'Skip remaining'
-                  : board.skipped
-                    ? 'Revisit skipped'
-                    : 'Refresh'
+              pending
+                ? 'Next'
+                : board.remaining
+                  ? 'Next ' + nextCount
+                  : board.hand.length
+                    ? 'Skip remaining'
+                    : board.skipped
+                      ? 'Revisit skipped'
+                      : 'Refresh'
             }
             glyph={board.remaining ? (order ? 'ArrowRight' : 'Shuffle') : 'RotateRight'}
             className="tm-primary"
@@ -274,7 +277,7 @@ export function CandidateTray({
             <div className="tm-complete">
               {icon('CircleCheck')}
               {board.remaining
-                ? 'Batch complete. Draw the next 25 when ready.'
+                ? 'Batch complete. Draw the next ' + nextCount + ' when ready.'
                 : board.skipped
                   ? 'Only skipped candidates remain.'
                   : count

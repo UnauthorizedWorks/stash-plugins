@@ -906,7 +906,12 @@ test('compact candidate toolbar retains sorting, docking, and batch actions', ()
   controls.get('Sort ascending').onClick();
   controls.get('Dock candidates').onChange({target:{value:'right'}});
   assert.equal(values.get('tm-dock'),'right');
-  controls.get('Next 25').onClick();
+  controls.get('Next 20').onClick();
   controls.get('Undo skip').onClick();
+  for (const [remaining, expected] of [[26, 'Next 25'], [25, 'Next 25'], [1, 'Next 1'], [0, 'Skip remaining'], [null, 'Next']]) {
+    controls.clear();
+    Board({kind:'scenes',board:{...board, remaining,hand:['1']}, visible:new Set(['1']),act(){}});
+    assert.ok(controls.has(expected), expected);
+  }
   assert.deepEqual(actions,[['sort','-date'],['sort','play_duration'],['next',undefined],['unskip',undefined]]);
 });

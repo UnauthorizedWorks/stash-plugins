@@ -20,6 +20,7 @@ import { useRankJump } from './useRankJump';
 
 export type BoardProps = {
   toolbar: React.RefObject<HTMLDivElement>;
+  list?: { id: string; name: string };
   kind: Kind;
   board: {
     rev: number;
@@ -98,6 +99,7 @@ export function Board(props: BoardProps) {
           kind={kind}
           item={guide.search.item}
           boardSearch={guide.search}
+          list={props.list}
           close={() => setGuide(undefined)}
           confirm={({ move }) => {
             setGuide(undefined);

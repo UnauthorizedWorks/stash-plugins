@@ -15,7 +15,7 @@ export function previewPosition(anchor: DOMRect, width: number, height: number, 
 }
 
 // Keep the card mounted independently of the virtualized tile that opened it.
-export function TilePreview({ kind, id, anchor, Native, setPreview }: any) {
+export function TilePreview({ kind, id, anchor, Native, setPreview, inGuide }: any) {
   const ref = useRef(null);
   const item = useItems(kind, [id], true);
   const width = kind === 'performers' ? 240 : 340;
@@ -31,7 +31,13 @@ export function TilePreview({ kind, id, anchor, Native, setPreview }: any) {
       if (!el.contains(e.target)) setPreview(null);
     };
     const escape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setPreview(null);
+      if (e.key === 'Escape') {
+        if (inGuide) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+        setPreview(null);
+      }
     };
     const observer = new ResizeObserver(position);
     observer.observe(el);
@@ -46,9 +52,9 @@ export function TilePreview({ kind, id, anchor, Native, setPreview }: any) {
       document.removeEventListener('pointerdown', outside, true);
       document.removeEventListener('keydown', escape, true);
     };
-  }, [anchor, setPreview]);
+  }, [anchor, setPreview, inGuide]);
   return api.ReactDOM.createPortal(
-    <div className="tm-tile-preview" ref={ref} style={{ width }}>
+    <div className="tm-tile-preview" data-guide={inGuide} ref={ref} style={{ width }}>
       {item.error ? (
         <div className="tm-error" role="alert">
           {item.error}

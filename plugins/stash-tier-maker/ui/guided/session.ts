@@ -7,7 +7,7 @@ export type Step = {
   result?: Suggestion;
   slot?: number;
   manual?: boolean;
-  refined?: boolean;
+  dropped?: boolean;
 };
 
 export function compare(search: Search, picks: Pick[] = []): Step {
@@ -18,10 +18,10 @@ export function compare(search: Search, picks: Pick[] = []): Step {
 }
 
 export function refineStep(search: Search, step: Step): Step {
-  const { result, picks } = step;
+  const { result, picks, manual } = step;
   const { range, next } = refine(search, result.tier, picks);
-  if (next) return { picks, result, question: next };
-  return { picks, result, slot: range.slot, manual: range.conflict, refined: true };
+  if (next) return { picks, result, question: next, manual };
+  return { picks, result, slot: range.slot, manual: manual || range.conflict };
 }
 
 export function answer(search: Search, step: Step, won: boolean | null) {

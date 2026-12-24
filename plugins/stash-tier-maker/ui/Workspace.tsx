@@ -218,6 +218,9 @@ export function Workspace(props: SessionOptions) {
         {board ? (
           <Board
             toolbar={toolbar}
+            list={
+              view !== 'all' ? { id: view, name: view === 'draft' ? 'Current filter' : title } : undefined
+            }
             key={kind + view + (focus?.tier.id || '')}
             entry={
               history.location.key ||

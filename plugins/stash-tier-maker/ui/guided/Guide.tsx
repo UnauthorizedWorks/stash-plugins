@@ -8,6 +8,7 @@ import { errorText, label, type Kind } from '../model';
 import { Comparison } from './Comparison';
 import type { Destination } from './position';
 import { Result } from './Result';
+import { useListRanks } from './useListRanks';
 import { type Search, startSearch } from './search';
 import { answer, compare, type Step } from './session';
 
@@ -15,6 +16,7 @@ type Props = {
   item: string;
   kind: Kind;
   boardSearch?: Search;
+  list?: { id: string; name: string };
   close: () => void;
   confirm: (target: Destination, search: Search) => void;
 };
@@ -89,10 +91,11 @@ export function Guide(props: Props) {
   );
 }
 
-function Session({ search, kind, close, confirm, boardSearch }: Props & { search: Search }) {
+function Session({ search, kind, close, confirm, boardSearch, list }: Props & { search: Search }) {
   const [history, setHistory] = useState<Step[]>(() => [compare(search)]);
   const step = history.at(-1);
   const { question, picks, result } = step;
+  const lists = useListRanks(kind, search, list?.id);
   const ids = question ? [search.item, question.id] : [search.item];
   const cards = useItems(kind, ids, true);
   const Native = useNativeCard(label(kind) + 'Card');
@@ -106,7 +109,7 @@ function Session({ search, kind, close, confirm, boardSearch }: Props & { search
   useLayoutEffect(() => {
     heading.current.focus({ preventScroll: true });
     content.current.scrollTop = 0;
-  }, [step]);
+  }, [question, result, step.manual]);
   useEffect(() => {
     if (!question) return;
     const key = (event: KeyboardEvent) => {
@@ -139,13 +142,7 @@ function Session({ search, kind, close, confirm, boardSearch }: Props & { search
         <div>
           <span>{question ? 'Round ' + round : 'Help me rank'}</span>
           <h2 ref={heading} tabIndex={-1}>
-            {question
-              ? 'Which do you prefer?'
-              : result
-                ? step.manual
-                  ? 'Place manually'
-                  : 'Suggested placement'
-                : 'No opponents available'}
+            {question ? 'Which do you prefer?' : result ? 'Suggested placement' : 'No opponents available'}
           </h2>
         </div>
         <ActionButton title="Cancel" onClick={close} />
@@ -174,6 +171,9 @@ function Session({ search, kind, close, confirm, boardSearch }: Props & { search
           <Result
             kind={kind}
             subject={subject}
+            list={list}
+            lists={lists}
+            Native={Native}
             search={search}
             step={step}
             detail={!boardSearch}

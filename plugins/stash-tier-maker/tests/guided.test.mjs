@@ -10,7 +10,7 @@ const names = [...'SABCDF'];
 function ranking(rows = {}) {
   return {
     rev: 15,
-    tiers: names.map((id, i) => ({ id, low: [90, 80, 70, 60, 50, 1][i] })),
+    tiers: names.map((id, i) => ({ id, name: id, color: '#8877aa', low: [90, 80, 70, 60, 50, 1][i] })),
     rows: Object.fromEntries(names.map((id) => [id, rows[id] ?? []])),
   };
 }
@@ -184,4 +184,118 @@ test('each comparison uses blind native card copies, separate vote buttons and l
     assert.equal(records.get('1').rating100, 88);
     assert.equal(records.get('2')[ui.blindCard], undefined);
   }
+});
+
+test('a result offers refinement only if it can show another opponent', () => {
+  const ui = app(undefined, React);
+  const search = ui.startSearch(ranking({ B: ids(4) }), 'new');
+  const html = (answers) => {
+    const picks = answers.map(([at, won]) => ({ ...ui.opponent(search, 2, at), won }));
+    const step = { result: { tier: 2, choices: [2] }, picks, slot: 2 };
+    return renderToStaticMarkup(
+      React.createElement(ui.Result, {
+        kind: 'scenes',
+        search,
+        step,
+        lists: { lists: [] },
+        subject: { title: 'Example' },
+      }),
+    );
+  };
+  assert.match(html([[0, false]]), /Refine position/);
+  for (const answers of [
+    [
+      [0, true],
+      [3, false],
+    ],
+    [
+      [1, false],
+      [2, true],
+    ],
+    [
+      [0, false],
+      [1, null],
+      [2, null],
+      [3, true],
+    ],
+  ]) {
+    const markup = html(answers);
+    assert.doesNotMatch(markup, /Refine position/);
+    assert.match(markup, /Place manually/);
+    assert.match(markup, /This tier/);
+    assert.match(markup, /All scenes/);
+    assert.ok(!markup.includes(String.fromCharCode(183)));
+  }
+});
+
+test('preview ranks count an existing subject once across tier, overall and filtered positions', () => {
+  const { previewRanks, listPosition } = app();
+  const search = startSearch(
+    ranking({ A: ['1', '2', '3'], B: ['4', '5', '6', '7', '8'], C: ['9'] }),
+    '1',
+    new Set(['1', '3', '4', '8', '9']),
+  );
+  const target = destination(search, 2, 1);
+  assert.deepEqual([target.index, target.count], [3, 6]);
+  assert.deepEqual(
+    { ...previewRanks(search, 2, 1, target.index) },
+    { overall: 6, total: 9, filtered: 3, matches: 5 },
+  );
+  for (const [rank, expected] of [
+    [1, 1],
+    [2, 2],
+    [3, 2],
+    [5, 3],
+    [9, 4],
+  ])
+    assert.equal(listPosition([0, 2, 4], rank), expected);
+});
+
+test('preview indexes matching saved lists once and reuses their positions across moves and ratings', async () => {
+  const context = {
+    rev: 15,
+    ids: ['1', '2', '3', '4', 'new'],
+    folders: [],
+    views: [
+      { id: 'active', name: 'Current', filters: { q: 'ignore' } },
+      { id: 'a', name: 'First', filters: { q: 'sample' } },
+      { id: 'b', name: 'Second', filters: { q: 'sample' } },
+      { id: 'rated', name: 'Rated', filters: { rating: 'yes' } },
+      {
+        id: 'best',
+        name: 'Top scores',
+        filters: { rules: [{ field: 'rating100', op: 'GREATER_THAN', value: 75 }] },
+      },
+      { id: 'studio', name: 'Studio', filters: { studios: [{ id: '3' }] } },
+    ],
+    facts: { rating100: [85, 60, null, 80, null], studios: [3, 2, 2, 3, 3] },
+  };
+  const calls = [];
+  const ui = app(async (_, init) => {
+    const { variables: v } = JSON.parse(init.body);
+    calls.push(v);
+    const data = v.args
+      ? { runPluginOperation: context }
+      : { findScenes: { count: 3, scenes: ['4', 'new', '1'].map((id) => ({ id })) } };
+    return { ok: true, json: async () => ({ data }) };
+  });
+  const search = startSearch(ranking({ B: ids(4) }), 'new');
+  const { lists, failed } = await ui.listRanks('scenes', search, 'active', new AbortController().signal);
+  assert.equal(failed, false);
+  const rows = new Map(lists.map((row) => [row.id, row]));
+  assert.ok(!rows.has('active'));
+  for (const id of ['a', 'b', 'studio', 'best']) {
+    const row = rows.get(id);
+    assert.deepEqual([...row.positions], [0, 3]);
+    assert.equal(row.population, 3);
+    assert.equal(ui.listPosition(row.positions, 2), 2);
+    assert.equal(ui.listPosition(row.positions, 5), 3);
+  }
+  assert.equal(rows.get('rated').accepts(), false);
+  assert.equal(rows.get('rated').accepts(75), true);
+  assert.equal(rows.get('best').accepts(75), false);
+  assert.equal(rows.get('best').accepts(76), true);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].args.preview, true);
+  assert.equal(calls[1].f.q, 'sample');
 });

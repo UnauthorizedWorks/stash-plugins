@@ -2,6 +2,7 @@
 
 ## Working preferences
 
+- Never use the Unicode middle dot (U+00B7) in UI text, documentation or messages. Use spacing, separate labels or ordinary punctuation instead.
 - Keep the code tidy. Write UI in TSX and split large files into focused components, hooks and helpers by feature. Reuse the browser, navigation, folder, creation and filter controls in `shared/ui` across both plugins.
 - Make a checkpoint commit before risky changes, especially broad theme or layout work. Keep unrelated edits out of that checkpoint.
 - Preserve existing behavior and responsiveness. Measure slow paths on a populated library. Batch lookups, avoid per-card and per-list requests where possible, and keep plugin work off Stash's initial render path.

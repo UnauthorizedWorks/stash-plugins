@@ -247,7 +247,7 @@ class Store:
         return dict(tiers=[dict(name=t["name"], color=t["color"], ids=groups[t["id"]])
                            for t in tiers if t["id"] in groups])
 
-    def rank_context(self, kind, key, include_lists):
+    def rank_context(self, kind, key, include_lists, preview=False):
         rev, tiers = self.one("SELECT rev,tiers FROM boards WHERE kind=?", kind)
         place = self.one("SELECT tier,pos FROM active_placements WHERE kind=? AND item=?", kind, key)
         tiers = json.loads(tiers)
@@ -255,7 +255,7 @@ class Store:
         result = dict(rev=rev, ids=ids)
         if include_lists:
             result.update(tier=place["tier"] if place else None, tiers=tiers)
-        if not place:
+        if not place and not (preview and include_lists):
             return result
         # Overall-only requests need just the prefix. List ranks also need
         # later placements to break ties by ranked population.
@@ -266,6 +266,12 @@ class Store:
                     kind, place["tier"], place["pos"]))
                 break
             ids.extend(self.ordered(kind, tier["id"]))
+        if preview and include_lists:
+            # The last column entry is the subject, even if it has no placement yet.
+            # All earlier entries follow the board with that item lifted out.
+            if place:
+                ids.remove(key)
+            ids.append(key)
         if include_lists:
             result.update(views=self.saved_views(kind),
                           folders=[dict(r) for r in self.query("SELECT * FROM folders WHERE kind=?", kind)])
@@ -444,7 +450,7 @@ class Store:
         if op in ("setTier", "placeAt"):
             return self.set_tier(kind, a)
         if op == "rankContext":
-            return self.rank_context(kind, item(a["item"]), a.get("includeLists", False))
+            return self.rank_context(kind, item(a["item"]), a.get("includeLists", False), a.get("preview", False))
         if op == "library" and a.get("snapshot") and a.get("view") == "all":
             lib = self.library(a, kind)
             lib["snapshot"] = self.snapshot(kind, lib["orders"].get("all", ""))

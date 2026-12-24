@@ -7,14 +7,22 @@ import { snapshotRank, type Facts } from './snapshot';
 
 type View = { id: string; name: string; filters: object; folder?: string };
 export type Placement = { rev: number; tiers: Tier[]; tier: string | null };
-type Context = Placement & {
+export type Context = Placement & {
+  preview?: boolean;
   ids: string[];
   views?: View[];
   folders?: Folder[];
   facts?: Facts;
 };
 export type Subject = { kind: Kind; item: string };
-export type Rank = { id: string; name: string; rank: number; population: number; folder?: string };
+export type Rank = {
+  id: string;
+  name: string;
+  rank: number;
+  population: number;
+  folder?: string;
+  positions?: number[];
+};
 export type Rankings = { rows: Rank[]; failed: View[]; context: Context; searched: boolean };
 
 // The server verifies ranked IDs in bulk when it can access the local library.
@@ -36,7 +44,7 @@ export async function readRank(subject: Subject, signal: AbortSignal) {
   return { overall, context };
 }
 
-function project(ids: Set<string>, positions: Map<string, number>, item: string) {
+function project(ids: Set<string>, positions: Map<string, number>, item: string, indexes?: number[]) {
   if (!ids.has(item)) return null;
   const target = positions.get(item);
   let rank = 1,
@@ -46,12 +54,20 @@ function project(ids: Set<string>, positions: Map<string, number>, item: string)
     if (position === undefined) continue;
     population++;
     if (position < target) rank++;
+    if (position !== target) indexes?.push(position);
   }
+  indexes?.sort((a, b) => a - b);
   return { rank, population };
 }
 
-function add(rows: Rank[], group: View[], result: { rank: number; population: number } | null) {
-  if (result) for (const { id, name } of group) rows.push({ id, name, ...result });
+function add(
+  rows: Rank[],
+  group: View[],
+  result: { rank: number; population: number } | null,
+  positions?: number[],
+) {
+  if (result)
+    for (const { id, name } of group) rows.push({ id, name, ...result, ...(positions && { positions }) });
 }
 
 // Resolve simple filters together. Only inconclusive groups need a Stash search.
@@ -69,15 +85,16 @@ function collect({ kind, item }: Subject, context: Context, previous?: Rankings)
   const pending: View[][] = [];
   let done = 0;
   for (const group of groups.values()) {
+    const indexes: number[] = context.preview ? [] : undefined;
     let result;
     try {
-      result = facts && snapshotRank(kind, group[0].filters, facts, target, ids.length);
+      result = facts && snapshotRank(kind, group[0].filters, facts, target, ids.length, indexes);
     } catch {
       // Let the regular matcher handle a filter the compact reader can't interpret.
     }
     if (result === undefined) pending.push(group);
     else {
-      add(rows, group, result);
+      add(rows, group, result, indexes);
       done += group.length;
     }
   }
@@ -105,7 +122,8 @@ export async function savedRanks(
       try {
         const matches = await matching(kind, group[0].filters, signal);
         signal.throwIfAborted();
-        add(rows, group, project(matches.ids, positions, item));
+        const indexes: number[] = context.preview ? [] : undefined;
+        add(rows, group, project(matches.ids, positions, item, indexes), indexes);
       } catch {
         signal.throwIfAborted();
         failed.push(...group);
