@@ -68,12 +68,15 @@ export function useTierViews(
       close();
       if (op === 'renameView' || op === 'saveView') resetTitle();
       if (op === 'saveView' && !stay) {
-        const libraryPath = { ...path, [targetKind]: args.folder || '' };
-        proceed(() =>
-          history[!fresh && view === 'draft' ? 'replace' : 'push'](viewPath(targetKind, data.id), {
-            libraryPath,
-          }),
-        );
+        proceed(() => {
+          if (!fresh && view === 'draft') {
+            history.replace(viewPath(targetKind, data.id), {
+              libraryPath: { ...path, [targetKind]: args.folder || '' },
+            });
+          } else {
+            browser.open({ id: data.id, group: targetKind, name: args.name, parent: args.folder });
+          }
+        });
       }
       if (op === 'deleteView') proceed(() => history.replace(viewPath(kind)));
       return true;

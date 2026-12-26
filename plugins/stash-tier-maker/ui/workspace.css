@@ -133,6 +133,11 @@
   border-color: var(--uw-selected-line);
   font-weight: 600;
 }
+.tm-root main > .lb-footer .tm-new {
+  display: flex;
+  max-width: 360px;
+  margin-inline: auto;
+}
 .tm-btn.tm-new:enabled:hover {
   background: var(--uw-selected-hover);
   border-color: var(--uw-accent);

@@ -9,13 +9,12 @@
 }
 .tm-rank-target {
   position: absolute;
-  inset-block: 4px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(400px, 100% - 16px);
+  inset: 4px 0;
+  z-index: 7; /* Above the sidebar divider at the left edge. */
   display: grid;
   place-items: center;
-  font-size: clamp(18px, 2vw, 22px);
+  font-size: clamp(24px, 3vw, 32px);
+  line-height: 1;
   font-weight: 600;
   border: 2px dashed var(--uw-accent);
   border-radius: 8px;

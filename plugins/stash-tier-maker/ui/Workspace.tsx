@@ -72,15 +72,12 @@ export function Workspace(props: SessionOptions) {
     cancelLeave,
   } = useTierViews(props, session);
   const { focus, enter, leave, act, review, canUndo } = useTierFocus(props, session);
-  const sidebar = (
-    <LibrarySidebar browser={browser}>
-      {!home && (
-        <div className="lb-footer">
-          <NewTierListButton disabled={locked} create={createView} />
-        </div>
-      )}
-    </LibrarySidebar>
+  const newList = (
+    <div className="lb-footer">
+      <NewTierListButton disabled={browser.locked} create={createView} />
+    </div>
   );
+  const sidebar = <LibrarySidebar browser={browser}>{!browser.hidden && newList}</LibrarySidebar>;
   const editor = (dialog === 'view' || creating) && library && (
     <FilterEditor
       source={creating ? boardSource(newKind) : source}
@@ -117,6 +114,7 @@ export function Workspace(props: SessionOptions) {
             </div>
           )}
           {(!error || library) && <LibraryPane browser={browser} />}
+          {browser.hidden && newList}
         </main>
         <LibraryDialogs browser={browser} />
         {editor}
