@@ -15,7 +15,7 @@ DIST = ROOT / "dist"
 RUNTIME = ROOT / "runtime"
 # Do not glob the checkout. Only the runtime files listed here go into a package.
 PLUGINS = {
-    "stash-completionist": ("clients", "explore", "jobs", "logos", "whisparr", "whisparr_sync", "main", "profiles", "refresh", "remote", "scheduler", "store"),
+    "stash-completionist": ("clients", "explore", "jobs", "logos", "whisparr", "whisparr_sync", "main", "maintenance", "profiles", "refresh", "remote", "scheduler", "store"),
     "stash-tier-maker": ("main", "rank_snapshot", "appearance"),
 }
 TARGETS = {

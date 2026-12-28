@@ -3,6 +3,7 @@ import { LibraryDialogs, LibraryPane, LibrarySidebar, libraryIcon } from '@share
 import { createElement, useState } from '@shared/stash';
 import { Jobs } from './activity/Activity';
 import { jobFinished, jobRunning, syncSuggestion, useCollectionJobs, useSceneCount } from './activity/jobs';
+import { Welcome } from './Welcome';
 import { AddTracker } from './AddTracker';
 import { rpc } from './api';
 import { icon, SettingsIcon } from './icons';
@@ -47,6 +48,7 @@ export function App() {
   const [dismissedSync, dismissSync] = useState('');
   const localCount = useSceneCount(state?.library_synced);
   const jobs = useCollectionJobs(state, setState, busy || browser.working, settings);
+  const [tour, setTour] = useState(false);
   if (!state)
     return (
       <div ref={theme} className="sc-app">
@@ -70,9 +72,9 @@ export function App() {
   const importing = activeJobs.some((j) => j.tracker === trackerId && j.kind === 'full' && jobRunning(j));
   const suggestion = syncSuggestion(state, localCount, syncing);
   const sync = () => startJob('sync');
-  const openSettings = () => {
+  const openSettings = (section: 'catalog' | 'whisparr' = 'catalog') => {
     if (window.innerWidth <= 720) browser.setCollapsed('true');
-    setSettings('whisparr');
+    setSettings(section);
   };
   return (
     <div
@@ -113,7 +115,7 @@ export function App() {
               title="Completionist settings"
               aria-label="Completionist settings"
               aria-pressed={!!settings}
-              onClick={settings ? () => setSettings('') : openSettings}
+              onClick={settings ? () => setSettings('') : () => openSettings()}
             >
               <SettingsIcon />
             </button>
@@ -122,10 +124,20 @@ export function App() {
       </LibrarySidebar>
       <main className="sc-main" ref={mainRef} tabIndex={-1}>
         {settings && (
-          <Settings collection={collection} expand={browser.expand} jobs={jobs} syncing={syncing} />
+          <Settings
+            replay={() => setTour(true)}
+            collection={collection}
+            expand={browser.expand}
+            jobs={jobs}
+            syncing={syncing}
+          />
         )}
         {!settings && !atHome && !collection.exploring && (
-          <CollectionHeader collection={collection} views={views} openSettings={openSettings} />
+          <CollectionHeader
+            collection={collection}
+            views={views}
+            openSettings={() => openSettings('whisparr')}
+          />
         )}
         {!settings && suggestion && suggestion !== dismissedSync && (
           <div className="sc-sync-suggestion" role="status">
@@ -192,10 +204,7 @@ export function App() {
               (collection.path.tab === 'trackers' || !state.sources.length) && (
                 <div className="sc-empty card">
                   <h2>Start with someone worth collecting.</h2>
-                  <p>
-                    Track a performer or studio from your library. Their catalog stays here for offline
-                    browsing, with no changes to your Stash library.
-                  </p>
+                  <p>Follow a performer or studio from Stash or search a remote catalog.</p>
                   <button
                     type="button"
                     className="btn btn-primary"
@@ -243,6 +252,14 @@ export function App() {
         </div>
       )}
       <LibraryDialogs browser={browser} />
+      {((atHome && !settings) || tour) && (
+        <Welcome
+          collection={collection}
+          replay={tour}
+          close={() => setTour(false)}
+          add={() => setAdd('tracker')}
+        />
+      )}
 
       <ViewDialogs collection={collection} views={views} />
       {add === 'choose' && (
@@ -257,7 +274,14 @@ export function App() {
         />
       )}
       {add === 'tracker' && (
-        <AddTracker close={() => setAdd(null)} added={(id: string) => selectTracker(id)} act={act} />
+        <AddTracker
+          close={() => setAdd(null)}
+          added={(id: string, warning?: string) => {
+            selectTracker(id);
+            if (warning) setNotice(warning);
+          }}
+          act={act}
+        />
       )}
       {details && (
         <Details

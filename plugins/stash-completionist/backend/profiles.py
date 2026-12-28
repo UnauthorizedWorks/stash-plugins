@@ -1,14 +1,17 @@
 """Subscribe from a previously browsed scene, optionally create a local record."""
 
+from hashlib import sha256
 import json
+import time
 import threading
 import uuid
 
 from jobs import schedule
 from remote import box_for, capabilities
-from store import endpoint
+from store import encode, endpoint
 
 _creating = threading.Lock()
+_search_lock = threading.Lock()
 COMMON = 'id name deleted aliases urls{url} images{url}'
 FIELDS = {
     'studio': COMMON + ' parent{id}',
@@ -18,6 +21,29 @@ FIELDS = {
 }
 
 
+def search(store, stash, args):
+    kind, term, source = args.get('kind'), str(args.get('search') or '').strip(), args.get('source')
+    if kind not in FIELDS or not 2 <= len(term) <= 120 or not isinstance(source, str):
+        raise ValueError('Enter at least two characters and choose a source.')
+    key = sha256(encode(['profile', source, kind, term.casefold()]).encode()).hexdigest()
+    with _search_lock:
+        row = store.one('SELECT * FROM browse_cache WHERE key=?', (key,))
+        if row and row['fetched'] > time.time() - 600:
+            items = json.loads(row['payload'])['profiles']
+        else:
+            box = box_for(store, stash, source, interactive=True)
+            query = """query($q:String!){result:query%ss(input:{names:$q,per_page:20}){
+                       items:%ss{id name}}}""" % (kind.title(), kind)
+            items = box.gql(query, {'q': term})['result']['items']
+            data = dict(source=source, kind=kind, profiles=items, scenes=[])
+            with store.db:
+                store.db.execute('INSERT OR REPLACE INTO browse_cache VALUES (?,?,?)',
+                                 (key, time.time(), encode(data)))
+                store.db.execute("""DELETE FROM browse_cache WHERE key IN
+                    (SELECT key FROM browse_cache ORDER BY fetched DESC LIMIT -1 OFFSET 100)""")
+    return dict(cache=key, items=items)
+
+
 def subject(store, args):
     kind, ident = args['kind'], args['id']
     if kind not in FIELDS:
@@ -25,6 +51,10 @@ def subject(store, args):
     row = store.one('SELECT payload FROM browse_cache WHERE key=?', (args['cache'],))
     if row:
         data = json.loads(row['payload'])
+        if data.get('kind') == kind:
+            for profile in data['profiles']:
+                if profile['id'] == ident:
+                    return data['source'], profile['name']
         for scene in data['scenes']:
             items = (
                 [scene.get('studio')] if kind == 'studio' else [p['performer'] for p in scene['performers']]

@@ -5,7 +5,7 @@ import { gql } from '@shared/requests';
 import { rpc } from '../api';
 import type { Collection } from '../useCollection';
 import { catalogFilters, catalogRules, catalogSource, filterSignature } from './catalogFilters';
-import { feeds, recentTitle } from './navigation';
+import { recentTitle } from './navigation';
 import { collectionGroups, completedFolder, completionEntries } from './entries';
 
 export type Views = ReturnType<typeof useViews>;
@@ -211,7 +211,7 @@ export function useViews(collection: Collection, reviewRevision: number, addTrac
   const title = collection.recent
     ? recentTitle
     : collection.exploring
-      ? feeds[trackerId]
+      ? 'Explore'
       : wishlist
         ? 'Wishlisted'
         : proposedTitle || activeView?.name || tracker?.name;
@@ -225,9 +225,11 @@ export function useViews(collection: Collection, reviewRevision: number, addTrac
   const trackerKind = path.trackerKind || tracker?.kind || defaultKind;
   function deleteEntry(item: { id: string; name: string; group: string }) {
     const view = item.group === 'saved';
+    const dependents = state.views.filter((v: any) => v.tracker === item.id).length;
+    const also = dependents ? ` and ${dependents} saved ${dependents === 1 ? 'view' : 'views'}` : '';
     const message = view
       ? 'Delete view “' + item.name + '”?'
-      : 'Remove tracker “' + item.name + '” and its views? Cached metadata and review choices are retained.';
+      : `Remove tracker “${item.name}”${also}? Wishlisted and ignored scenes will be kept.`;
     if (busy || !confirm(message)) return;
     return collection.act(async () => {
       await rpc(view ? 'delete_view' : 'remove_tracker', { id: item.id, confirmed: true });
@@ -249,11 +251,7 @@ export function useViews(collection: Collection, reviewRevision: number, addTrac
     ],
     path: path.tab === 'trackers' ? { ...path, trackerKind } : path,
     switchTab(tab, kind) {
-      if (tab === 'explore') {
-        if (!collection.exploring) selectTracker('@latest', undefined, false, { tab });
-        else if (settings) setSettings('');
-      } else if (collection.exploring) selectTracker('', undefined, false, { tab });
-      else setPath({ ...path, tab, trackerKind: kind || trackerKind });
+      setPath({ ...path, tab, trackerKind: kind || trackerKind });
     },
 
     navigate(next, replace) {
@@ -264,9 +262,9 @@ export function useViews(collection: Collection, reviewRevision: number, addTrac
     },
     open(item, via) {
       if (settings && item.id === (viewId || trackerId) && !via) return setSettings('');
-      if (item.group === 'explore') {
-        if (item.id === trackerId) return setFeedVisit((n) => n + 1);
-        return selectTracker(item.id, undefined, false, { tab: 'explore' });
+      if (item.id === '@latest') {
+        if (collection.exploring && !settings) return setFeedVisit((n) => n + 1);
+        return selectTracker('@latest', undefined, false, {});
       }
       if (item.id === '@wishlist' || item.id === '@recent')
         return selectTracker(item.id, undefined, false, {});

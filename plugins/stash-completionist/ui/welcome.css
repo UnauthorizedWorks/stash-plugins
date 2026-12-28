@@ -1,0 +1,74 @@
+.sc-welcome {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+.sc-tour-progress {
+  display: flex;
+  gap: 5px;
+}
+.sc-tour-progress span {
+  flex: 1;
+  background: var(--uw-line);
+  height: 3px;
+  border-radius: 4px;
+}
+.sc-tour-progress .sc-filled {
+  background: var(--uw-accent);
+}
+.sc-welcome h3 {
+  font-size: 20px;
+  letter-spacing: -0.3px;
+  font-weight: 600;
+  margin: 0 0 7px;
+}
+.sc-welcome p,
+.sc-tour-line {
+  font-size: 14px;
+  color: var(--uw-muted);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.sc-welcome p {
+  margin: 0 0 14px;
+}
+.sc-tour-line {
+  display: flex;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--uw-line);
+}
+.sc-tour-line svg {
+  flex: none;
+  color: var(--uw-accent);
+  margin-top: 2px;
+}
+.sc-tour-line strong {
+  display: block;
+  color: var(--uw-text);
+  margin-bottom: 3px;
+}
+.sc-tour-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.sc-tour-actions .vf-quiet {
+  margin-right: auto;
+}
+.sc-tour-actions .vf-btn {
+  font-size: 13px;
+  white-space: normal;
+}
+.sc-welcome .sc-tour-actions .vf-primary {
+  background: var(--uw-primary);
+  color: var(--uw-on-primary);
+}
+.sc-welcome .sc-tour-actions .vf-primary:hover {
+  filter: brightness(1.12);
+}
+.sc-welcome .sc-tour-line:last-child {
+  padding-bottom: 0;
+}

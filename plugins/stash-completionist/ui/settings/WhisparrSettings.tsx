@@ -7,12 +7,13 @@ import { useWhisparr } from './useWhisparr';
 type Props = {
   visible: boolean;
   quiesced: boolean;
+  synced: boolean;
   refresh: () => Promise<unknown>;
   job?: CollectionJob;
   showActivity: () => void;
 };
 
-export function WhisparrSettings({ visible, refresh, quiesced, job, showActivity }: Props) {
+export function WhisparrSettings({ visible, refresh, quiesced, synced, job, showActivity }: Props) {
   const active = !!job && !jobFinished(job);
   const { saved, draft, key, choices, pending, message, error, sameUrl, dirty, ready, edit, run } =
     useWhisparr(refresh, active, visible);
@@ -126,10 +127,15 @@ export function WhisparrSettings({ visible, refresh, quiesced, job, showActivity
             </p>
           </div>
           <div className="sc-setting-fields">
+            {!synced && (
+              <p role="status">
+                Sync your Stash library first. Your wishlist stays here until you choose to send it.
+              </p>
+            )}
             <label className="sc-setting-check">
               <input
                 type="checkbox"
-                disabled={syncLocked}
+                disabled={syncLocked || (!synced && !draft.auto)}
                 checked={draft.auto}
                 onChange={(e) => edit({ auto: e.target.checked })}
               />
@@ -154,7 +160,7 @@ export function WhisparrSettings({ visible, refresh, quiesced, job, showActivity
                 <button
                   type="button"
                   className="btn btn-secondary"
-                  disabled={syncLocked || dirty || active || !saved.eligible}
+                  disabled={syncLocked || !synced || dirty || active || !saved.eligible}
                   onClick={() => run('sync')}
                 >
                   {icon('sync')} {active || pending === 'sync' ? 'Sync pending' : 'Sync wishlist'}

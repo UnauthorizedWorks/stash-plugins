@@ -13,7 +13,13 @@ export type LibraryEntry = {
   search?: string;
   // Special entries are read-only. Their children reference the original
   // entries without changing the index of real parents or search results.
-  special?: { icon: React.ReactNode; links?: LibraryEntry[]; empty?: string; order?: number };
+  special?: {
+    icon: React.ReactNode;
+    links?: LibraryEntry[];
+    empty?: string;
+    order?: number;
+    reopen?: boolean;
+  };
   detail?: string;
   detailContent?: React.ReactNode;
   meter?: React.ReactNode;

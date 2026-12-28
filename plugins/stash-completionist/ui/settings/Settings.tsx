@@ -4,6 +4,7 @@ import { Activity } from '../activity/Activity';
 import type { CollectionJob } from '../activity/jobs';
 import type { Collection } from '../useCollection';
 import { settingsSections, type SettingsSection } from '../views/navigation';
+import { DataSettings } from './DataSettings';
 import { CatalogSettings } from './CatalogSettings';
 import { WhisparrSettings } from './WhisparrSettings';
 
@@ -12,9 +13,10 @@ type Props = {
   expand: React.ReactNode;
   jobs: CollectionJob[];
   syncing: boolean;
+  replay: () => void;
 };
 
-export function Settings({ collection, expand, jobs, syncing }: Props) {
+export function Settings({ collection, expand, jobs, syncing, replay }: Props) {
   const { settings, setSettings, historyInitialized, state, refresh } = collection;
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -41,6 +43,9 @@ export function Settings({ collection, expand, jobs, syncing }: Props) {
             Settings
           </h1>
         </div>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={replay}>
+          Take tour
+        </button>
       </header>
       <nav className="sc-settings-nav" aria-label="Settings sections">
         {settingsSections.map(({ id, label }) => (
@@ -61,12 +66,14 @@ export function Settings({ collection, expand, jobs, syncing }: Props) {
             refresh={refresh}
             job={jobs.find((j) => j.kind === 'whisparr')}
             quiesced={state.quiesced}
+            synced={!!state.library_synced}
             showActivity={() => showSection('activity')}
           />
         </div>
         <div hidden={settings !== 'catalog'}>
           <CatalogSettings collection={collection} />
         </div>
+        {settings === 'data' && <DataSettings collection={collection} />}
         {settings === 'display' && (
           <section className="sc-settings-group" aria-labelledby="sc-progress-format">
             <h2 id="sc-progress-format">Progress counters</h2>

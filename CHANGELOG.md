@@ -2,6 +2,12 @@
 
 ## Completionist
 
+- Start with a two-step tour. Check your StashBox setup, sync ownership or browse immediately. Replay the tour in Settings.
+- Open Explore under Views. Create a tracker by searching Stash or explicitly searching one StashBox source. Creating a local profile is optional.
+- Refresh checks for scene changes. The adjacent menu includes rankings and the full catalog. Settings opens on Catalog, and Library activity shows the last successful check and when the next tracker is due.
+- Library sync notices edits even when the scene count stays the same. Incomplete pages leave the last good ownership snapshot in place. Whisparr requires a completed library sync before sending wishlist entries.
+- Settings → Data adds local backups, restore, cleanup and diagnostic downloads. Restoring first backs up the current collection, cancels pending work and requires a new library sync. Backups exclude Whisparr credentials.
+- Date added sorting uses an index to avoid rereading full scene metadata.
 - New from Trackers shows missing releases across all trackers. Sort by release date or date added to StashBox. Use the calendar button to include unreleased and undated scenes.
 - Explore Latest Releases, Trending Scenes and full remote catalogs without subscribing. Save individual reviews, track remote profiles and optionally create them in Stash.
 - Trending Performers shows searchable portraits, gender filters and scene cards for each performer’s appearances in the top 100 trending scenes.

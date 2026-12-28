@@ -157,7 +157,7 @@ export function useLibraryBrowser(config: LibraryConfig) {
     if (window.innerWidth <= 720) setCollapsed('true');
     // A standalone section may have its own navigation below the active entry.
     const standalone = adapter.current.groups.some((g) => g.id === x.group && g.standaloneTab);
-    if (!x.active || standalone || via || index.byId.get(here(x.group))?.special)
+    if (!x.active || x.special?.reopen || standalone || via || index.byId.get(here(x.group))?.special)
       adapter.current.open(x, via);
   }
   function promptFor(action: string, group: string, item?: LibraryEntry, parent = '') {

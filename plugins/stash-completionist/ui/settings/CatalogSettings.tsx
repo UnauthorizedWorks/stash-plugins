@@ -29,12 +29,47 @@ export function CatalogSettings({ collection }: { collection: Collection }) {
 
   return (
     <form onSubmit={save} aria-label="Catalog settings">
+      <section className="sc-settings-group">
+        <div>
+          <h2>Check trackers</h2>
+          <p>
+            Look for new or edited scenes since the last successful check. Rankings update when you use them.
+          </p>
+        </div>
+        <div className="sc-setting-fields">
+          <label>
+            Automatic checks
+            <select
+              className="form-control"
+              disabled={collection.busy || state.quiesced}
+              value={state.refresh_hours ?? 6}
+              onChange={(e) => {
+                const refresh_hours = Number(e.target.value);
+                collection.act(() => rpc('settings', { refresh_hours }));
+              }}
+            >
+              {[0, 1, 3, 6, 12, 24].map((h) => (
+                <option key={h} value={h}>
+                  {h === 0 ? 'Off' : h === 1 ? 'Hourly' : 'Every ' + h + ' hours'}
+                </option>
+              ))}
+            </select>
+          </label>
+          {state.refresh_hours > 0 && (
+            <small>
+              {state.refresh_mode === 'visits'
+                ? 'Checks run during visits only. Background access to Stash is unavailable.'
+                : 'Checks run with the browser closed. Open Stash once after a server restart to resume them.'}
+            </small>
+          )}
+        </div>
+      </section>
       <section className="sc-settings-group" aria-labelledby="sc-catalog-pacing">
         <div>
           <h2 id="sc-catalog-pacing">StashBox requests</h2>
           <p>
-            Each source allows up to 20 requests per minute. A longer interval or a lower source limit slows
-            all requests.
+            Completionist limits each source to 20 requests per minute. A longer interval or a lower source
+            limit slows all requests.
           </p>
         </div>
         <div className="sc-setting-fields">

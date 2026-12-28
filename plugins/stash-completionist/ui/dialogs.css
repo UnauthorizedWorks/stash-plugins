@@ -135,3 +135,50 @@
   font-size: 12px;
   font-weight: 400;
 }
+
+.sc-create-tracker .sc-toolbar {
+  margin-bottom: 10px;
+}
+.sc-create-tracker .sc-toolbar select.form-control {
+  min-width: 100px;
+  max-width: 100%;
+  font-size: 14px;
+}
+.sc-create-tracker .sc-lookup {
+  margin-top: 10px;
+}
+.sc-create-tracker .sc-create-local {
+  font-size: 13px;
+  margin: 10px 0 0;
+}
+.sc-create-tracker .sc-result {
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.sc-create-tracker .sc-result .btn {
+  flex: none;
+}
+.sc-create-tracker .sc-add-results:empty {
+  display: none;
+}
+.sc-create-tracker .sc-add-results {
+  max-height: 28vh;
+}
+
+.vf-dialog .sc-create-tracker label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+}
+.sc-create-tracker label input[type='checkbox'] {
+  margin: 0;
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  padding: 0;
+  flex: none;
+}
+.vf-dialog .sc-create-tracker > label {
+  margin-bottom: 10px;
+}

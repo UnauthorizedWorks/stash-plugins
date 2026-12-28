@@ -73,6 +73,11 @@ export function CollectionHeader({
             title
           )}
         </h1>
+        {!state.library_synced && (
+          <div className="sc-metadata">
+            <span>Ownership unknown until library sync</span>
+          </div>
+        )}
         {tracker && (
           <div
             className="sc-metadata"

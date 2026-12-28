@@ -7,7 +7,7 @@ import {
   type LibraryGroup,
   uniqueSubjects,
 } from '@shared/browser';
-import { feeds, recentTitle } from './navigation';
+import { isExplore, recentTitle } from './navigation';
 import { icon } from '../icons';
 import { percentage } from '../Ratio';
 import { compactCompletion, completionCount, count } from '../scenes/CompletionBar';
@@ -19,7 +19,6 @@ export const collectionGroups: LibraryGroup[] = [
   { id: 'saved', label: 'Views', glyph: 'scene' },
   { id: 'people', label: 'Performers', glyph: 'performer', trackers: 'performer' },
   { id: 'companies', label: 'Studios', glyph: 'studio', trackers: 'studio' },
-  { id: 'explore', label: 'Explore', glyph: 'scene', standaloneTab: true },
 ];
 export function completionEntries(state: any, trackerId: string, viewId: string): LibraryEntry[] {
   if (!state) return [];
@@ -78,22 +77,14 @@ export function completionEntries(state: any, trackerId: string, viewId: string)
   for (const t of state.trackers) add(t, t, false);
   for (const v of state.views) add(v, trackers.get(v.tracker), true);
   const links = entries.filter((x) => x.group === 'saved' && x.complete);
-  for (const [order, [id, name]] of Object.entries(feeds).entries())
-    entries.push({
-      id,
-      name,
-      group: 'explore',
-      active: trackerId === id,
-      special: {
-        order,
-        icon: (
-          <span className="sc-feed-icon">
-            {id === '@people' ? libraryIcon('performer') : icon(id === '@latest' ? 'clock' : 'trending')}
-          </span>
-        ),
-      },
-    });
   entries.push(
+    {
+      id: '@latest',
+      name: 'Explore',
+      group: 'saved',
+      active: isExplore(trackerId),
+      special: { reopen: true, icon: <span className="sc-feed-icon">{icon('compass')}</span> },
+    },
     {
       id: '@recent',
       name: recentTitle,

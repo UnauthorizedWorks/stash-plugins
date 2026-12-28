@@ -57,7 +57,16 @@ export function Jobs({ jobs, trackers, act, busy, recent = false }: any) {
             {' left'}
           </small>
         )}
-        {j.error && <p className="sc-error">{j.error}</p>}
+        {j.error && (
+          <p className="sc-error">
+            {j.error}
+            {/HTTP (401|403)\b/.test(j.error) &&
+              (j.kind === 'whisparr'
+                ? ' Check your Whisparr credentials before retrying.'
+                : ' Check the source API key in Stash settings before retrying.')}
+            {/HTTP 0\b/.test(j.error) && ' Check the server connection, then retry.'}
+          </p>
+        )}
         {!recent && (
           <div className="sc-toolbar">
             {running && control('Pause', 'pause')}
@@ -86,6 +95,9 @@ export function Activity({
   syncing: boolean;
 }) {
   const { state, act, busy, startJob } = collection;
+  const refreshed = state.trackers.filter((t: any) => t.complete).map((t: any) => t.refreshed || 0);
+  const last = Math.max(0, ...refreshed);
+  const due = refreshed.length ? Math.min(...refreshed) + state.refresh_hours * 3600 : 0;
   const recent = jobs.filter(jobFinished).slice(0, 12);
   const [limits, setLimits] = useState(state.sources);
   useEffect(() => {
@@ -128,6 +140,12 @@ export function Activity({
               : 'Off'}{' '}
             · Up to 20 requests/min per source
           </small>
+          {last > 0 && <small>Last successful check {date(last)}</small>}
+          {!!due && !!state.refresh_hours && (
+            <small>
+              Next tracker due {due * 1000 <= Date.now() ? 'now' : new Date(due * 1000).toLocaleString()}
+            </small>
+          )}
           {limits
             .filter((s: any) => s.rate < 20 || s.retry_at > Date.now() / 1000)
             .map((s: any) => (

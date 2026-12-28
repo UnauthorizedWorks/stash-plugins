@@ -1,4 +1,5 @@
 import { createElement, useState, useRef, useEffect } from '@shared/stash';
+import { libraryIcon } from '@shared/browser';
 import { icon } from '../icons';
 import { rpc } from '../api';
 import type { Collection } from '../useCollection';
@@ -53,48 +54,53 @@ export function Refresh({
         if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false);
       }}
     >
-      <button
-        ref={button}
-        type="button"
-        className="btn btn-secondary"
-        aria-expanded={open}
-        aria-label="Refresh"
-        disabled={state.quiesced}
-        onClick={() => setOpen(!open)}
-      >
-        {icon('sync')}
-        <span>Refresh</span>
-      </button>
+      <div className="btn-group">
+        <button
+          type="button"
+          className="btn btn-secondary"
+          title={
+            page
+              ? 'Refresh this page'
+              : tracker
+                ? 'Check for new and updated scenes'
+                : 'Check all trackers for new and updated scenes'
+          }
+          aria-label="Refresh"
+          disabled={
+            state.quiesced ||
+            busy ||
+            loading ||
+            (!page && (tracker ? !tracker.complete : !state.trackers.length))
+          }
+          onClick={() => {
+            close();
+            if (page) page();
+            else if (tracker) startJob('new');
+            else act(() => rpc('check_updates'));
+          }}
+        >
+          {icon('sync')}
+          <span>Refresh</span>
+        </button>
+        <button
+          type="button"
+          ref={button}
+          className="btn btn-secondary sc-more-refresh"
+          aria-label="Refresh options"
+          title="Refresh options"
+          aria-expanded={open}
+          disabled={state.quiesced}
+          onClick={() => setOpen(!open)}
+        >
+          {libraryIcon('right', 14)}
+        </button>
+      </div>
       {open && (
         <div className="sc-refresh-panel">
-          {page
-            ? action('Refresh this page', page, loading)
-            : tracker
-              ? action('Check for new scenes', () => startJob('new'), !tracker.complete)
-              : action('Check all trackers', () => act(() => rpc('check_updates')), !state.trackers.length)}
-          {tracker && action('Refresh rankings', () => startJob('rankings'), !tracker.complete)}
-          {tracker && action('Refresh catalog', () => startJob('full'))}
-          <label>
-            Check trackers
-            <select
-              className="form-control"
-              disabled={busy}
-              value={state.refresh_hours ?? 6}
-              onChange={(e) => {
-                const refresh_hours = Number(e.target.value);
-                act(() => rpc('settings', { refresh_hours }));
-              }}
-            >
-              {[0, 1, 3, 6, 12, 24].map((h) => (
-                <option key={h} value={h}>
-                  {h === 0 ? 'Off' : h === 1 ? 'Hourly' : 'Every ' + h + ' hours'}
-                </option>
-              ))}
-            </select>
-          </label>
-          {state.refresh_hours > 0 && state.refresh_mode === 'visits' && (
-            <small>Checks run on visits only. Background access to Stash is unavailable.</small>
-          )}
+          {tracker && action('Update popularity and trending', () => startJob('rankings'), !tracker.complete)}
+          {tracker && action('Rebuild full catalog', () => startJob('full'))}
+          {action('Automatic checks…', () => collection.setSettings('catalog'))}
+          {action('Library activity…', () => collection.setSettings('activity'))}
         </div>
       )}
     </div>

@@ -207,8 +207,8 @@ def rankings(store, stash, job):
 def sync_library(store, stash, job):
     activity(store, job, f"Reading local library page {job['page']}")
     result = stash.library_page(job['page'])
+    extra = json.loads(job['extra'])
     if job['page'] > 1 and result['count'] != job['total']:
-        extra = json.loads(job['extra'])
         restarts = extra.get('restarts', 0)+1
         if restarts > 3:
             raise RuntimeError('Library keeps changing; retry after scans finish')
@@ -220,18 +220,24 @@ def sync_library(store, stash, job):
         current = store.one('SELECT token,status FROM jobs WHERE id=?', (job['id'],))
         if current['token'] != job['token'] or current['status'] != 'running':
             return True
+        expected = max(0, min(500, result['count'] - (job['page'] - 1) * 500))
+        if len(result['scenes']) != expected:
+            raise RuntimeError('Incomplete Stash library page. Retry sync after scans finish.')
         for scene in result['scenes']:
+            if scene.get('updated_at'):
+                extra['latest'] = max(extra.get('latest', ''), scene['updated_at'])
             if not scene.get('files'):
                 continue
             for sid in scene['stash_ids']:
                 store.db.execute('INSERT OR IGNORE INTO sync_stage VALUES (?,?,?,?)', (job['id'], source_key(sid['endpoint']), sid['stash_id'], scene['id']))
         complete = job['page']*500 >= result['count'] or not result['scenes']
-        checkpoint(store, job, page=job['page']+1, processed=job['processed']+len(result['scenes']), total=result['count'])
+        checkpoint(store, job, page=job['page']+1, processed=job['processed']+len(result['scenes']), total=result['count'], extra=encode(extra))
         if complete:
             store.db.execute('DELETE FROM availability')
             store.db.execute('INSERT INTO availability SELECT source,scene,local_id FROM sync_stage WHERE job=?', (job['id'],))
             store.db.execute('DELETE FROM sync_stage WHERE job=?', (job['id'],))
             store.set_meta('library_synced', time.time())
+            store.set_meta('library_latest', extra.get('latest'))
             # Count the full local library, including scenes without files or mappings.
             store.set_meta('library_scene_count', result['count'])
             checkpoint(store, job, status='done', error=None)

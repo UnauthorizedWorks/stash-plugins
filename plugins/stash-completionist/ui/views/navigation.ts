@@ -60,7 +60,7 @@ export function writeSceneGrouping(params: URLSearchParams, grouping: SceneGroup
 
 function collectionPath(params: URLSearchParams, tracker: string, view: any) {
   const path = readLibraryPath(params);
-  if (isExplore(tracker)) return { tab: 'explore' };
+  if (isExplore(tracker)) return {};
   if (view?.folder && !path.saved) path.saved = view.folder;
   if (tracker && !view && !tracker.startsWith('@') && params.get('tab') !== 'views') path.tab = 'trackers';
   const kind = params.get('trackerKind');
@@ -69,10 +69,11 @@ function collectionPath(params: URLSearchParams, tracker: string, view: any) {
 }
 
 export const settingsSections = [
-  { id: 'whisparr', label: 'Whisparr' },
   { id: 'catalog', label: 'Catalog' },
+  { id: 'whisparr', label: 'Whisparr' },
   { id: 'display', label: 'Display' },
   { id: 'activity', label: 'Library activity' },
+  { id: 'data', label: 'Data' },
 ] as const;
 export type SettingsSection = (typeof settingsSections)[number]['id'];
 

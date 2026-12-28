@@ -66,17 +66,15 @@
 .sc-refresh-panel button:hover {
   background: var(--uw-hover);
 }
-.sc-refresh-panel label,
-.sc-refresh-panel small {
-  display: block;
-  padding: 8px 10px;
-  margin: 0;
-  border-top: 1px solid var(--uw-line);
-  color: var(--uw-muted);
+.sc-app .sc-refresh .sc-more-refresh {
+  padding: 5px;
+  border-left: 1px solid var(--uw-line);
 }
-.sc-refresh-panel select {
-  width: 100%;
-  margin-top: 5px;
+.sc-more-refresh svg {
+  transform: rotate(90deg);
+}
+.sc-refresh-panel button:disabled {
+  opacity: 0.55;
 }
 .sc-explore-header .sc-header-actions > select {
   width: auto;
@@ -115,5 +113,25 @@
 @container sc-content (max-width:600px) {
   .sc-refresh .btn span {
     display: none;
+  }
+}
+
+.sc-feeds {
+  display: flex;
+  align-items: stretch;
+  gap: 5px;
+  padding: 4px 16px 10px;
+  background: var(--uw-panel);
+}
+@container sc-content (max-width: 500px) {
+  .sc-feeds {
+    padding: 3px 10px 8px;
+  }
+  .sc-feeds .vf-btn {
+    flex: 1;
+    white-space: normal;
+    font-size: 12px;
+    line-height: 1.2;
+    padding: 6px 3px;
   }
 }

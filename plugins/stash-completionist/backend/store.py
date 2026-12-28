@@ -172,6 +172,9 @@ class Store:
             self.db.executescript(SCHEMA)
         # Cover the common page and count queries without reading large metadata blobs.
         self.db.execute('CREATE INDEX IF NOT EXISTS scene_summary ON scenes(source,id,preference,date,title,updated)')
+        # Recent can span the whole library. Keep date-added sorting off the metadata pages.
+        self.db.execute("""CREATE INDEX IF NOT EXISTS scene_added
+            ON scenes(source,id,preference,date,json_extract(metadata,'$.created'))""")
         # Cover both grouping joins. The general entity indexes mix in tags
         # and need a separate table read for each credited name on a cold page.
         self.db.execute("CREATE INDEX IF NOT EXISTS studio_by_scene ON entities(source,scene,id,name) WHERE kind='studio'")
@@ -239,10 +242,11 @@ class Store:
         source = None if tracker in ('@wishlist', '@recent') else self.tracker(tracker)['source']
         f = self.filters(filters)
         if tracker == '@recent':
-            scope, args = 'scenes s', []
+            index = 'scene_added' if by_added else 'scene_summary'
+            scope, args = f'scenes s INDEXED BY {index}', []
             clauses = ['EXISTS (SELECT 1 FROM memberships m WHERE m.source=s.source AND m.scene=s.id)']
             status = f"CASE WHEN {OWNED} THEN 'available' ELSE s.preference END"
-            window = (filters or {}).get('releases', '30')
+            window = (filters or {}).get('releases', 'released')
             today = date.today()
             if window != 'all':
                 clauses.append("s.date > ?" if window == 'upcoming' else "NULLIF(s.date,'') <= ?")

@@ -68,7 +68,7 @@ class Stash:
         return result[plural]
 
     def library_page(self, page):
-        return self.gql('query($page:Int!){findScenes(filter:{page:$page,per_page:500,sort:"id",direction:ASC}){count scenes{id files{id} stash_ids{endpoint stash_id}}}}', {'page': page})['findScenes']
+        return self.gql('query($page:Int!){findScenes(filter:{page:$page,per_page:500,sort:"id",direction:ASC}){count scenes{id updated_at files{id} stash_ids{endpoint stash_id}}}}', {'page': page})['findScenes']
 
 
 class Box:

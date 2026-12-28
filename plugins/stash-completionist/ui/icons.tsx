@@ -7,6 +7,7 @@ export function SettingsIcon() {
 
 const paths: Record<string, string[]> = {
   top: ['M4 3h16', 'm5 14 7-8 7 8', 'M12 9v13'],
+  compass: ['M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0', 'm16.5 7.5-3 6-6 3 3-6z'],
   trending: ['M2 18l7-7 4 4 9-10', 'M15 5h7v7'],
   clock: ['M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0', 'M12 5v7l5 3'],
   history: ['M3 4v6h6', 'M3 10a9 9 0 1 1 1.8 7.4', 'M12 7v5l3 2'],

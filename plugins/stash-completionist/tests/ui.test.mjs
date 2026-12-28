@@ -55,7 +55,7 @@ test('manifest exposes only the thumbnail directory', () => {
   assert.match(manifest,/assets:\s*\n\s+\/thumbnails: data\/thumbnails\s*$/);
 });
 
-function interactiveApp({filters,facets=[],savedView,folders=[],startUrl,jobs=[],synced=null,sceneCount=null,localStorage}={}) {
+function interactiveApp({filters,facets=[],savedView,folders=[],startUrl,jobs=[],synced=null,sceneCount=null,latest=null,localStorage}={}) {
   let app, cursor=0;
   const values=[], calls=[], effects=[], timers=[];
   const timeouts=new Map();
@@ -68,7 +68,7 @@ function interactiveApp({filters,facets=[],savedView,folders=[],startUrl,jobs=[]
   const React={memo:fn=>fn,useMemo:fn=>fn(),createElement,Component:class{},Fragment:Symbol(),Children:{toArray:x=>x||[]},
     useState:initial=>{const index=cursor++;if(!(index in values)){
       let value=typeof initial==='function'?initial():initial;
-      if(!startUrl&&index===0)value={filter_names:facets.map(x=>['source',x.kind,x.id,x.name]),sources:[],trackers:[{id:'t',source:'source',name:'Sample Artist',kind:'performer',complete:true,counters:{k:0,m:0,n:1}}],views:savedView?[savedView]:[],folders,jobs,library_synced:synced,library_scene_count:sceneCount};
+      if(!startUrl&&index===0)value={filter_names:facets.map(x=>['source',x.kind,x.id,x.name]),sources:[],trackers:[{id:'t',source:'source',name:'Sample Artist',kind:'performer',complete:true,counters:{k:0,m:0,n:1}}],views:savedView?[savedView]:[],folders,jobs,library_synced:synced,library_scene_count:sceneCount,library_latest:latest};
       if(!startUrl&&index===2&&savedView)value=savedView.id;
       if(!startUrl&&index===1)value='t';
       if(value?.performer_mode&&filters)value={...value,...filters};
@@ -260,6 +260,14 @@ test('sync suggestion checks the local Stash count and respects dismissal and un
 });
 
 
+test('a later Stash edit suggests syncing even when the scene count stays the same',async()=>{
+  const app=interactiveApp({synced:3,sceneCount:40,latest:'2026-01-01T12:00:00Z'});
+  app.render(); app.libraryCountEffect();
+  app.calls[0].graphql({findScenes:{count:40,scenes:[{updated_at:'2026-01-02T12:00:00Z'}]}});
+  await flush();
+  assert.ok(app.find(app.render(),n=>n.props?.className==='sc-sync-suggestion'));
+});
+
 test('sidebar wishlist opens a global browse without tracker-only actions',async()=>{
   const app=interactiveApp();
   app.openWishlist();
@@ -306,13 +314,61 @@ test('New from Trackers starts with all missing releases and includes unreleased
   assert.equal(app.calls[3].args.sort,'created');
 });
 
+async function firstRun(boxes,seen=false) {
+  const values=new Map();
+  if(seen)values.set('stash-completionist.browser.welcome','done');
+  const app=interactiveApp({startUrl:'https://example.com/plugins/stash-completionist',localStorage:{
+    getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v)
+  }});
+  app.render(); app.loadEffect();
+  app.calls[0].finish(null,{sources:[],trackers:[],views:[],jobs:[]});await flush();
+  const render=()=>{
+    const welcome=app.find(app.render(),n=>n.type?.name==='Welcome');
+    return welcome?.type(welcome.props);
+  };
+  if(render()){
+    app.effects.find(fn=>fn.name==='loadTourSources')();
+    app.calls[1].finish(null,boxes);
+    await flush();
+  }
+  const action=name=>app.find(render(),n=>n.type==='button'&&n.children.includes(name))?.props;
+  return {app,render,action,values};
+}
+
+test('the first-run tour is skippable, checks setup and never syncs without a choice',async()=>{
+  const {app,render,action,values}=await firstRun([]);
+  assert.ok(app.find(render(),n=>n.props?.href==='/settings'));
+  assert.equal(action('Sync and continue'),undefined);
+  action('Skip tour').onClick();
+  assert.equal(render(),null);
+  assert.equal(values.get('stash-completionist.browser.welcome'),'done');
+  assert.deepEqual(app.calls.map(c=>c.args.op),['dashboard','sources']);
+  const reopened=await firstRun([],true);
+  assert.equal(reopened.render(),null);
+  assert.equal(reopened.app.calls.length,1);
+});
+
+test('the tour lets a newcomer choose between instant browsing and a library sync',async()=>{
+  for(const sync of [false,true]){
+    const {app,action}=await firstRun([{id:'source',name:'Demo'}]);
+    action(sync?'Sync and continue':'Sync later').onClick();
+    assert.equal(app.calls.length,sync?3:2);
+    if(sync)assert.equal(app.calls[2].args.kind,'sync');
+    action('Explore').onClick();
+    const page=app.find(app.render(),n=>n.type?.name==='Explorer');
+    assert.equal(page.props.collection.trackerId,'@latest');
+  }
+});
+
 test('Explore is reachable without trackers and never browses a fake tracker',async()=>{
   const app=interactiveApp({startUrl});
   app.render();app.loadEffect();
   app.calls[0].finish(null,{sources:[],trackers:[],views:[],jobs:[]});await flush();
   const b=app.browser();
-  assert.deepEqual(Array.from(b.index.children.get('explore'),x=>x.name),['Latest Releases','Trending Scenes','Trending Performers']);
-  b.config.switchTab('explore');
+  assert.equal(b.index.byId.get('@latest').name,'Explore');
+  assert.equal(b.index.byId.get('@latest').group,'saved');
+  assert.equal(b.index.children.has('explore'),false);
+  b.open(b.index.byId.get('@latest'));
   const explorer=app.find(app.render(),n=>n.type?.name==='Explorer');
   assert.equal(explorer.props.collection.trackerId,'@latest');
   const current=app.browser();
@@ -794,7 +850,7 @@ test('opening the main tab shows the saved collection without a setup prompt',as
   assert.equal(browser.home,'covers');
   assert.equal(browser.sidebar,'tree');
   assert.equal(browser.index.children.get('people')[0].name,'Example');
-  assert.deepEqual(Array.from(browser.index.children.get('saved'),x=>x.name),['New from Trackers','Wishlisted','Completed',savedFixture.name]);
+  assert.deepEqual(Array.from(browser.index.children.get('saved'),x=>x.name),['Explore','New from Trackers','Wishlisted','Completed',savedFixture.name]);
   assert.equal(app.find(ready,n=>n.children?.[0]==='+ Add your first tracker'),undefined);
   assert.deepEqual(app.calls.map(c=>c.args.op),['dashboard']);
 });
@@ -1744,7 +1800,7 @@ function section(app, name) {
 }
 
 test('Completionist settings loads on demand and keeps Whisparr credentials out of sync jobs', async () => {
-  const app = interactiveApp();
+  const app = interactiveApp({synced:1});
   const settings = () => section(app, 'WhisparrSettings');
   const button = label => app.find(settings(), n => n.type === 'button' && n.children.includes(label));
   const field = type => app.find(settings(), n => n.props?.type === type);
@@ -1752,6 +1808,9 @@ test('Completionist settings loads on demand and keeps Whisparr credentials out 
   assert.equal(app.find(app.render(), n => n.type?.name === 'Settings'), undefined);
   assert.equal(app.calls.length, 0);
   app.find(app.render(), n => n.props?.['aria-label'] === 'Completionist settings').props.onClick();
+  const initial = settingsPane(app);
+  assert.ok(app.find(initial, n => n.props?.['aria-current'] === 'page' && n.children.includes('Catalog')));
+  app.find(initial, n => n.children?.includes('Whisparr')).props.onClick();
   settings();
   app.effects.find(fn => fn.name === 'loadSettings')();
   assert.deepEqual(app.calls[0].args, { op: 'whisparr_settings' });

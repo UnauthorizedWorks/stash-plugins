@@ -29,6 +29,8 @@ class WhisparrTests(unittest.TestCase):
         self.addCleanup(self.store.db.close)
         self.stash = FakeStash()
         with self.store.db:
+            self.store.set_meta('library_synced', 1)
+        with self.store.db:
             self.store.db.execute('INSERT INTO sources VALUES (?,?,?,NULL)', (SOURCE, URL, 'StashDB'))
             self.store.db.execute("""INSERT INTO trackers(id,source,kind,remote_id,local_id,name)
                 VALUES ('t',?,'performer','p1','1','Artist')""", (SOURCE,))
@@ -116,6 +118,25 @@ class WhisparrTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'v3'):
             self.save(api_key='replacement')
         self.assertEqual(read_config(self.store), original)
+
+    def test_no_outgoing_wishes_until_first_library_sync(self):
+        with self.store.db:
+            self.store.db.execute("DELETE FROM meta WHERE key='library_synced'")
+        self.save(auto=True)
+        self.http.reset_mock()
+        self.review([A])
+        self.assertEqual(self.call('whisparr_settings')['eligible'], 0)
+        self.assertEqual(self.store.list_scenes('@wishlist')['total'], 1)
+        with self.assertRaisesRegex(ValueError, 'Sync your Stash library'):
+            self.call('start_job', kind='whisparr')
+        self.http.assert_not_called()
+        self.assertFalse(self.stash.queued)
+        with self.store.db:
+            self.store.set_meta('library_synced', 1)
+            self.store.db.execute('INSERT INTO availability VALUES (?,?,?)', (SOURCE, A, 'local'))
+        self.review([B])
+        self.tick()
+        self.assertEqual(self.remote, {B})
 
     def test_auto_can_be_disabled_offline_and_cancels_pending_work(self):
         self.save(auto=True)

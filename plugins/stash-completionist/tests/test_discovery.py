@@ -89,8 +89,9 @@ class Discovery(unittest.TestCase):
                 scene('late', released='1991-04-04', created=days_ago(1)+'T12:00:00'),
                 scene('upcoming', released=days_ago(-1), created=days_ago(1)+'T12:00:00'),
             ])
-        self.assertEqual(self.recent(), ['edge'])
-        self.assertEqual(self.recent(sort='created'), ['late'])
+        self.assertEqual(self.recent(), ['edge', 'older', 'late'])
+        self.assertEqual(self.recent(filters={'releases': '30'}), ['edge'])
+        self.assertEqual(self.recent(sort='created', filters={'releases': '30'}), ['late'])
         self.assertEqual(self.recent(filters={'releases': '7'}), [])
         self.assertEqual(self.recent(filters={'releases': '90'}), ['edge', 'older'])
         self.assertEqual(self.recent(filters={'releases': 'released'}), ['edge', 'older', 'late'])
@@ -115,7 +116,7 @@ class Discovery(unittest.TestCase):
             self.store.ingest(studio, 'initial', [scene('a')])
             self.store.ingest(other, 'initial', [scene('a')])
             self.db.execute("UPDATE scenes SET updated='2040-01-01' WHERE id='today'")
-        self.assertEqual(self.recent(), ['today', 'a', 'a'])
+        self.assertEqual(self.recent(), ['today', 'a', 'a', 'old'])
         self.assertEqual(self.recent(filters={'releases': 'released'}, page_size=2, page=2), ['a', 'old'])
         self.assertEqual(self.recent(sort='created', filters={'releases': 'all'})[-2:], ['today', 'unknown'])
         self.assertEqual(self.recent(filters={'releases': 'upcoming'}), ['later'])
@@ -210,6 +211,19 @@ class Discovery(unittest.TestCase):
             self.db.execute('UPDATE browse_cache SET fetched=0')
         self.box.query_scenes.side_effect = HTTPFailure(503)
         self.assertTrue(self.call('explore', source=SOURCE, mode='people')['warning'])
+
+    def test_remote_search_matches_are_scoped_cached_and_trackable(self):
+        self.box.gql.return_value = {'result':{'items':[{'id':'p', 'name':'Artist'}]}}
+        args = dict(kind='performer', search='Artist', source=SOURCE)
+        result = self.call('search_remote', **args)
+        self.assertEqual(self.call('search_remote', **args), result)
+        self.assertEqual(self.box.gql.call_count, 1)
+        self.assertEqual(self.store.rows('SELECT id FROM trackers'), [])
+        with self.assertRaises(ValueError):
+            self.call('track_remote', cache=result['cache'], kind='studio', id='p')
+        added = self.call('track_remote', cache=result['cache'], kind='performer', id='p')
+        self.assertEqual(self.store.tracker(added['id'])['local_id'], '')
+        self.assertEqual(self.store.tracker(added['id'])['name'], 'Artist')
 
     def test_remote_only_tracking_and_rechecking_after_uncertain_creation(self):
         page = self.call('explore', source=SOURCE, mode='latest')
@@ -315,6 +329,37 @@ class Discovery(unittest.TestCase):
         scheduler.poll(self.store.root, client, threading.Event())
         client.gql.assert_called_once()
         self.assertFalse(scheduler.active())
+
+    def test_week_of_hourly_wakes_runs_only_due_groups(self):
+        self.tracker('p')
+        self.tracker('q')
+        start = time.time()
+        for hour in range(7 * 24):
+            with patch('time.time', return_value=start + hour * 3600):
+                result = refresh.check(self.store, self.stash, automatic=True)
+                self.assertEqual(len(result['jobs']), int(hour % 6 == 0))
+                # Additional visits cannot duplicate pending work.
+                self.assertEqual(refresh.check(self.store, self.stash, automatic=True)['jobs'], result['jobs'])
+                for ident in result['jobs']:
+                    job = self.store.one('SELECT * FROM jobs WHERE id=?', (ident,))
+                    tick(self.store, self.stash, ident, job['token'])
+        self.assertEqual(self.box.query_scenes.call_count, 28)
+        self.assertEqual(self.recent(), ['a','b'])
+
+    def test_lost_background_access_stops_polling_and_preserves_offline_pages(self):
+        cached = self.call('explore', source=SOURCE, mode='latest')
+        with self.db:
+            self.db.execute('UPDATE browse_cache SET fetched=0')
+        self.box.query_scenes.side_effect = HTTPFailure(0)
+        offline = self.call('explore', source=SOURCE, mode='latest')
+        self.assertEqual(cached['scenes'], offline['scenes'])
+        self.assertIn('last saved page', offline['warning'])
+        self.stash.gql.side_effect = HTTPFailure(401)
+        stopped = threading.Event()
+        with patch.object(scheduler, '_session', stopped), patch.object(scheduler, '_visits', False):
+            scheduler.poll(self.store.root, self.stash, stopped)
+            self.assertEqual(scheduler.mode(), 'visits')
+            self.stash.gql.assert_called_once()
 
     def test_interrupted_automatic_job_restarts_once_and_keeps_user_pauses(self):
         self.tracker('p')

@@ -90,7 +90,9 @@ export function useCollectionJobs(state: any, setState: any, busy: boolean, sett
 }
 
 export function useSceneCount(synced?: number | null) {
-  const [observed, setObserved] = useState(null as { synced: number | null; count: number } | null);
+  const [observed, setObserved] = useState(
+    null as { synced: number | null; count: number; latest?: string } | null,
+  );
   useEffect(
     function pollSceneCount() {
       if (synced == null) return;
@@ -100,9 +102,17 @@ export function useSceneCount(synced?: number | null) {
         if (reading || document.visibilityState === 'hidden') return;
         reading = true;
         try {
-          const { findScenes } = await gql('{findScenes(filter:{per_page:1}){count}}', {}, controller.signal);
+          const { findScenes } = await gql(
+            '{findScenes(filter:{per_page:1,sort:"updated_at",direction:DESC}){count scenes{updated_at}}}',
+            {},
+            controller.signal,
+          );
           if (!controller.signal.aborted)
-            setObserved(Number.isInteger(findScenes?.count) ? { synced, count: findScenes.count } : null);
+            setObserved(
+              Number.isInteger(findScenes?.count)
+                ? { synced, count: findScenes.count, latest: findScenes.scenes?.[0]?.updated_at }
+                : null,
+            );
         } catch {
           if (!controller.signal.aborted) setObserved(null);
         } finally {
@@ -120,13 +130,19 @@ export function useSceneCount(synced?: number | null) {
     },
     [synced],
   );
-  return observed && observed.synced === synced ? observed.count : null;
+  return observed && observed.synced === synced ? observed : null;
 }
 
-export function syncSuggestion(state: any, count: number | null, pending: boolean) {
+export function syncSuggestion(state: any, observed: ReturnType<typeof useSceneCount>, pending: boolean) {
   if (!state || state.quiesced || pending) return '';
   if (!state.library_synced) return 'Sync with Stash to see which scenes you already have.';
-  if (count === null || state.library_scene_count === count) return '';
+  if (!observed) return '';
+  const { count, latest } = observed;
+  if (state.library_scene_count === count) {
+    return latest && state.library_latest && latest !== state.library_latest
+      ? 'Scenes have changed in Stash. Sync to update ownership.'
+      : '';
+  }
   if (state.library_scene_count == null) return 'Sync to update your local scene count.';
   return (
     'Stash has ' +

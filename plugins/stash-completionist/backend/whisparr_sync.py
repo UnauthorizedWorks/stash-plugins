@@ -26,7 +26,7 @@ def wishlist(store):
 
 
 def settings(store):
-    count = sum(1 for row in wishlist(store) if SCENE_ID.fullmatch(row['id']))
+    count = sum(1 for row in wishlist(store) if SCENE_ID.fullmatch(row['id'])) if store.meta('library_synced') else 0
     config = read_config(store)
     return {'config': public_config(config), 'options': config and config['options'], 'eligible': count}
 
@@ -65,6 +65,11 @@ def enqueue(store, stash, additions=None):
             if manual:
                 raise ValueError('Connect Whisparr in Completionist settings first.')
             return
+        # No availability rows before the first sync means unknown, not missing.
+        if not store.meta('library_synced'):
+            if manual:
+                raise ValueError('Sync your Stash library before sending the wishlist to Whisparr.')
+            return
         if not manual and not config['auto']:
             return
         job = store.one(f'SELECT id FROM jobs WHERE {ACTIVE}')
@@ -88,6 +93,8 @@ def enqueue(store, stash, additions=None):
 
 
 def sync_wishlist(store, stash, job):
+    if not store.meta('library_synced'):
+        raise ValueError('Sync your Stash library before sending the wishlist to Whisparr.')
     config = read_config(store)
     if not config:
         raise ValueError('Reconnect Whisparr in Completionist settings.')

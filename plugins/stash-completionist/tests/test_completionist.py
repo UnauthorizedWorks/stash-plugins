@@ -863,11 +863,21 @@ class CompletionistTests(unittest.TestCase):
         tick(self.s,self.stash,job['id'],job['token'])
         self.assertEqual(self.s.rows('SELECT scene FROM availability'),[{'scene':'old'}])
         self.assertEqual(self.s.meta('library_scene_count'), 13)
+    def test_ownership_needs_a_complete_library_snapshot(self):
+        self.own('old')
+        self.stash.pages={1:{'count':7,'scenes':[]}}
+        job=self.s.new_job('sync')
+        tick(self.s,self.stash,job['id'],job['token'])
+        self.assertIsNone(self.s.meta('library_synced'))
+        self.assertEqual(self.s.rows('SELECT scene FROM availability'),[{'scene':'old'}])
+        self.assertEqual(self.s.one('SELECT status FROM jobs WHERE id=?',(job['id'],))['status'],'error')
+
     def test_sync_replaces_and_ignores_fileless(self):
         self.own('old')
-        self.stash.pages={1:{'count':2,'scenes':[{'id':'7','files':[{'id':'f'}],'stash_ids':[{'endpoint':URL,'stash_id':'new'}]},{'id':'8','files':[],'stash_ids':[{'endpoint':URL,'stash_id':'fileless'}]}]}}
+        self.stash.pages={1:{'count':2,'scenes':[{'id':'7','updated_at':'2026-01-02T00:00:00Z','files':[{'id':'f'}],'stash_ids':[{'endpoint':URL,'stash_id':'new'}]},{'id':'8','files':[],'stash_ids':[{'endpoint':URL,'stash_id':'fileless'}]}]}}
         job=self.s.new_job('sync'); tick(self.s,self.stash,job['id'],job['token'])
         self.assertEqual(self.s.rows('SELECT scene FROM availability'),[{'scene':'new'}])
+        self.assertEqual(self.s.meta('library_latest'),'2026-01-02T00:00:00Z')
         # Compare the library total, including unmatched and fileless scenes.
         self.assertEqual(dispatch(self.s,self.stash,{'op':'dashboard'})['library_scene_count'],2)
         self.s.db.execute("DELETE FROM meta WHERE key='library_scene_count'")

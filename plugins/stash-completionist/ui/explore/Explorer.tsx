@@ -11,6 +11,7 @@ import { StatusToggles } from '../scenes/SceneListControls';
 import type { Collection } from '../useCollection';
 import type { Views } from '../views/useViews';
 import { Track } from './Track';
+import { feeds } from '../views/navigation';
 import { useExplore } from './useExplore';
 import './explore.css';
 
@@ -104,6 +105,23 @@ export function Explorer({
           {source && <Refresh collection={collection} page={explore.refresh} loading={loading} />}
         </div>
       </header>
+      {!subject && !appearances && (
+        <nav className="sc-feeds" aria-label="Explore">
+          {Object.entries(feeds).map(([id, name]) => (
+            <button
+              type="button"
+              className={'vf-btn' + (id === collection.trackerId ? ' vf-active' : '')}
+              key={id}
+              aria-pressed={id === collection.trackerId}
+              onClick={() =>
+                id !== collection.trackerId && collection.selectTracker(id, undefined, false, {})
+              }
+            >
+              {name}
+            </button>
+          ))}
+        </nav>
+      )}
       {(notice || data?.warning) && (
         <div className="alert alert-info" role="status">
           {notice || data.warning}
@@ -115,7 +133,13 @@ export function Explorer({
         </div>
       )}
       {loaded && !sources.length && (
-        <p className="sc-empty">Configure a StashBox source in Stash to explore.</p>
+        <p className="sc-empty">
+          Add a StashBox source in{' '}
+          <a href="/settings" target="_blank" rel="noreferrer">
+            Stash settings
+          </a>{' '}
+          to explore. Then reopen Explore.
+        </p>
       )}
       {loading && (
         <p className="sc-loading" role="status">

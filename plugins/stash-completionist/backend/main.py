@@ -9,6 +9,7 @@ import uuid
 from pathlib import Path
 import explore
 import profiles
+import maintenance
 import refresh
 import scheduler
 from clients import Stash
@@ -92,7 +93,7 @@ def bootstrap(store, stash, refresh_sources=True, include_counts=True):
             total = totals.get(view['tracker'])
             view['counters'] = store.counters(view['tracker'], view['filters'], grouping) if filtered or total is None else total
     result = {'sources': sources, 'trackers': trackers, 'views': views, 'folders': folders,
-              'jobs': jobs, 'library_synced': synced, 'library_scene_count': library_count,
+              'jobs': jobs, 'library_synced': synced, 'library_scene_count': library_count, 'library_latest': store.meta('library_latest'),
               'refresh_hours': store.meta('refresh_hours', 6), 'refresh_mode': scheduler.mode(),
               'quiesced': store.meta('quiesced', False), 'request_interval': store.meta('request_interval', 1)}
     result['filter_names'] = [[*key, value] for key, value in labels.items() if value]
@@ -132,6 +133,18 @@ def dispatch(store, stash, args):
         return tick(store, stash, args.get('job'), args.get('token'))
     if op == 'wake':
         return scheduler.wake(store, stash)
+    if op == 'diagnostics':
+        return maintenance.diagnostics(store, scheduler.mode())
+    if op == 'backups':
+        return maintenance.snapshots(store)
+    if op == 'backup':
+        return {'id': maintenance.backup(store)}
+    if op == 'restore':
+        if args.get('confirmed') is not True:
+            raise ValueError('Confirm the restore first.')
+        saved = maintenance.restore(store, args.get('id'))
+        shutdown()
+        return {'safety_backup': saved}
     if op == 'limits':
         interval = store.meta('request_interval', 1)
         return [dict(id=s['id'],name=s['name'], retry_at=store.meta('pause:'+s['id'], 0),
@@ -141,11 +154,13 @@ def dispatch(store, stash, args):
         return store.rows("""SELECT t.id,t.name FROM memberships m JOIN trackers t ON t.id=m.tracker
                              WHERE m.source=? AND m.scene=? ORDER BY t.name COLLATE NOCASE""",
                           (args['source'], args['id']))
-    if op in ('explore', 'track_remote', 'check_updates'):
+    if op in ('explore', 'track_remote', 'search_remote', 'check_updates'):
         if store.meta('quiesced', False):
             raise ValueError('Plugin is prepared for removal')
         if op == 'check_updates':
             return refresh.check(store, stash)
+        if op == 'search_remote':
+            return profiles.search(store, stash, args)
         if op == 'track_remote':
             return profiles.track(store, stash, args)
         return explore.browse(store, stash, args)
@@ -185,8 +200,9 @@ def dispatch(store, stash, args):
             store.db.execute('BEGIN IMMEDIATE')
             prior = store.one('SELECT id,local_id FROM trackers WHERE source=? AND remote_id=? AND kind=? AND descendants=?',
                               (source['id'], remote_id, kind, children))
-            if prior and not prior['local_id']:
-                store.db.execute('UPDATE trackers SET local_id=? WHERE id=?', (entity['id'],prior['id']))
+            if prior:
+                if not prior['local_id']:
+                    store.db.execute('UPDATE trackers SET local_id=? WHERE id=?', (entity['id'],prior['id']))
                 return {'id': prior['id']}
             store.db.execute('INSERT INTO trackers(id,source,kind,remote_id,local_id,name,descendants) VALUES (?,?,?,?,?,?,?)', (ident, source['id'], kind, remote_id, entity['id'], entity['name'], children))
             job = store.insert_job('full', ident, source['id'], {'size':100})
@@ -486,7 +502,7 @@ def run(fragment, root=ROOT):
     background = op in ('tick', 'studio_logos', 'wake')
     if background and not (root / 'data/completionist.sqlite3').exists():
         return {'skipped': True}
-    exclusive = op in ('reset', 'quiesce', 'clear_thumbnails', 'cleanup', 'settings')
+    exclusive = op in ('backup', 'restore', 'reset', 'quiesce', 'clear_thumbnails', 'cleanup', 'settings')
     with (root / '.runtime.lock').open('a') as lifecycle:
         fcntl.flock(lifecycle, fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)
         if background and not (root / 'data/completionist.sqlite3').exists():
