@@ -30,10 +30,6 @@
   .tm-filtered-stats .tm-board-tools {
     flex-basis: 100%;
   }
-  .tm-edit-tier {
-    gap: 2px;
-    grid-template-columns: 27px minmax(48px, 1fr) 54px 41px repeat(4, 23px);
-  }
   .tm-modal {
     padding: 10px;
   }

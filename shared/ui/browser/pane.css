@@ -305,6 +305,20 @@ body:has(.main > :is(.sc-app, .tm-root)) {
   background: var(--uw-hover);
   color: var(--uw-text);
 }
+.lb-group-tabs button {
+  flex: 1 0 auto;
+  padding-inline: 5px;
+}
+@container library (min-width: 526px) {
+  .lb-wide .lb-group-tabs button {
+    padding-inline: 14px;
+  }
+}
+.lb-pane .lb-group-tabs button[aria-selected='true'] {
+  background: var(--uw-selected);
+  color: var(--uw-accent);
+  box-shadow: inset 0 0 0 1px var(--uw-selected-line);
+}
 .lb-filter {
   flex: 1 1 152px;
   max-width: 290px;

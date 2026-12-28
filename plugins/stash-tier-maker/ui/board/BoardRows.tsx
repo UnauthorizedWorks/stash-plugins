@@ -2,7 +2,7 @@ import { createElement, Fragment } from '@shared/stash';
 import { score } from '../model';
 import { BoardTile, type Preview } from './BoardTile';
 import type { BoardProps } from './Board';
-import { contrast, type layout } from './layout';
+import { contrast, markerStyle, type layout } from './layout';
 import { rating, tierHigh } from './moves';
 import { changedScore } from './scoreRows';
 import type { useBoardDrag } from './useBoardDrag';
@@ -42,7 +42,6 @@ export function BoardRows({
     const indexes = positions[tier.id];
     const range = score(tier.low) + '–' + score(high);
     const on = dragging && mark?.key === tier.id;
-    const last = on && mark.slot === ids.length && ids.length > 0 && ids.length % columns === 0;
     const open = enter && ids.length > 0;
     const Label = open ? 'button' : 'div';
     const rankRange =
@@ -118,16 +117,7 @@ export function BoardRows({
               />
             );
           })}
-          {on && (
-            <div
-              className="tm-mark"
-              style={{
-                height: size,
-                left: Math.max(0, (last ? columns : mark.slot % columns) * size - 3),
-                top: Math.floor((last ? mark.slot - 1 : mark.slot) / columns) * size,
-              }}
-            />
-          )}
+          {on && <div className="tm-mark" style={markerStyle(row, size, mark.slot)} />}
         </div>
       </section>
     );

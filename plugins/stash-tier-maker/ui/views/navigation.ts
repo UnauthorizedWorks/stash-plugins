@@ -100,3 +100,25 @@ export function importedPath() {
   } catch {}
   return viewPath('scenes');
 }
+
+export type SettingsRoute = { section: 'appearance' | 'tiers'; kind: Kind };
+
+export function settingsPath(section: SettingsRoute['section'], kind: Kind) {
+  return PATH + '/settings?section=' + section + '&kind=' + kind;
+}
+
+export function readSettings({
+  pathname,
+  search,
+}: {
+  pathname: string;
+  search?: string;
+}): SettingsRoute | null {
+  if (pathname.replace(/\/$/, '') !== PATH + '/settings') return null;
+  const params = new URLSearchParams(search);
+  const kind = params.get('kind');
+  return {
+    section: params.get('section') === 'tiers' ? 'tiers' : 'appearance',
+    kind: isKind(kind) ? kind : 'scenes',
+  };
+}

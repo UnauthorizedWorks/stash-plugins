@@ -8,12 +8,12 @@ import { boardFields, boardFilters, boardRules } from './boardFilters';
 import { boardSource } from './boardSource';
 import { describe, tierEntries } from './entries';
 import { filterKey } from './filterKey';
-import { viewPath } from './navigation';
+import { type SettingsRoute, viewPath } from './navigation';
 import { useNativeLabels } from './useNativeLabels';
 import { useUnloadWarning } from '@shared/hooks';
 
 export function useTierViews(
-  { selection, history, library, setLibrary, home }: SessionOptions,
+  { selection, history, library, setLibrary, home, settings }: SessionOptions & { settings?: SettingsRoute },
   session: ReturnType<typeof useBoardSession>,
 ) {
   const { kind, view, filters } = selection;
@@ -43,11 +43,14 @@ export function useTierViews(
   useUnloadWarning(saving || dirty);
   async function manage(op: string, args: any, stay = false, fresh = false) {
     if (locked) return;
-    if (
-      op === 'deleteView' &&
-      !confirm('Delete this tier list and its candidate progress? All placements will remain.')
-    )
-      return;
+    if (op === 'deleteView') {
+      const item = library.views.find((v: any) => v.id === args.id);
+      if (
+        !item ||
+        !confirm('Delete “' + item.name + '” and its candidate progress? All placements will remain.')
+      )
+        return;
+    }
 
     setError('');
     setBusy(true);
@@ -68,14 +71,18 @@ export function useTierViews(
       close();
       if (op === 'renameView' || op === 'saveView') resetTitle();
       if (op === 'saveView' && !stay) {
-        const libraryPath = { ...path, [targetKind]: args.folder || '' };
-        proceed(() =>
-          history[!fresh && view === 'draft' ? 'replace' : 'push'](viewPath(targetKind, data.id), {
-            libraryPath,
-          }),
-        );
+        proceed(() => {
+          if (!fresh && view === 'draft') {
+            history.replace(viewPath(targetKind, data.id), {
+              libraryPath: { ...path, [targetKind]: args.folder || '' },
+            });
+          } else {
+            browser.open({ id: data.id, group: targetKind, name: args.name, parent: args.folder });
+          }
+        });
       }
-      if (op === 'deleteView') proceed(() => history.replace(viewPath(kind)));
+      if (op === 'deleteView' && args.id === editing?.id)
+        proceed(() => history.replace(viewPath(kind), { libraryPath: path }));
       return true;
     } catch (e) {
       if (op !== 'saveView') close();
@@ -84,9 +91,16 @@ export function useTierViews(
       setBusy(false);
     }
   }
-  const path: LibraryPath = home
-    ? readLibraryPath(history.location.search)
+  const inLibrary = home && !settings;
+  const path: LibraryPath = inLibrary
+    ? readLibraryPath(history.location.search, kinds)
     : history.location.state?.libraryPath || (editing?.folder ? { [kind]: editing.folder } : {});
+  const [sidebarGroup, setSidebarGroup] = useState(kind);
+  const groupTab = inLibrary
+    ? isKind(path.tab)
+      ? path.tab
+      : (kinds.find((k) => path[k]) ?? kind)
+    : sidebarGroup;
   const entries = useMemo(
     () => tierEntries(library, kind, editing?.id || view),
     [library, kind, view, editing?.id],
@@ -142,6 +156,13 @@ export function useTierViews(
     entries,
     ready: !!library,
     locked,
+    groupTab,
+    switchTab(tab) {
+      if (!isKind(tab) || tab === groupTab) return;
+      if (inLibrary) browser.navigate({ ...path, tab });
+      else setSidebarGroup(tab);
+    },
+    deleteEntry: (item) => manage('deleteView', { kind: item.group, id: item.id }),
     groups: kinds.map((k) => ({
       id: k,
       label: label(k) + 's',
@@ -150,17 +171,18 @@ export function useTierViews(
       createView: () => createView(k),
     })),
     navigate(next, replace) {
-      if (replace && !home) {
+      if (replace && !inLibrary) {
         history.replace({ ...history.location, state: { ...history.location.state, libraryPath: next } });
         return;
       }
-      const query = libraryQuery(next);
+      const query = libraryQuery({ ...next, tab: (inLibrary && next.tab) || groupTab });
       const target = PATH + (query ? '?' + query : '');
       if (target !== history.location.pathname + history.location.search)
         history[replace ? 'replace' : 'push'](target);
     },
     open(x) {
-      const libraryPath = x.id === 'all' ? path : { ...path, [x.group]: x.parent || '' };
+      const libraryPath: LibraryPath = { ...path, tab: x.group };
+      if (x.id !== 'all') libraryPath[x.group] = x.parent || '';
       history.push(viewPath(x.group as Kind, x.id), { libraryPath });
     },
     async change(action, args) {
@@ -258,6 +280,7 @@ export function useTierViews(
 
   return {
     browser,
+    groupTab,
     path,
     title,
     source,

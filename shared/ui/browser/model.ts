@@ -40,10 +40,12 @@ export type LibraryConfig = {
   path: LibraryPath;
   navigate: (path: LibraryPath, replace?: boolean) => void;
   open: (entry: LibraryEntry, via?: string) => void;
+  groupTab?: string;
+  deleteEntry?: (entry: LibraryEntry) => void;
   switchTab?: (tab: string) => void;
   change: (op: string, args: any) => Promise<void>;
 };
-export function readLibraryPath(search: string) {
+export function readLibraryPath(search: string, tabs: readonly string[] = ['trackers']) {
   const path: LibraryPath = {};
   if (!search) return path;
   const query = new URLSearchParams(search);
@@ -51,7 +53,8 @@ export function readLibraryPath(search: string) {
     const id = query.get(key);
     if (id && /^[\w-]+$/.test(id)) path[key] = id;
   }
-  if (query.get('tab') === 'trackers') path.tab = 'trackers';
+  const tab = query.get('tab');
+  if (tab && tabs.includes(tab)) path.tab = tab;
   return path;
 }
 

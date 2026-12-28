@@ -93,18 +93,6 @@
 .tm-modal .form-control::placeholder {
   color: var(--uw-muted);
 }
-.tm-edit-tier {
-  display: grid;
-  grid-template-columns: 40px minmax(80px, 1fr) 80px 55px repeat(4, 30px);
-  gap: 7px;
-}
-.tm-edit-tier .form-control {
-  margin: 0;
-}
-.tm-edit-tier input[type='color'] {
-  padding: 2px;
-  height: 34px;
-}
 .tm-modal table {
   width: 100%;
   border-collapse: collapse;

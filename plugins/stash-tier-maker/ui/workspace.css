@@ -29,8 +29,7 @@
 .tm-tray-head,
 .tm-modal header,
 .tm-modal footer,
-.tm-card-bar,
-.tm-edit-tier {
+.tm-card-bar {
   display: flex;
   align-items: center;
   gap: 7px;

@@ -1,4 +1,5 @@
 import { createElement, useEffect, useMemo, useState } from '../stash';
+import { GroupTabs } from './GroupTabs';
 import { requestArt } from './artwork';
 import { LibraryButton, libraryIcon } from './controls';
 import { listNoun } from './labels';
@@ -40,9 +41,11 @@ export function LibraryPane({
   const mode = side ? b.sidebar : b.home,
     tree = mode === 'tree';
   const tabs = c.groups.some((g) => g.id === 'saved');
-  const scope = path.tab || 'saved';
-  const groups = c.groups.filter((g) => !tabs || !!g.trackers === (scope === 'trackers'));
-  const locationKey = libraryQuery(path);
+  const scope = c.groupTab || path.tab || 'saved';
+  const groups = c.groups.filter((g) =>
+    c.groupTab ? g.id === c.groupTab : !tabs || !!g.trackers === (scope === 'trackers'),
+  );
+  const locationKey = libraryQuery(c.groupTab ? { ...path, tab: c.groupTab } : path);
   const visibleGroupIds = groups.map((g) => g.id).join('-');
   useEffect(() => {
     setQuery('');
@@ -94,13 +97,17 @@ export function LibraryPane({
       />
     ));
   }, [c.ready, c.home, lists, b.selected, b.locked]);
-  const navigation = tabs && (
-    <div className="lb-navigation">
-      <div className="lb-tabs">
-        {libraryTab(b, '', 'Views')}
-        {libraryTab(b, 'trackers', 'Trackers')}
+  const navigation = c.groupTab ? (
+    <GroupTabs browser={b} side={side} />
+  ) : (
+    tabs && (
+      <div className="lb-navigation">
+        <div className="lb-tabs">
+          {libraryTab(b, '', 'Views')}
+          {libraryTab(b, 'trackers', 'Trackers')}
+        </div>
       </div>
-    </div>
+    )
   );
   const header = (
     <div className="lb-bar">

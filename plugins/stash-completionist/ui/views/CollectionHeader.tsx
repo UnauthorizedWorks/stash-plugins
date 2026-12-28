@@ -2,7 +2,6 @@ import { ViewActions } from '@shared/filters';
 import { Breadcrumbs, EditableTitle, LibraryButton } from '@shared/browser';
 import { createElement } from '@shared/stash';
 import { date } from '../activity/time';
-import { rpc } from '../api';
 import type { Collection } from '../useCollection';
 import { completedFolder, collectionGroups } from './entries';
 import type { Views } from './useViews';
@@ -16,20 +15,7 @@ export function CollectionHeader({
   views: Views;
   historyButton: React.ReactNode;
 }) {
-  const {
-    state,
-    activeView,
-    path,
-    tracker,
-    trackerId,
-    busy,
-    dirty,
-    sort,
-    act,
-    selectTracker,
-    startJob,
-    revertView,
-  } = collection;
+  const { state, activeView, path, tracker, trackerId, busy, dirty, sort, startJob, revertView } = collection;
   const { title, browser, rename, setNaming, suggestedName, saveView } = views;
   const viewFolder = activeView && (path.saved === completedFolder ? completedFolder : activeView.folder);
   const source = state.sources.find((s: any) => s.id === tracker?.source)?.name;
@@ -82,22 +68,7 @@ export function CollectionHeader({
       label: activeView ? 'Delete view…' : 'Remove tracker…',
       danger: true,
       disabled: busy,
-      run: () => {
-        if (
-          confirm(
-            activeView
-              ? 'Delete this view?'
-              : 'Remove this tracker and its views? Cached metadata and review choices are retained.',
-          )
-        )
-          act(async () => {
-            await rpc(activeView ? 'delete_view' : 'remove_tracker', {
-              id: activeView?.id || trackerId,
-              confirmed: true,
-            });
-            selectTracker('', undefined, true);
-          });
-      },
+      run: () => browser.config.deleteEntry(browser.index.byId.get(activeView?.id || trackerId)),
     },
   ];
 

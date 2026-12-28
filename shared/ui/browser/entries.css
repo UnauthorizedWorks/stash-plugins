@@ -362,6 +362,16 @@
   gap: 10px;
   padding-left: 14px;
 }
+.lb-group[role='tabpanel'] .lb-heading .lb-all {
+  width: auto;
+  margin-right: auto;
+  padding-inline: 8px;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.lb-group[role='tabpanel'] .lb-heading {
+  padding-block: 8px;
+}
 .lb-narrow .lb-grid {
   grid-template-columns: repeat(auto-fill, minmax(min(96px, 100%), 1fr));
   gap: 8px;

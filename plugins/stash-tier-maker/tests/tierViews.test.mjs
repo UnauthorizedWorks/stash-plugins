@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { app } from './harness.mjs';
 
-function setup() {
+function setup(result = { views: [], folders: [] }) {
   const slots = [],
     calls = [];
   let index;
   const ui = app(
     async (_, options) => {
       calls.push(JSON.parse(options.body).variables.args);
-      return { ok: true, json: async () => ({ data: { runPluginOperation: { views: [], folders: [] } } }) };
+      return { ok: true, json: async () => ({ data: { runPluginOperation: result } }) };
     },
     {
       useState(initial) {
@@ -36,6 +36,58 @@ function setup() {
     },
   };
 }
+
+test('an empty library shows New tier list with the sidebar open or collapsed', () => {
+  for (const width of [1280, 390]) {
+    const { render } = setup();
+    render((ui) => {
+      ui.window.innerWidth = width;
+      const [sidebar, main] = ui.Workspace({
+        home: true,
+        selection: { kind: 'scenes', view: '', filters: {} },
+        library: { views: [], folders: [] },
+        history: { location: {} },
+      }).children;
+      const pane = sidebar.props.browser.hidden ? main : sidebar;
+      const footer = pane.children.find((node) => node?.props?.className === 'lb-footer');
+      assert.equal(footer?.children[0].type, ui.NewTierListButton);
+    });
+  }
+});
+
+test('creating a list in a folder closes the mobile sidebar and opens the new board', async () => {
+  const folder = { id: 'b'.repeat(32), kind: 'performers', name: 'Favorites' };
+  const id = 'a'.repeat(32);
+  const { render } = setup({ id, views: [], folders: [folder] });
+  let destination;
+  const props = {
+    home: true,
+    selection: { kind: 'scenes', view: '', filters: {} },
+    library: { views: [], folders: [folder] },
+    history: { location: {}, push: (url, state) => (destination = { url, state }) },
+    setLibrary() {},
+  };
+  const session = {
+    activeFilters: {},
+    dialog: '',
+    close() {},
+    setError() {},
+    setBusy() {},
+    report: assert.fail,
+  };
+  const views = () =>
+    render((ui) => {
+      ui.window.innerWidth = 390;
+      return ui.useTierViews(props, session);
+    });
+  views().browser.setCollapsed('false');
+  assert.equal(views().browser.hidden, false);
+  const args = { kind: 'performers', name: 'Spring', folder: folder.id, filters: {} };
+  await views().manage('saveView', args, false, true);
+  assert.equal(destination.url, '/plugins/stash-tier-maker/performers/' + id);
+  assert.equal(destination.state.libraryPath.performers, folder.id);
+  assert.equal(views().browser.hidden, true);
+});
 
 test('New tier list waits for a choice and offers every board type', () => {
   const { render } = setup();

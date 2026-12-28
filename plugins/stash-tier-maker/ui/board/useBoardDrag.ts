@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from '@shared/stash';
 import { score } from '../model';
 import type { BoardProps } from './Board';
-import { insertion, type layout } from './layout';
+import { insertion, slotAt, type layout } from './layout';
 import { adjacentDrop, scoreDrop, type Placement } from './scoreRows';
 import type { BoardViewport } from './useBoardViewport';
 
@@ -12,9 +12,7 @@ type DragEvent = React.DragEvent<Element>;
 
 function locate(e: DragEvent, row: GridRow, size: number) {
   const rect = e.currentTarget.querySelector('.tm-cells').getBoundingClientRect();
-  const col = Math.max(0, Math.min(row.columns, Math.round((e.clientX - rect.left) / size)));
-  const line = Math.max(0, Math.floor((e.clientY - rect.top) / size));
-  return Math.min(row.ids.length, line * row.columns + col);
+  return slotAt(row, size, e.clientX - rect.left, e.clientY - rect.top);
 }
 
 export function destination(p: Placement) {
@@ -90,14 +88,18 @@ export function useBoardDrag(
     const next = target(e, row);
     if (mark?.key !== next.key || mark?.slot !== next.slot) setMark(next);
   }
-  function drop(e: DragEvent, row?: GridRow | 'above' | 'below') {
+  function takeDrop(e: DragEvent) {
     if (!drag.current) return;
     e.preventDefault();
     const id = drag.current;
     drag.current = null;
     setDragging(null);
     clear();
-    if (busy) return;
+    return busy ? undefined : id;
+  }
+  function drop(e: DragEvent, row?: GridRow | 'above' | 'below') {
+    const id = takeDrop(e);
+    if (!id) return;
     if (focus) {
       if (!row || from < 0) return;
       const { placement: p } = target(e, row);
@@ -117,5 +119,5 @@ export function useBoardDrag(
       strip.current?.scrollTo({ left: 0, top: 0 });
     }
   }
-  return { drag, dragging, setDragging, mark, result, clear, jump, over, drop };
+  return { drag, dragging, setDragging, mark, result, clear, jump, over, drop, takeDrop };
 }

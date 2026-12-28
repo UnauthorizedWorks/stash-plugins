@@ -38,7 +38,7 @@ def install(entry, folder):
     if plugin == "stash-completionist":
         expected.update({"backend/clients.py", "backend/jobs.py", "backend/store.py"})
     else:
-        expected.add("backend/rank_snapshot.py")
+        expected.update({"backend/rank_snapshot.py", "backend/appearance.py"})
     dist = ROOT / "dist" / plugin
     assert {str(p.relative_to(dist)) for p in dist.rglob("*") if p.is_file()} == expected
     with zipfile.ZipFile(path) as archive:

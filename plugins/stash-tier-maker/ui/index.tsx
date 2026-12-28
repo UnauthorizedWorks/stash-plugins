@@ -3,7 +3,7 @@ import '@shared/filters/facets.css';
 import './tier-maker.css';
 import '@shared/browser/browser.css';
 import '@shared/filters/filters.css';
-import { importedPath, readView, viewPath } from './views/navigation';
+import { importedPath, readSettings, readView, viewPath } from './views/navigation';
 import { Workspace } from './Workspace';
 import { kinds } from './model';
 import { registerRanks } from './rankings/Details';
@@ -18,16 +18,18 @@ function App() {
   const [library, setLibrary] = useState(null);
   const selection = useMemo(() => readView(location), [location]);
   const path = location.pathname.replace(/\/$/, '');
+  const settings = readSettings(location);
   const home = path === PATH;
   if (home && new URLSearchParams(location.search).has('selection')) return <Redirect to={importedPath()} />;
-  if (!selection && !home)
+  if (!settings && !selection && !home)
     return <Redirect to={viewPath(kinds.find((k) => path.startsWith(PATH + '/' + k + '/')) ?? 'scenes')} />;
   return (
     <Workspace
       key={location.pathname + location.hash}
       history={history}
-      home={home}
-      selection={selection || { kind: 'scenes', view: '', filters: {} }}
+      home={home || !!settings}
+      settings={settings}
+      selection={selection || { kind: settings?.kind || 'scenes', view: '', filters: {} }}
       library={library}
       setLibrary={setLibrary}
     />

@@ -16,7 +16,7 @@ RUNTIME = ROOT / "runtime"
 # Do not glob the checkout. Only the runtime files listed here go into a package.
 PLUGINS = {
     "stash-completionist": ("clients", "jobs", "main", "store"),
-    "stash-tier-maker": ("main", "rank_snapshot"),
+    "stash-tier-maker": ("main", "rank_snapshot", "appearance"),
 }
 TARGETS = {
     "linux-x86_64": "x86_64-linux-musl",

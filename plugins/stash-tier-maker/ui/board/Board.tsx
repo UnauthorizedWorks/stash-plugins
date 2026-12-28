@@ -1,9 +1,11 @@
-import { createElement, Fragment, useMemo, useRef, useState } from '@shared/stash';
+import { api, createElement, Fragment, useMemo, useRef, useState } from '@shared/stash';
 import { libraryIcon } from '@shared/browser';
 import { useNativeCard } from '@shared/cards';
 import { ActionButton } from '../controls';
+import { Guide } from '../guided/Guide';
+import { startSearch, type Search } from '../guided/search';
 import { label, type Kind, type Rows, type Tier } from '../model';
-import { BoardShortcuts, TierStrip } from './BoardShortcuts';
+import { BoardShortcuts, RankTarget, TierStrip } from './BoardShortcuts';
 import type { TierFocus } from './scoreRows';
 import { destination, useBoardDrag } from './useBoardDrag';
 import { CandidateTray } from './CandidateTray';
@@ -17,8 +19,11 @@ import { useItems } from './useItems';
 import { useRankJump } from './useRankJump';
 
 export type BoardProps = {
+  toolbar: React.RefObject<HTMLDivElement>;
+  list?: { id: string; name: string };
   kind: Kind;
   board: {
+    rev: number;
     tiers: Tier[];
     rows: Rows;
     generation: number;
@@ -52,6 +57,8 @@ export function Board(props: BoardProps) {
   const pending = board.remaining == null;
   const [dragging, setDragging] = useState(null),
     [preview, setPreview] = useState<Preview>(null);
+  const [guide, setGuide] = useState<{ search: Search; generation: number }>();
+  const canCompare = dragging && !busy && !opening && !pending && !props.saving;
 
   const filtered = !!focus && props.filtered;
   const full = filtered && viewport.full;
@@ -87,6 +94,19 @@ export function Board(props: BoardProps) {
   const Native = useNativeCard(label(kind) + 'Card');
   return (
     <>
+      {guide && (
+        <Guide
+          kind={kind}
+          item={guide.search.item}
+          boardSearch={guide.search}
+          list={props.list}
+          close={() => setGuide(undefined)}
+          confirm={({ move }) => {
+            setGuide(undefined);
+            props.act('move', { ...move, guided: true, rev: guide.search.rev, generation: guide.generation });
+          }}
+        />
+      )}
       <div className={'tm-stats' + (focus ? ' tm-score-stats' : '') + (filtered ? ' tm-filtered-stats' : '')}>
         {focus && dragging ? (
           <span className="tm-move-result" role="status">
@@ -142,6 +162,18 @@ export function Board(props: BoardProps) {
             value={size}
             onChange={(e) => setSize(+e.target.value)}
           />
+          {canCompare &&
+            props.toolbar.current &&
+            api.ReactDOM.createPortal(
+              <RankTarget
+                actions={actions}
+                start={(item) => {
+                  setPreview(null);
+                  setGuide({ search: startSearch(board, item, visible), generation: board.generation });
+                }}
+              />,
+              props.toolbar.current,
+            )}
         </div>
       </div>
       {(thumbs.error || cards.error) && (

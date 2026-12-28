@@ -6,3 +6,7 @@
 @import './dialogs.css';
 @import './navigation.css';
 @import './rankings/rankings.css';
+@import './guided/guide.css';
+@import './appearance/ribbon.css';
+@import './appearance/editor.css';
+@import './settings/settings.css';

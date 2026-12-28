@@ -272,6 +272,60 @@ function elements(node, match) {
   if(!node || typeof node!=='object')return [];
   return [...(match(node)?[node]:[]),...(node.children||[]).flat().flatMap(child=>elements(child,match))];
 }
+test('right-click and the actions button open the same item menu in both browsers', () => {
+  for (const slug of ['completionist', 'tier-maker']) {
+    const lib = load(slug, new Map(), undefined, { useLayoutEffect() {} });
+    const group = slug === 'completionist' ? 'saved' : 'scenes';
+    const entry = { id: 'list', group, name: 'Spring' };
+    const removed = [];
+    const browser = lib.useLibraryBrowser({
+      ...options, groups: [{ id: group, label: 'Library' }], entries: [entry],
+      deleteEntry: (item) => removed.push(item.id),
+    });
+    browser.show = (state) => { browser.dialog = state; };
+    const pane = lib.LibraryPane({ browser });
+    const [row] = elements(pane, n => n.props?.onContextMenu);
+    const [more] = elements(row, n => n.props?.title === 'Actions for Spring');
+    const anchor = { focus() {} };
+    const target = { closest: () => ({ querySelector: () => anchor }) };
+    for (const open of [row.props.onContextMenu, more.props.onClick]) {
+      open({ currentTarget: target, clientX: 40, clientY: 60, preventDefault() {} });
+      assert.equal(browser.dialog.action, 'menu');
+      assert.equal(browser.dialog.point?.x, open === more.props.onClick ? undefined : 40);
+      const wrapper = lib.LibraryDialogs({ browser });
+      const menu = wrapper.type(wrapper.props);
+      assert.equal(menu.props.role, 'menu');
+      const actions = elements(menu, n => n.props?.role === 'menuitem');
+      assert.deepEqual(actions.map(n => n.children.at(-1)), [
+        'Rename', 'Move…', slug === 'completionist' ? 'Delete view…' : 'Delete tier list…',
+      ]);
+      actions.at(-1).props.onClick();
+      assert.equal(browser.dialog, null);
+    }
+    assert.deepEqual(removed, ['list', 'list']);
+  }
+});
+
+test('group tabs show just the selected type in both library panes', () => {
+  const lib = load('tier-maker');
+  const groups = ['scenes', 'performers', 'studios'].map(id => ({ id, label: id }));
+  const switched = [];
+  const browser = lib.useLibraryBrowser({
+    ...options, groups, groupTab: 'performers', switchTab: id => switched.push(id),
+  });
+  for (const side of [true, false]) {
+    const pane = lib.LibraryPane({ browser, side });
+    const panels = elements(pane, n => n.props?.role === 'tabpanel');
+    assert.deepEqual(panels.map(n => n.props['aria-label']), ['performers']);
+    const [group] = elements(pane, n => n.type?.name === 'GroupTabs');
+    const tabs = elements(group.type(group.props), n => n.props?.role === 'tab');
+    assert.deepEqual(tabs.map(n => n.props['aria-selected']), [false, true, false]);
+    assert.ok(tabs.every(n => n.props['aria-controls'] === panels[0].props.id));
+    tabs[2].props.onClick();
+  }
+  assert.deepEqual(switched, ['studios', 'studios']);
+});
+
 test('Covers interleaves folder and view tiles in one grid per group in both plugins',()=>{
   for(const slug of ['completionist','tier-maker']){
     const lib=load(slug), group=slug==='completionist'?'saved':'scenes';

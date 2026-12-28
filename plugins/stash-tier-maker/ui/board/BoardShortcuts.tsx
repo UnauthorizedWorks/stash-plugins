@@ -1,10 +1,35 @@
-import { createElement } from '@shared/stash';
+import { createElement, useState } from '@shared/stash';
 import type { Tier } from '../model';
 import { contrast, type layout } from './layout';
 import { stripHeight, type TierFocus } from './scoreRows';
 import type { useBoardDrag } from './useBoardDrag';
 
 type Drag = ReturnType<typeof useBoardDrag>;
+
+export function RankTarget({ actions, start }: { actions: Drag; start: (item: string) => void }) {
+  const [over, setOver] = useState(false);
+  return (
+    <div
+      className={'tm-rank-target' + (over ? ' tm-rank-over' : '')}
+      onDragEnter={() => {
+        actions.clear();
+        setOver(true);
+      }}
+      onDragLeave={() => setOver(false)}
+      onDragOver={(e) => {
+        if (!actions.drag.current) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+      }}
+      onDrop={(e) => {
+        const item = actions.takeDrop(e);
+        if (item) start(item);
+      }}
+    >
+      Help me rank
+    </div>
+  );
+}
 
 export function BoardShortcuts({
   grid,

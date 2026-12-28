@@ -1,6 +1,7 @@
 import { createElement } from '../stash';
 
 const paths: Record<string, string> = {
+  trash: 'M3 6h18M9 6V3h6v3m-10 0 1 15h12l1-15M10 10v7m4-7v7',
   lock: 'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3',
   tag: 'M3 3h8l10 10-8 8L3 11zM8 8h.1',
   calendar: 'M3 5h18v16H3zM7 3v4M17 3v4M3 10h18',

@@ -25,6 +25,8 @@ DEFAULTS = [
 ]
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS boards(kind TEXT PRIMARY KEY, rev INTEGER, tiers TEXT, history TEXT);
+CREATE TABLE IF NOT EXISTS card_appearance(id INTEGER PRIMARY KEY, rev INTEGER, settings TEXT);
+CREATE TABLE IF NOT EXISTS card_labels(kind TEXT, tier TEXT, label TEXT, PRIMARY KEY(kind,tier));
 CREATE TABLE IF NOT EXISTS placements(
  kind TEXT, item TEXT, tier TEXT, pos INTEGER, PRIMARY KEY(kind,item));
 CREATE INDEX IF NOT EXISTS ordering ON placements(kind,tier,pos);
@@ -232,22 +234,26 @@ class Store:
     def layout(self, kind, tiers):
         return dict(tiers=tiers, rows={t["id"]: self.ordered(kind, t["id"]) for t in tiers})
 
-    def card_tiers(self, kind, ids):
+    def card_tiers(self, kind, ids, appearance=False):
         need(isinstance(ids, list) and 1 <= len(ids) <= 500, "Expected 1–500 card IDs.")
         keys = [item(key) for key in ids]
-        # Use the placement primary key. A grid needs neither ranks nor saved searches.
+        # Keep the original payload for old clients and avoid a board scan by default.
         markers = ",".join("?" for _ in keys)
-        groups = {}
-        for key, tier in self.query(
-                f"SELECT item,tier FROM active_placements WHERE kind=? AND item IN ({markers})", kind, *keys):
+        groups, last = {}, {}
+        for key, tier, pos in self.query(
+                f"SELECT item,tier,pos FROM active_placements WHERE kind=? AND item IN ({markers})", kind, *keys):
             groups.setdefault(tier, []).append(key)
-        if not groups:
-            return dict(tiers=[])
-        tiers = json.loads(self.one("SELECT tiers FROM boards WHERE kind=?", kind)[0])
-        return dict(tiers=[dict(name=t["name"], color=t["color"], ids=groups[t["id"]])
-                           for t in tiers if t["id"] in groups])
+            if tier not in last or pos > last[tier][0]:
+                last[tier] = (pos, key)
+        tiers = json.loads(self.one("SELECT tiers FROM boards WHERE kind=?", kind)[0]) if groups else []
+        matched = [t for t in tiers if t["id"] in groups]
+        result = dict(tiers=[dict(name=t["name"], color=t["color"], ids=groups[t["id"]]) for t in matched])
+        if appearance:
+            from appearance import decorate
+            return decorate(self, kind, result, [t["id"] for t in matched], last)
+        return result
 
-    def rank_context(self, kind, key, include_lists):
+    def rank_context(self, kind, key, include_lists, preview=False):
         rev, tiers = self.one("SELECT rev,tiers FROM boards WHERE kind=?", kind)
         place = self.one("SELECT tier,pos FROM active_placements WHERE kind=? AND item=?", kind, key)
         tiers = json.loads(tiers)
@@ -255,7 +261,7 @@ class Store:
         result = dict(rev=rev, ids=ids)
         if include_lists:
             result.update(tier=place["tier"] if place else None, tiers=tiers)
-        if not place:
+        if not place and not (preview and include_lists):
             return result
         # Overall-only requests need just the prefix. List ranks also need
         # later placements to break ties by ranked population.
@@ -266,6 +272,12 @@ class Store:
                     kind, place["tier"], place["pos"]))
                 break
             ids.extend(self.ordered(kind, tier["id"]))
+        if preview and include_lists:
+            # The last column entry is the subject, even if it has no placement yet.
+            # All earlier entries follow the board with that item lifted out.
+            if place:
+                ids.remove(key)
+            ids.append(key)
         if include_lists:
             result.update(views=self.saved_views(kind),
                           folders=[dict(r) for r in self.query("SELECT * FROM folders WHERE kind=?", kind)])
@@ -345,13 +357,26 @@ class Store:
         key, target = item(a["item"]), a["tier"]
         tiers = json.loads(tiers)
         need(target is None or any(t["id"] == target for t in tiers), "Unknown tier.")
+        guided = a["op"] == "placeAt"
+        move = dict(item=key, tier=target)
+        if guided:
+            need(target is not None and "anchor" in a, "Expected a placement.")
+            anchor = a["anchor"]
+            move["anchor"] = item(anchor) if anchor is not None else None
+            need(move["anchor"] != key, "An item cannot be its own neighbor.")
         previous = self.previous(kind, key)
-        if target == previous["tier"]:
+        if target == previous["tier"] and (not guided or move["anchor"] == previous["anchor"]):
             return dict(rev=rev, tier=target)
-        self.apply_move(kind, dict(item=key, tier=target), tiers)
+        self.apply_move(kind, move, tiers)
         rev = self.save_board(kind, rev, tiers, json.loads(history) + [previous])
         result = dict(rev=rev, tier=target)
-        if target is not None:
+        if guided:
+            # Report the confirmed active position, even for a move within this tier.
+            index, count = self.one(
+                "SELECT SUM(pos < (SELECT pos FROM placements WHERE kind=? AND item=?)), COUNT(*) "
+                "FROM active_placements WHERE kind=? AND tier=?", kind, key, kind, target)
+            result.update(index=index, count=count)
+        elif target is not None:
             # The picker appends, so the new size also gives the item's position
             # for the same rating calculation used by Review ratings.
             result["count"] = self.one(
@@ -411,7 +436,8 @@ class Store:
 
     def request(self, a, conn=None):
         with self.lock, self.db:
-            self.db.execute("BEGIN" if a.get("op") in ("cardTiers", "rankContext", "revision") else "BEGIN IMMEDIATE")
+            reads = ("cardTiers", "cardAppearance", "tierSettings", "cardSamples", "rankContext", "revision")
+            self.db.execute("BEGIN" if a.get("op") in reads else "BEGIN IMMEDIATE")
             result = self.dispatch(a, check=bool(conn))
         if not isinstance(result, PlacementCheck):
             return result
@@ -424,14 +450,20 @@ class Store:
             return self.dispatch(a, changes=changes)
 
     def dispatch(self, a, *, check=False, changes=None):
+        if a["op"] in ("cardAppearance", "saveCardAppearance", "tierSettings", "saveTierSettings"):
+            from appearance import editor
+            return editor(self, a)
         kind, op = a["kind"], a["op"]
         need(isinstance(kind, str) and kind in SORTS, "Unknown board.")
         if op == "cardTiers":
-            return self.card_tiers(kind, a.get("ids"))
+            return self.card_tiers(kind, a.get("ids"), a.get("appearance") is True)
+        if op == "cardSamples":
+            from appearance import samples
+            return samples(self, kind)
         if op == "setTier":
             return self.set_tier(kind, a)
         if op == "rankContext":
-            return self.rank_context(kind, item(a["item"]), a.get("includeLists", False))
+            return self.rank_context(kind, item(a["item"]), a.get("includeLists", False), a.get("preview", False))
         if op == "library" and a.get("snapshot") and a.get("view") == "all":
             lib = self.library(a, kind)
             lib["snapshot"] = self.snapshot(kind, lib["orders"].get("all", ""))
@@ -439,26 +471,32 @@ class Store:
         if op in ("library", "saveView", "deleteView", "saveFolder", "deleteFolder", "moveView", "moveItems", "renameView"):
             return self.library(a, kind)
         view = a.get("view", "all")
+        guided = op == "placeAt" or (op == "move" and a.get("guided"))
         if view not in ("all", "draft"):
-            if op == "open" and a.get("fromRank"):
-                # Another tab may have edited the saved search while Stash
-                # matched it. Don't reconcile its hand against an obsolete pool.
+            if guided or (op == "open" and a.get("fromRank")):
+                # Editing a saved search in another tab doesn't bump the board
+                # revision. Check its filters before using that comparison pool.
                 saved = self.one("SELECT filters FROM views WHERE kind=? AND id=?", kind, view)
-                if not saved or json.loads(saved["filters"]) != json.loads(a["signature"]):
+                if not saved or json.loads(saved["filters"]) != json.loads(a.get("signature", "null")):
+                    need(not guided, "The tier list changed. Reload before placing.")
                     return dict(staleView=True)
             else:
                 need(self.one("SELECT 1 FROM views WHERE kind=? AND id=?", kind, view), "Tier list was removed.")
+        if op == "placeAt":
+            return self.set_tier(kind, a)
         if op == "revision":
             return dict(self.one("SELECT rev FROM boards WHERE kind=?", kind))
         board = self.one("SELECT * FROM boards WHERE kind=?", kind)
         rev, tiers, history = board["rev"], json.loads(board["tiers"]), json.loads(board["history"])
         draw = op in ("open", "next", "sort", "unskip")
-        columns = "*" if draw else "generation,hand,deferred"
+        columns = "*" if draw else "generation,hand,deferred" + (",signature" if guided else "")
         session = self.one(f"SELECT {columns} FROM sessions WHERE kind=? AND view=?", kind, view)
         generation = session["generation"] if session else 0
         if op != "open" or a.get("resume"):
             need(session and rev == a.get("rev") and generation == a.get("generation"),
                  "This board changed in another tab. Reload before continuing.")
+        if guided:
+            need(session["signature"] == a.get("signature"), "The tier list changed. Reload before placing.")
         hand = json.loads(session["hand"]) if session else []
         deferred = json.loads(session["deferred"]) if session else []
         move = None
@@ -575,6 +613,11 @@ class Store:
                 hand.insert(0, key)
         elif op == "configure":
             tiers = self.configure(kind, tiers, a)
+            markers = ",".join("?" for _ in tiers)
+            removed = self.query(f"DELETE FROM card_labels WHERE kind=? AND tier NOT IN ({markers})",
+                                 kind, *(t["id"] for t in tiers))
+            if removed.rowcount:
+                self.query("UPDATE card_appearance SET rev=rev+1")
             history = []
         else:
             raise ValueError("Unknown Tier Maker operation.")
@@ -614,6 +657,9 @@ def run(fragment):
             _instance = Store(ROOT / "data/tier-maker.sqlite3")
     args = fragment["args"]
     result = _instance.request(args, fragment.get("server_connection"))
+    if args["op"] == "cardTiers" and "prefix" in result:
+        from appearance import verify_ranks
+        verify_ranks(result, args["kind"], fragment.get("server_connection"))
     if args["op"] == "rankContext" and args.get("verify") and result["ids"]:
         from rank_snapshot import verified_context
         # Never hold the board lock or its transaction while waiting for Stash.

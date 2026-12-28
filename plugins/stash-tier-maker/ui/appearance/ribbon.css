@@ -1,0 +1,172 @@
+.rating-banner[data-tm-replaced] {
+  display: none !important;
+}
+
+.studio-card .thumbnail-section:has(> .tm-ribbon-layer) {
+  position: relative;
+}
+
+.tm-ribbon-layer {
+  position: absolute;
+  inset: 0;
+  display: block;
+  overflow: hidden;
+  pointer-events: none;
+  container-type: size;
+  z-index: 1;
+  --tm-x: 1;
+  --tm-y: 1;
+}
+.tm-ribbon-layer[data-corner$='r'] {
+  --tm-x: -1;
+}
+.tm-ribbon-layer[data-corner^='b'] {
+  --tm-y: -1;
+}
+.scene-card-link > .tm-ribbon-layer {
+  bottom: 5px;
+}
+.tm-ribbon {
+  --u: min(1cqw, 1.77cqh);
+  --tm-spacing: calc((0.6 + 17 * var(--tm-inset)) * var(--u));
+  --tm-thickness: max(calc(8.7 * var(--tm-size)), calc(5 * var(--tm-text) + 1.5));
+  --tm-height: calc(var(--tm-thickness) * var(--u));
+  --tm-sin: max(0.01, sin(var(--tm-angle)), sin(-1 * var(--tm-angle)));
+  /* Fit the text between the thumbnail edges even at the steepest angle.
+     Give the score and rank priority when the label needs an ellipsis. */
+  --tm-available: calc(99cqh - var(--tm-height) * cos(var(--tm-angle)));
+  --tm-offset: min(var(--tm-spacing), max(0px, var(--tm-available) - 48 * var(--u) * var(--tm-sin)));
+  position: absolute;
+  top: var(--tm-offset);
+  left: var(--tm-spacing);
+  display: flex;
+  width: max-content;
+  max-width: calc((var(--tm-available) - var(--tm-offset)) / var(--tm-sin));
+  white-space: nowrap;
+  font: inherit;
+  font-weight: 750;
+  font-size: calc(4.35 * var(--tm-text) * var(--u));
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  text-shadow: none;
+  letter-spacing: normal;
+  filter: drop-shadow(0 1px 2px #07152555);
+  /* Project half the content width and height onto the two edges. The
+     second rotation turns the text back along the diagonal. No DOM reads. */
+  transform: translate(calc(-50% * var(--tm-x)), calc(-50% * var(--tm-y))) rotate(var(--tm-angle))
+    translateX(calc(50% * var(--tm-x))) rotate(calc(-2 * var(--tm-angle))) translateY(calc(50% * var(--tm-y)));
+}
+.tm-ribbon-layer[data-corner$='r'] > .tm-ribbon {
+  left: auto;
+  right: var(--tm-spacing);
+}
+.tm-ribbon-layer[data-corner^='b'] > .tm-ribbon {
+  top: auto;
+  bottom: var(--tm-offset);
+}
+.tm-ribbon > span {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-inline: calc(1.7 * var(--u));
+  height: calc(var(--tm-thickness) * var(--u));
+  background: var(--tm-fill);
+}
+.tm-band-name {
+  min-width: 0;
+  --tm-fill: var(--tm-color);
+  color: var(--tm-ink);
+}
+.tm-band-name > span {
+  max-width: calc(var(--tm-label-max) * var(--u));
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tm-band-numbers {
+  flex: none;
+  --tm-fill: #192937;
+  color: white;
+  font-size: calc(3.85 * var(--tm-text) * var(--u));
+  gap: calc(2 * var(--u));
+}
+.tm-band-score {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25em;
+}
+.tm-band-score svg {
+  width: 0.9em;
+  height: 0.9em;
+  fill: #ffcf5c;
+}
+.tm-band-numbers > span + span {
+  padding-left: calc(2 * var(--u));
+  border-left: 1px solid #fff6;
+}
+.tm-two-bands {
+  --tm-height: calc((var(--tm-name-height) + var(--tm-score-height)) * var(--u));
+  --tm-name-height: max(7.15 * var(--tm-size), 4.35 * var(--tm-text) + 1.2);
+  --tm-score-height: max(5.95 * var(--tm-size), 3.8 * var(--tm-text) + 1.15);
+  --tm-offset: min(var(--tm-spacing), max(0px, var(--tm-available) - 36 * var(--u) * var(--tm-sin)));
+  flex-direction: column-reverse;
+  min-width: calc(25 * var(--u));
+}
+.tm-two-bands > .tm-band-name {
+  height: calc(var(--tm-name-height) * var(--u));
+}
+.tm-two-bands > .tm-band-numbers {
+  height: calc(var(--tm-score-height) * var(--u));
+}
+.tm-ribbon:not(.tm-ribbon-flag) > :only-child {
+  min-width: calc(26 * var(--u));
+}
+/* Extend only the ends of each band. The corner remains transparent. */
+.tm-ribbon:not(.tm-ribbon-flag) > :first-child::before,
+.tm-ribbon:not(.tm-ribbon-flag) > :last-child::after,
+.tm-two-bands > span::before,
+.tm-two-bands > span::after {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  width: 120cqw;
+  background: var(--tm-fill);
+}
+.tm-ribbon > span::before {
+  right: calc(100% - 1px);
+}
+.tm-ribbon > span::after {
+  left: calc(100% - 1px);
+}
+.tm-ribbon-flag {
+  --tm-available: calc(99cqh - var(--tm-height));
+  --tm-spacing: calc((3 + 18 * var(--tm-inset)) * var(--u));
+  --notch: calc(2.3 * var(--u));
+  transform-origin: left center;
+  transform: rotate(var(--tm-angle));
+  left: calc(-3 * var(--u));
+  clip-path: polygon(0 0, 100% 0, calc(100% - var(--notch)) 50%, 100% 100%, 0 100%);
+}
+/* Three units extend past the image edge. Match the remaining inset to
+   the padding on the other side of the tier name. */
+.tm-ribbon-flag > :first-child {
+  padding-left: calc(4.7 * var(--u));
+}
+.tm-ribbon-flag > :last-child {
+  padding-right: calc(1.7 * var(--u) + var(--notch));
+}
+.tm-ribbon-layer[data-corner$='r'] > .tm-ribbon-flag {
+  right: calc(-3 * var(--u));
+  flex-direction: row-reverse;
+  transform-origin: right center;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, var(--notch) 50%);
+}
+.tm-ribbon-layer[data-corner$='r'] > .tm-ribbon-flag > :first-child {
+  padding-inline: calc(1.7 * var(--u)) calc(4.7 * var(--u));
+}
+.tm-ribbon-layer[data-corner$='r'] > .tm-ribbon-flag > :last-child {
+  padding-left: calc(1.7 * var(--u) + var(--notch));
+}
+.tm-ribbon-layer[data-corner$='r'] > .tm-ribbon-flag > :last-child:not(:only-child) {
+  padding-right: calc(1.7 * var(--u));
+}

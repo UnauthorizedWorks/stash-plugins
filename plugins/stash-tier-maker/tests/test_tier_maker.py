@@ -75,6 +75,10 @@ class BoardTest(unittest.TestCase):
                 result = self.call('rankContext', kind=kind, item=key, includeLists=True)
                 self.assertEqual(result['ids'], [])
                 self.assertNotIn('views', result)
+            for key, order in [('4', ['1', '2', '3', '4']), ('2', ['1', '3', '2'])]:
+                preview = self.call('rankContext', item=key, includeLists=True, preview=True)
+                self.assertEqual(preview['ids'], order)
+                self.assertEqual([v['id'] for v in preview['views']], [saved])
             with self.assertRaisesRegex(ValueError, 'Invalid library ID'):
                 self.call('rankContext', item='123x')
         finally:
@@ -171,6 +175,69 @@ class BoardTest(unittest.TestCase):
             self.call('undo')
             self.assertEqual(self.store.ordered(kind, 'A'), ['3', '1', '2'])
             self.assertEqual(self.call('undo')['hand'], ['2'])
+
+    def test_guided_details_insert_and_reorder_without_a_candidate_session(self):
+        for kind in ('scenes', 'performers', 'studios'):
+            self.kind = kind
+            for rev, key in enumerate([1, 2, 3]):
+                self.call('setTier', rev=rev, item=key, tier='B')
+            place = self.call('placeAt', rev=3, item=4, tier='B', anchor='2')
+            self.assertEqual(place, dict(rev=4, tier='B', index=1, count=4))
+            self.assertEqual(self.store.ordered(kind, 'B'), ['1', '4', '2', '3'])
+            self.assertEqual(self.call('placeAt', rev=4, item=4, tier='B', anchor='2'),
+                             dict(rev=4, tier='B'))
+            self.assertEqual(self.call('placeAt', rev=4, item=1, tier='B', anchor=None),
+                             dict(rev=5, tier='B', index=3, count=4))
+            self.assertEqual(self.store.ordered(kind, 'B'), ['4', '2', '3', '1'])
+            self.assertIsNone(self.store.one('SELECT 1 FROM sessions WHERE kind=?', kind))
+            self.open(range(1, 5), kind=kind)
+            self.call('undo')
+            self.assertEqual(self.store.ordered(kind, 'B'), ['1', '4', '2', '3'])
+            self.call('undo')
+            self.assertEqual(self.store.ordered(kind, 'B'), ['1', '2', '3'])
+
+    def test_guided_detail_rejects_stale_or_invalid_destinations_without_losing_the_item(self):
+        self.call('setTier', item=1, rev=0, tier='A')
+        self.call('setTier', item=2, rev=1, tier='B')
+        before = list(self.store.db.iterdump())
+        for rev, anchor in [(1, '2'), (2, '1'), (2, '3'), (2, '')]:
+            with self.assertRaises(ValueError):
+                self.call('placeAt', rev=rev, item=1, tier='B', anchor=anchor)
+        with self.assertRaises(ValueError):
+            self.call('placeAt', rev=2, item=1, tier='B')
+        self.assertEqual(list(self.store.db.iterdump()), before)
+
+    def test_guided_detail_checks_the_selected_list_without_opening_its_board(self):
+        self.call('setTier', item=1, rev=0, tier='A')
+        saved = self.call('saveView', name='Selection', filters={'q': 'Sea'})['id']
+        move = dict(view=saved, signature='{"q":"Sea"}', item=2, tier='A', anchor='1', rev=1)
+        self.call('saveView', id=saved, name='Selection', filters={'q': 'Air'})
+        with self.assertRaisesRegex(ValueError, 'tier list changed'):
+            self.call('placeAt', **move)
+        self.assertEqual(self.store.ordered(self.kind, 'A'), ['1'])
+        self.call('saveView', id=saved, name='Renamed', filters={'q': 'Sea'})
+        self.assertEqual(self.call('placeAt', **move), dict(rev=2, tier='A', index=0, count=2))
+        self.assertIsNone(self.store.one('SELECT 1 FROM sessions'))
+        self.call('deleteView', id=saved)
+        with self.assertRaisesRegex(ValueError, 'tier list changed'):
+            self.call('placeAt', **dict(move, rev=2, item=3))
+        self.assertEqual(self.store.ordered(self.kind, 'A'), ['2', '1'])
+
+    def test_guided_board_uses_the_original_filter_batch_and_revision(self):
+        saved = self.call('saveView', name='Selection', filters={'q': 'Sea'})['id']
+        signature = '{"q":"Sea"}'
+        start = self.open([1, 2, 3], view=saved, signature=signature)
+        move = dict(item=1, tier='A', anchor=None, guided=True, signature=signature)
+        with self.assertRaisesRegex(ValueError, 'board changed'):
+            self.call('move', **move, generation=start['generation']-1)
+        self.call('saveView', name='Selection', id=saved, filters={'q': 'Air'})
+        with self.assertRaisesRegex(ValueError, 'tier list changed'):
+            self.call('move', **move)
+        self.assertEqual(self.store.ordered(self.kind, 'A'), [])
+        self.call('saveView', name='Selection', id=saved, filters={'q': 'Sea'})
+        result = self.call('move', **move)
+        self.assertNotIn('1', result['hand'])
+        self.assertIn('1', self.call('undo')['hand'])
 
     def test_detail_placement_respects_the_current_hand_and_skipped_cards_on_reopen(self):
         ids = range(1, 51)

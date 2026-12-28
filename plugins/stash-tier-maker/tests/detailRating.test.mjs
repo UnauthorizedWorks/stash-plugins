@@ -92,3 +92,65 @@ test('an unconfirmed score leaves the new tier in place and never retries the mu
   assert.match(warning, /Review ratings/);
   assert.equal(writes.length, 1);
 });
+
+test('guided detail moves rate only the confirmed position, including same-tier changes', async () => {
+  const { placeFromDetail } = app(async (_, { body }) => {
+    const { variables: v } = JSON.parse(body);
+    let data;
+    if (v.args?.op === 'placeAt') {
+      assert.deepEqual(v.args, {
+        op: 'placeAt',
+        kind: 'scenes',
+        item: '22',
+        rev: 6,
+        tier: 'best',
+        anchor: '4',
+      });
+      data = { runPluginOperation: { tier: 'best', rev: 7, index: 1, count: 8 } };
+    } else if (v.args) data = { runPluginOperation: { rev: 7 } };
+    else if (v.ids) data = { findScenes: { scenes: [{ id: '22', rating100: current }] } };
+    else {
+      assert.deepEqual(v.input, [{ id: '22', rating100: 99 }]);
+      current = v.input[0].rating100;
+      data = {};
+    }
+    return { ok: true, json: async () => ({ data }) };
+  });
+  let current = 63;
+  const result = await placeFromDetail(
+    { kind: 'scenes', item: '22', rating100: current },
+    placement,
+    'best',
+    '4',
+  );
+  assert.equal(result.value, 99);
+  assert.equal(current, 99);
+});
+
+test('a scoped placement sends the original filter and stops before rating if the list changed', async () => {
+  const calls = [];
+  const { placeFromDetail } = app(async (_, { body }) => {
+    calls.push(JSON.parse(body).variables);
+    throw Error('The tier list changed.');
+  });
+  const selected = { id: 'saved', filters: { studios: [{ id: '7' }], rating: 'no' } };
+  await assert.rejects(
+    placeFromDetail({ kind: 'scenes', item: '22', rating100: null }, placement, 'best', '4', selected),
+    /tier list changed/,
+  );
+  assert.deepEqual(
+    calls.map((call) => call.args),
+    [
+      {
+        op: 'placeAt',
+        kind: 'scenes',
+        item: '22',
+        rev: 6,
+        tier: 'best',
+        anchor: '4',
+        view: 'saved',
+        signature: '{"rating":"no","studios":[{"id":"7"}]}',
+      },
+    ],
+  );
+});

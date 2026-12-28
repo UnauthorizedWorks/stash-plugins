@@ -1,6 +1,7 @@
 import { createElement } from '../stash';
 import { LibraryButton, libraryIcon } from './controls';
 import { Breadcrumbs } from './Breadcrumbs';
+import { panelId } from './GroupTabs';
 import { LibraryArt } from './LibraryArt';
 import { listNoun } from './labels';
 import { isFolded } from './settings';
@@ -70,6 +71,7 @@ export function LibrarySection({
   );
   const row = ({ x, depth, via }: Rows[number]) => {
     const canMove = !g.trackers && !x.special && !via;
+    const canEdit = canMove || (g.trackers && c.deleteEntry && !x.special && !via);
     const dir = !!x.directory,
       open = dir && !isFolded(x, b.folded);
     const n = dir ? index.children.get(x.id)?.length || 0 : 0;
@@ -77,7 +79,14 @@ export function LibrarySection({
     const currentPath = search ? [g.label, ...index.trail(x.parent).map((p: any) => p.name)].join(' / ') : '';
     const subtitle =
       currentPath || (dir ? (tree ? String(n) : n + (n === 1 ? ' item' : ' items')) : x.detail);
-    const edit = () => b.promptFor('actions', g.id, x);
+    const edit = (e: React.MouseEvent<HTMLElement> | React.KeyboardEvent<HTMLElement>, pointer = false) => {
+      if (b.locked) return;
+      const anchor = e.currentTarget.closest('.lb-entry').querySelector(pointer ? '.lb-open' : '.lb-more');
+      const point =
+        pointer && 'clientX' in e && (e.clientX || e.clientY) ? { x: e.clientX, y: e.clientY } : undefined;
+      b.setFailure('');
+      b.show({ action: 'menu', item: x, group: g.id, anchor, point });
+    };
     const over =
       dir && canMove
         ? b.drop(g.id, x.id, () => {
@@ -98,10 +107,10 @@ export function LibrarySection({
         }
         style={tree ? { paddingInlineStart: Math.min(depth * 16, side ? 72 : 200) + 'px' } : undefined}
         onContextMenu={
-          canMove
+          canEdit
             ? (e: any) => {
                 e.preventDefault();
-                edit();
+                edit(e, true);
               }
             : undefined
         }
@@ -123,6 +132,16 @@ export function LibrarySection({
           aria-current={active ? 'page' : undefined}
           aria-pressed={canMove ? selectedHere : undefined}
           draggable={canMove && !b.locked}
+          onKeyDown={
+            canEdit
+              ? (e) => {
+                  if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+                    e.preventDefault();
+                    edit(e, true);
+                  }
+                }
+              : undefined
+          }
           onClick={(e) => b.choose(e, x, order, canMove, via)}
           onDragStart={canMove ? (e: any) => b.startDrag(e, x) : undefined}
           onDragEnd={b.finishDrag}
@@ -140,13 +159,14 @@ export function LibrarySection({
             {x.meter}
           </span>
         </button>
-        {canMove && (
+        {canEdit && (
           <LibraryButton
             title={'Actions for ' + x.name}
             glyph="more"
             className="lb-btn lb-more"
             disabled={b.locked}
-            onClick={edit}
+            aria-haspopup="menu"
+            onClick={(e) => edit(e)}
           />
         )}
       </div>
@@ -163,6 +183,7 @@ export function LibrarySection({
     <section
       className="lb-group"
       aria-label={g.label}
+      {...(c.groupTab ? { role: 'tabpanel', id: panelId(side) } : {})}
       {...(preview
         ? {
             onDragOver: background('onDragOver'),
@@ -172,18 +193,20 @@ export function LibrarySection({
         : {})}
     >
       <div className="lb-heading" {...(!g.trackers ? b.drop(g.id) : {})}>
-        {!side && libraryIcon(g.glyph)}
-        <button
-          type="button"
-          onClick={() => {
-            setQuery('');
-            b.visit(g.id, '');
-          }}
-        >
-          {g.label}
-        </button>
-        <span className="lb-rule" />
-        {!side && fixed}
+        {!c.groupTab && !side && libraryIcon(g.glyph)}
+        {!c.groupTab && (
+          <button
+            type="button"
+            onClick={() => {
+              setQuery('');
+              b.visit(g.id, '');
+            }}
+          >
+            {g.label}
+          </button>
+        )}
+        {!c.groupTab && <span className="lb-rule" />}
+        {(!side || c.groupTab) && fixed}
         {g.createView && (
           <LibraryButton
             title={listNoun === 'view' ? 'Add view' : 'New ' + g.glyph + ' tier list'}
@@ -194,7 +217,7 @@ export function LibrarySection({
         )}
         {writable && addFolder(g, folder)}
       </div>
-      {side && fixed}
+      {side && !c.groupTab && fixed}
       {folder && (!tree || !side) && !search ? <Breadcrumbs browser={b} group={g} id={folder} /> : null}
       {rows.length ? (
         <div className={tree ? 'lb-tree' : 'lb-grid lb-covers'}>{rows.map(row)}</div>

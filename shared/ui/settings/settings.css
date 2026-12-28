@@ -1,0 +1,79 @@
+.uw-settings {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  color: var(--uw-text);
+  container: uw-settings / inline-size;
+}
+.uw-settings > header,
+.uw-settings > nav,
+.uw-settings > footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  background: var(--uw-panel);
+}
+.uw-settings > header {
+  padding: 10px 16px 6px;
+  gap: 5px;
+}
+.uw-settings .uw-settings-back svg {
+  transform: rotate(180deg);
+}
+.uw-settings > header h1 {
+  font-size: 20px;
+  font-weight: 650;
+  line-height: 1.25;
+  outline: none;
+  margin: 0;
+}
+.uw-settings > nav {
+  padding-inline: 20px;
+  gap: 20px;
+  border-bottom: 1px solid var(--uw-line);
+  overflow-x: auto;
+}
+.uw-settings > nav button {
+  background: transparent;
+  white-space: nowrap;
+  color: var(--uw-muted);
+  font: inherit;
+  font-weight: 550;
+  padding: 9px 3px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+}
+.uw-settings > nav button:hover,
+.uw-settings > nav button[aria-current] {
+  color: var(--uw-accent);
+  border-bottom-color: var(--uw-accent);
+}
+.uw-settings-content {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 22px 24px;
+}
+.uw-settings > footer {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 24px;
+  border-top: 1px solid var(--uw-line);
+}
+.uw-settings :is(input, select, button):focus-visible {
+  outline: 2px solid var(--uw-accent);
+  outline-offset: 1px;
+}
+@container uw-settings (max-width: 700px) {
+  .uw-settings > header,
+  .uw-settings > nav,
+  .uw-settings > footer {
+    padding-inline: 12px;
+  }
+  .uw-settings-content {
+    padding: 14px;
+  }
+}

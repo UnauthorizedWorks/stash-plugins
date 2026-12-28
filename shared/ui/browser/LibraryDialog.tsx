@@ -1,4 +1,5 @@
-import { createElement, Fragment, useEffect, useRef, useState } from '../stash';
+import { createElement, useEffect, useRef, useState } from '../stash';
+import { LibraryMenu } from './LibraryMenu';
 import { LibraryButton } from './controls';
 import { listNoun } from './labels';
 import { canFile, folderPaths, moveRoots } from './model';
@@ -18,6 +19,7 @@ function LibraryDialog({ browser: b }: { browser: LibraryBrowser }) {
     return () => el.close();
   }, []);
   const items = moveRoots(b.index, ids);
+  const tracker = b.config.groups.find((g) => g.id === group)?.trackers;
   const title =
     action === 'move'
       ? items.length === 1
@@ -27,10 +29,10 @@ function LibraryDialog({ browser: b }: { browser: LibraryBrowser }) {
         ? 'New folder'
         : action === 'remove'
           ? 'Remove “' + item.name + '”?'
-          : action === 'actions'
-            ? item.name
-            : item.directory
-              ? 'Rename folder'
+          : item.directory
+            ? 'Rename folder'
+            : tracker
+              ? 'Rename tracker'
               : 'Rename ' + listNoun;
   function close() {
     if (!b.working) {
@@ -43,7 +45,6 @@ function LibraryDialog({ browser: b }: { browser: LibraryBrowser }) {
     if (action === 'move') b.move(items, group, target);
     else b.mutate(action, group, { id: item?.id, folder: parent, name: name.trim() });
   };
-  const change = (next: string) => b.promptFor(next, group, item, next === 'create' ? item.id : '');
   const choices = action === 'move' ? folderPaths(b.index, group) : [];
   const root = b.config.groups.find((g) => g.id === group)?.label;
   return (
@@ -64,85 +65,61 @@ function LibraryDialog({ browser: b }: { browser: LibraryBrowser }) {
           <strong>{title}</strong>
           <LibraryButton title="Close" glyph="close" onClick={close} />
         </div>
-        {action === 'actions' ? (
-          <div className="lb-actions">
-            {item.directory && (
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => change('create')}>
-                New subfolder
-              </button>
-            )}
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => change('rename')}>
-              Rename
-            </button>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => change('move')}>
-              Move…
-            </button>
-            {item.directory && (
-              <button type="button" className="btn btn-outline-danger" onClick={() => change('remove')}>
-                Remove folder…
-              </button>
-            )}
-          </div>
+        {action === 'move' ? (
+          <label>
+            Destination
+            <select value={target} onChange={(e) => setTarget(e.target.value)}>
+              <option value="">{root + ' (top level)'}</option>
+              {choices.map(([id, path]) => (
+                <option key={id} value={id} disabled={!canFile(b.index, items, group, id)}>
+                  {path}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : action === 'remove' ? (
+          <p>
+            Move its contents to “{b.index.byId.get(item.parent)?.name || root}” and keep all subfolders
+            intact?
+          </p>
         ) : (
-          <>
-            {action === 'move' ? (
-              <label>
-                Destination
-                <select value={target} onChange={(e) => setTarget(e.target.value)}>
-                  <option value="">{root + ' (top level)'}</option>
-                  {choices.map(([id, path]) => (
-                    <option key={id} value={id} disabled={!canFile(b.index, items, group, id)}>
-                      {path}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ) : action === 'remove' ? (
-              <p>
-                Move its contents to “{b.index.byId.get(item.parent)?.name || root}” and keep all subfolders
-                intact?
-              </p>
-            ) : (
-              <label>
-                {action === 'create'
-                  ? [root, ...b.index.trail(parent).map((x) => x.name)].join(' / ')
-                  : 'Name'}
-                <input
-                  autoFocus
-                  required
-                  placeholder="Folder name"
-                  value={name}
-                  maxLength={120}
-                  onChange={(e) => setName(e.target.value)}
-                />
-              </label>
-            )}
-            {b.failure && <p role="alert">{b.failure}</p>}
-            <div className="lb-buttons">
-              <button type="button" className="btn btn-secondary btn-sm" disabled={b.working} onClick={close}>
-                Cancel
-              </button>
-              <button
-                className={'btn ' + (action === 'remove' ? 'btn-danger' : 'btn-primary')}
-                type="submit"
-                disabled={
-                  b.locked ||
-                  (action === 'move'
-                    ? !canFile(b.index, items, group, target)
-                    : action !== 'remove' && !name.trim())
-                }
-              >
-                {({ create: 'Create', move: 'Move', remove: 'Remove folder', rename: 'Save' } as any)[action]}
-              </button>
-            </div>
-          </>
+          <label>
+            {action === 'create' ? [root, ...b.index.trail(parent).map((x) => x.name)].join(' / ') : 'Name'}
+            <input
+              autoFocus
+              required
+              placeholder={action === 'create' ? 'Folder name' : undefined}
+              value={name}
+              maxLength={120}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </label>
         )}
+        {b.failure && <p role="alert">{b.failure}</p>}
+        <div className="lb-buttons">
+          <button type="button" className="btn btn-secondary btn-sm" disabled={b.working} onClick={close}>
+            Cancel
+          </button>
+          <button
+            className={'btn ' + (action === 'remove' ? 'btn-danger' : 'btn-primary')}
+            type="submit"
+            disabled={
+              b.locked ||
+              (action === 'move'
+                ? !canFile(b.index, items, group, target)
+                : action !== 'remove' && !name.trim())
+            }
+          >
+            {({ create: 'Create', move: 'Move', remove: 'Remove folder', rename: 'Save' } as any)[action]}
+          </button>
+        </div>
       </form>
     </dialog>
   );
 }
 
 export function LibraryDialogs({ browser: b }: { browser: LibraryBrowser }) {
+  if (b.dialog?.action === 'menu') return <LibraryMenu browser={b} />;
   if (b.dialog) return <LibraryDialog key={b.dialog.action} browser={b} />;
   return (
     b.failure && (

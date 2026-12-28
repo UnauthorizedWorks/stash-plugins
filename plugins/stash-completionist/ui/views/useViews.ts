@@ -200,7 +200,19 @@ export function useViews(collection: Collection, reviewRevision: number, addTrac
   const entries = useMemo(() => completionEntries(state, trackerId, viewId), [state, trackerId, viewId]);
   const atHome = !tracker && !wishlist;
   const title = wishlist ? 'Wishlisted' : proposedTitle || activeView?.name || tracker?.name;
+  function deleteEntry(item: { id: string; name: string; group: string }) {
+    const view = item.group === 'saved';
+    const message = view
+      ? 'Delete view “' + item.name + '”?'
+      : 'Remove tracker “' + item.name + '” and its views? Cached metadata and review choices are retained.';
+    if (busy || !confirm(message)) return;
+    return collection.act(async () => {
+      await rpc(view ? 'delete_view' : 'remove_tracker', { id: item.id, confirmed: true });
+      if (item.id === (view ? viewId : trackerId)) selectTracker('', undefined, true);
+    });
+  }
   const browser = useLibraryBrowser({
+    deleteEntry,
     title: 'Completionist',
     pageTitle: title,
     home: atHome,
@@ -227,6 +239,11 @@ export function useViews(collection: Collection, reviewRevision: number, addTrac
       else selectTracker(item.id);
     },
     async change(action, args) {
+      if (action === 'rename' && collectionGroups.some((group) => group.id === args.kind && group.trackers)) {
+        await rpc('rename_tracker', { id: args.id, name: args.name });
+        await refresh();
+        return;
+      }
       if (action === 'rename' && !entries.find((x) => x.id === args.id)?.directory)
         return renameView(args.id, args.name);
       const op = (
