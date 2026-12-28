@@ -109,27 +109,11 @@
   font-weight: 600;
   padding: 4px;
 }
-.sc-app .sc-recent > .form-control {
-  flex: 0 1 220px;
-}
-.sc-app .sc-recent .sc-sort-control {
-  margin-left: 0;
-  flex-basis: 186px;
-}
 .sc-catalog-link:hover {
   text-decoration: underline;
 }
 @container sc-content (max-width:600px) {
   .sc-refresh .btn span {
     display: none;
-  }
-}
-@container sc-content (max-width:420px) {
-  .sc-app .sc-recent {
-    flex-wrap: wrap;
-  }
-  .sc-app .sc-recent > .form-control,
-  .sc-app .sc-recent .sc-sort-control {
-    flex: 1 1 100%;
   }
 }

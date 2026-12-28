@@ -16,9 +16,8 @@ export function BackToTop({ mainRef }: { mainRef: React.RefObject<HTMLElement> }
   return (
     <button
       type="button"
-      className="sc-back-to-top"
+      className="btn btn-secondary btn-sm sc-back-to-top"
       style={{ visibility: visible ? 'visible' : 'hidden' }}
-      title="Back to top"
       aria-label="Back to top"
       onClick={() => {
         const main = mainRef.current;
@@ -26,7 +25,7 @@ export function BackToTop({ mainRef }: { mainRef: React.RefObject<HTMLElement> }
         main.focus({ preventScroll: true });
       }}
     >
-      {icon('top')}
+      {icon('top')} Back to top
     </button>
   );
 }

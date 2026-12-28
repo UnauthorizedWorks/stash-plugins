@@ -107,7 +107,7 @@
   flex: 0 1 178px;
   min-width: 135px;
 }
-.sc-app .sc-scene-toolbar .form-control,
+.sc-app .sc-sort-control .form-control,
 .sc-app .sc-group-search .form-control {
   display: block;
   min-width: 0;
@@ -121,7 +121,7 @@
   padding: 5px 8px;
   box-sizing: border-box;
 }
-.sc-scene-toolbar .sc-sort-direction {
+.sc-app .sc-sort-control .sc-sort-direction {
   padding: 4px 6px;
   flex: none;
   border-radius: 0 6px 6px 0;
@@ -181,4 +181,25 @@
 }
 .sc-list-controls .sc-status-toggles {
   flex-shrink: 0;
+}
+
+.sc-status-unreleased {
+  --status-color: var(--uw-accent);
+  margin-left: 4px;
+}
+.sc-list-controls > .sc-sort-control {
+  flex: none;
+  width: 164px;
+}
+/* The feed shares one row for grouping and sorting. Keep the sort at the end if it wraps. */
+@container sc-content (max-width: 1180px) {
+  .sc-list-controls > .sc-sort-control {
+    margin-inline-start: auto;
+  }
+  .sc-group-tools:has(+ .sc-sort-control):has(.sc-group-search) .sc-group-options .vf-btn {
+    width: 36px;
+    font-size: 0;
+    padding: 5px;
+    gap: 0;
+  }
 }

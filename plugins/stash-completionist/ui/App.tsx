@@ -105,7 +105,7 @@ export function App() {
               disabled={browser.locked || state.quiesced}
               onClick={() => setAdd('choose')}
             >
-              {libraryIcon('plus', 17)}Add to library
+              {libraryIcon('plus', 17)}Create
             </button>
             <button
               type="button"

@@ -24,9 +24,11 @@ const reviewLabels = {
 export function StatusToggles({
   statuses,
   toggleStatus,
+  unreleased,
 }: {
   statuses: string[];
   toggleStatus: (status: string) => void;
+  unreleased?: { shown: boolean; toggle: () => void };
 }) {
   return (
     <div className="sc-status-toggles" role="group" aria-label="Scene statuses">
@@ -43,6 +45,20 @@ export function StatusToggles({
           {icon(statusIcons[status])}
         </button>
       ))}
+      {unreleased && (
+        <button
+          type="button"
+          className={'btn sc-status-toggle sc-status-unreleased' + (unreleased.shown ? ' is-active' : '')}
+          aria-label="Show unreleased scenes"
+          aria-pressed={unreleased.shown}
+          title={
+            unreleased.shown ? 'Hide unreleased and undated scenes' : 'Show unreleased and undated scenes'
+          }
+          onClick={unreleased.toggle}
+        >
+          {libraryIcon('calendar', 18)}
+        </button>
+      )}
     </div>
   );
 }
@@ -51,10 +67,12 @@ export function SceneListControls({
   collection,
   scenes,
   views,
+  feedSort,
 }: {
   collection: Collection;
   scenes: Scenes;
   views: Views;
+  feedSort?: React.ReactNode;
 }) {
   const { wishlist, busy, filters, setFilters, selected, setSelected, grouping, changeGrouping } = collection;
   const { result, folds, review, sceneKey } = scenes;
@@ -102,7 +120,21 @@ export function SceneListControls({
     <div className="sc-list-controls" ref={controls}>
       {views.browser.expand}
       {selected.length === 0 && !wishlist && (
-        <StatusToggles statuses={statuses} toggleStatus={toggleStatus} />
+        <StatusToggles
+          statuses={statuses}
+          toggleStatus={toggleStatus}
+          unreleased={
+            collection.recent
+              ? {
+                  shown: filters.releases === 'all',
+                  toggle: () => {
+                    setFilters({ ...filters, releases: filters.releases === 'all' ? 'released' : 'all' });
+                    setSelected([]);
+                  },
+                }
+              : undefined
+          }
+        />
       )}
       {selected.length > 0 && (
         <div className="sc-toolbar sc-bulk">
@@ -202,6 +234,7 @@ export function SceneListControls({
         )}
         {grouping && <GroupSearch key={grouping.kind} grouping={grouping} changeGrouping={changeGrouping} />}
       </div>
+      {feedSort}
     </div>
   );
 }

@@ -11,13 +11,13 @@ type Props = {
 
 export function AddDialog({ close, addTracker, addView, hasTrackers }: Props) {
   return (
-    <FilterDialog title="Add to library" compact close={close}>
+    <FilterDialog title="Create" compact close={close}>
       <div className="vf-body sc-add-choices">
         <button type="button" className="vf-btn" onClick={addTracker}>
           {libraryIcon('scene', 22)}
           <span>
             <strong>Tracker</strong>
-            Follow a performer or studio. Completionist imports their catalog and checks for new scenes.
+            Follow all scenes from a performer or studio.
           </span>
           {libraryIcon('right')}
         </button>
@@ -26,8 +26,8 @@ export function AddDialog({ close, addTracker, addView, hasTrackers }: Props) {
           <span>
             <strong>View</strong>
             {hasTrackers
-              ? 'Save a filtered list from one tracker. It updates as the tracker changes.'
-              : 'Add a tracker first, then save a filtered list of its scenes.'}
+              ? 'Filter a tracker to get a more specific list of scenes.'
+              : 'Create a tracker first, then filter its scenes.'}
           </span>
           {libraryIcon('right')}
         </button>

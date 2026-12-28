@@ -1,7 +1,7 @@
 import { type FilterRule } from '@shared/filters';
 
 type Filters = {
-  releases?: string;
+  releases?: 'released' | 'all';
   rules?: FilterRule[];
   performer_exclude?: string[];
   studio_exclude?: string[];
@@ -19,7 +19,7 @@ type Filters = {
 };
 
 export const emptyFilters = (tracker = ''): Filters => ({
-  ...(tracker === '@recent' ? { statuses: ['unreviewed', 'wishlisted'], releases: '30' } : {}),
+  ...(tracker === '@recent' ? { statuses: ['unreviewed', 'wishlisted'], releases: 'released' } : {}),
   performer: [],
   studio: [],
   tag: [],

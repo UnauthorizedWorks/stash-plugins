@@ -272,7 +272,7 @@ test('sidebar wishlist opens a global browse without tracker-only actions',async
   assert.equal(app.calls[0].args.include_facets,false);
 });
 
-test('New from Trackers starts with 30 days of missing releases and reviews source-qualified IDs',async()=>{
+test('New from Trackers starts with all missing releases and includes unreleased scenes on demand',async()=>{
   const app=interactiveApp();
   const b=app.browser();
   b.open(b.index.byId.get('@recent'));
@@ -280,7 +280,7 @@ test('New from Trackers starts with 30 days of missing releases and reviews sour
   assert.ok(app.find(tree,n=>n.type==='h1'&&n.children[0]==='New from Trackers'));
   app.browseEffect();
   assert.equal(app.calls[0].args.tracker,'@recent');
-  assert.equal(app.calls[0].args.filters.releases,'30');
+  assert.equal(app.calls[0].args.filters.releases,'released');
   assert.deepEqual(app.calls[0].args.filters.statuses,['unreviewed','wishlisted']);
   assert.equal(app.calls[0].args.sort,'date');
   const scene={id:'s',source:'source',available:false,preference:'unreviewed',local_ids:[],metadata:{},title:'Demo'};
@@ -289,11 +289,21 @@ test('New from Trackers starts with 30 days of missing releases and reviews sour
   app.cardControl('Wishlist').onClick();
   await flush();
   assert.deepEqual(app.calls[1].args.items,[{source:'source',id:'s'}]);
-  app.find(tree,n=>n.props?.['aria-label']==='Date range').props.onChange({target:{value:'upcoming'}});
-  app.find(tree,n=>n.props?.['aria-label']==='Sort scenes by').props.onChange({target:{value:'created'}});
-  app.render();app.browseEffect();
-  assert.equal(app.calls[2].args.filters.releases,'upcoming');
+  const toggle = () => app.find(app.render(),n=>n.props?.['aria-label']==='Show unreleased scenes').props;
+  assert.equal(app.find(tree,n=>n.props?.['aria-label']==='Date range'),undefined);
+  assert.equal(toggle()['aria-pressed'],false);
+  toggle().onClick();
+  const select=app.find(app.render(),n=>n.props?.['aria-label']==='Sort scenes by');
+  assert.deepEqual(Array.from(select.children,n=>n.props.value),['date','created']);
+  select.props.onChange({target:{value:'created'}});
+  assert.equal(toggle()['aria-pressed'],true);
+  app.browseEffect();
+  assert.equal(app.calls[2].args.filters.releases,'all');
   assert.equal(app.calls[2].args.sort,'created');
+  toggle().onClick();
+  app.render();app.browseEffect();
+  assert.equal(app.calls[3].args.filters.releases,'released');
+  assert.equal(app.calls[3].args.sort,'created');
 });
 
 test('Explore is reachable without trackers and never browses a fake tracker',async()=>{
@@ -1060,6 +1070,8 @@ test('Back to top returns focus to the scene pane without reloading scenes or ch
   const action = button();
   assert.equal(action.props.style.visibility, 'visible');
   assert.equal(action.props['aria-label'], 'Back to top');
+  assert.ok(action.children.some(text => String(text).trim() === 'Back to top'));
+  assert.ok(action.props.className.includes('btn-secondary'));
   action.props.onClick();
   assert.equal(pane.scrollTop, 0);
   assert.equal(focused, true);
@@ -1635,9 +1647,9 @@ test('opening a Completed link preserves its breadcrumb and uses the real parent
   assert.equal(app.calls[0].args.folder,'real');
 });
 
-test('Add to library offers both paths and choosing View opens the tracker picker',()=>{
+test('Create offers both paths and choosing View opens the tracker picker',()=>{
   const app=interactiveApp();
-  const add=()=>app.find(app.render(),n=>n.children?.includes('Add to library')).props.onClick();
+  const add=()=>app.find(app.render(),n=>n.children?.includes('Create')).props.onClick();
   const chooser=()=>app.find(app.render(),n=>n.type?.name==='AddDialog');
   add();
   assert.equal(chooser().props.hasTrackers,true);
