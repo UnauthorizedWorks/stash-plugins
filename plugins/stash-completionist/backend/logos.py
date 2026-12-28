@@ -10,7 +10,7 @@ import urllib.error
 import urllib.request
 import uuid
 
-from clients import HTTPFailure
+from clients import HTTPFailure, USER_AGENT
 from remote import box_for, pace
 from store import source_key
 
@@ -49,7 +49,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 def download(image_id):
     # No browser URLs, cookies or API keys on image downloads.
     request = urllib.request.Request('https://stashdb.org/images/' + image_id,
-                                     headers={'User-Agent': 'stash-completionist/0.2.0'})
+                                     headers={'User-Agent': USER_AGENT})
     try:
         with urllib.request.build_opener(NoRedirect).open(request, timeout=6) as response:
             kind = response.headers.get_content_type()

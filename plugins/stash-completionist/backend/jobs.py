@@ -8,7 +8,7 @@ import urllib.request
 import urllib.error
 import uuid
 from datetime import datetime, timedelta, timezone
-from clients import HTTPFailure
+from clients import HTTPFailure, USER_AGENT
 from profiles import missing_links
 from remote import box_for, configuration, pace, capabilities as schema, retry_seconds
 from refresh import updates
@@ -263,7 +263,7 @@ def download_thumbnail(store, scene):
     url = scene['image_url']
     if urlsplit(url).scheme not in ('http', 'https'):
         raise ValueError('Unsupported thumbnail URL')
-    request = urllib.request.Request(url, headers={'User-Agent': 'stash-completionist/0.1.0'})
+    request = urllib.request.Request(url, headers={'User-Agent': USER_AGENT})
     try:
         response = urllib.request.urlopen(request, timeout=15)
     except urllib.error.HTTPError as exc:

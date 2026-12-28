@@ -6,6 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend'))
 from main import dispatch
+from clients import USER_AGENT
 from store import Store
 from test_completionist import FakeStash, SOURCE, URL, scene
 
@@ -51,6 +52,12 @@ class MaintenanceTests(unittest.TestCase):
         self.assertEqual((data / 'whisparr.json').read_text(), 'private')
         self.call('restore', id=saved, confirmed=True)
         self.assertEqual(self.call('dashboard')['trackers'], [])
+
+    def test_diagnostics_and_requests_report_manifest_version(self):
+        manifest = Path(__file__).resolve().parents[1] / 'stash-completionist.yml'
+        version = next(line.split()[1] for line in manifest.read_text().splitlines() if line.startswith('version:'))
+        self.assertEqual(self.call('diagnostics')['version'], version)
+        self.assertEqual(USER_AGENT, 'stash-completionist/' + version)
 
     def test_restore_guard_and_diagnostics(self):
         ident = self.call('backup')['id']

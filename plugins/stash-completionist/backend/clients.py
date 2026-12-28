@@ -1,8 +1,23 @@
 """Small HTTP clients; all credentials remain in the worker process."""
 import json
+from pathlib import Path
+import re
 import urllib.error
 import urllib.request
 from store import endpoint
+
+
+def plugin_version():
+    manifest = Path(__file__).resolve().parents[1] / 'stash-completionist.yml'
+    if manifest.is_file():
+        match = re.search(r'^version: ([0-9.]+(?:-beta[.0-9]*)?)$', manifest.read_text(), re.MULTILINE)
+        if match:
+            return match.group(1)
+    return 'dev'
+
+
+VERSION = plugin_version()
+USER_AGENT = 'stash-completionist/' + VERSION
 
 
 class HTTPFailure(RuntimeError):
@@ -13,7 +28,7 @@ class HTTPFailure(RuntimeError):
 
 
 def graphql(url, query, variables=None, headers=None):
-    request = urllib.request.Request(url, data=json.dumps({'query': query, 'variables': variables or {}}).encode(), headers={'Content-Type': 'application/json', 'User-Agent': 'stash-completionist/0.1.0', **(headers or {})})
+    request = urllib.request.Request(url, data=json.dumps({'query': query, 'variables': variables or {}}).encode(), headers={'Content-Type': 'application/json', 'User-Agent': USER_AGENT, **(headers or {})})
     try:
         with urllib.request.urlopen(request, timeout=20) as response:
             body = json.load(response)

@@ -8,6 +8,7 @@ import sqlite3
 import tempfile
 import uuid
 
+from clients import VERSION
 from store import Store
 
 NAME = re.compile(r'[0-9]{8}T[0-9]{6}\.[0-9]{6}Z')
@@ -101,10 +102,7 @@ def restore(store, ident):
 def diagnostics(store, mode):
     # Allowlist aggregates only. Never include queries, names, IDs, paths, errors, URLs or credentials.
     import platform
-    manifest = store.root / 'stash-completionist.yml'
-    version = next((line.split(':',1)[1].strip() for line in manifest.read_text().splitlines()
-                    if line.startswith('version:')), '') if manifest.is_file() else ''
-    return dict(version=version if re.fullmatch(r'[0-9.]+(?:-beta[.0-9]*)?',version) else 'dev',
+    return dict(version=VERSION,
                 system=platform.system(), machine=platform.machine(), python=platform.python_version(),
                 sqlite=sqlite3.sqlite_version, schema=store.db.execute('PRAGMA user_version').fetchone()[0],
                 counts={table: store.one(f'SELECT COUNT(*) n FROM {table}')['n']
