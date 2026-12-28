@@ -7,7 +7,7 @@ import {
   type LibraryGroup,
   uniqueSubjects,
 } from '@shared/browser';
-import { feeds } from './navigation';
+import { feeds, recentTitle } from './navigation';
 import { icon } from '../icons';
 import { percentage } from '../Ratio';
 import { compactCompletion, completionCount, count } from '../scenes/CompletionBar';
@@ -78,23 +78,28 @@ export function completionEntries(state: any, trackerId: string, viewId: string)
   for (const t of state.trackers) add(t, t, false);
   for (const v of state.views) add(v, trackers.get(v.tracker), true);
   const links = entries.filter((x) => x.group === 'saved' && x.complete);
-  for (const [id, name] of Object.entries(feeds))
+  for (const [order, [id, name]] of Object.entries(feeds).entries())
     entries.push({
       id,
       name,
       group: 'explore',
       active: trackerId === id,
       special: {
-        icon: id === '@people' ? libraryIcon('performer') : icon(id === '@latest' ? 'clock' : 'trending'),
+        order,
+        icon: (
+          <span className="sc-feed-icon">
+            {id === '@people' ? libraryIcon('performer') : icon(id === '@latest' ? 'clock' : 'trending')}
+          </span>
+        ),
       },
     });
   entries.push(
     {
       id: '@recent',
-      name: 'Recent',
+      name: recentTitle,
       group: 'saved',
       active: trackerId === '@recent',
-      special: { icon: icon('clock') },
+      special: { icon: <span className="sc-feed-icon">{icon('clock')}</span> },
     },
     {
       id: completedFolder,

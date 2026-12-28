@@ -4,7 +4,7 @@ import { useNativeCard } from '@shared/cards';
 import { date } from '../activity/time';
 import { Refresh } from '../activity/Refresh';
 import { Details } from '../scenes/Details';
-import { safeUrl } from '../scenes/metadata';
+import { Performers } from './Performers';
 import { SceneCard } from '../scenes/SceneCard';
 import { Pagination } from './Pagination';
 import { StatusToggles } from '../scenes/SceneListControls';
@@ -13,51 +13,6 @@ import type { Views } from '../views/useViews';
 import { Track } from './Track';
 import { useExplore } from './useExplore';
 import './explore.css';
-
-function Performers({ explore }: { explore: ReturnType<typeof useExplore> }) {
-  const { data, openCatalog, setDetails } = explore;
-  const scenes = new Map<string, any>(data.scenes.map((s: any, i: number) => [s.id, { ...s, rank: i + 1 }]));
-  return (
-    <ol className="sc-performer-list">
-      {data.people.map((person: any, index: number) => (
-        <li key={person.id}>
-          <span className="sc-position">{index + 1}</span>
-          <button className="sc-catalog-link" type="button" onClick={() => openCatalog('performer', person)}>
-            {safeUrl(person.portrait) ? (
-              <img
-                className="sc-portrait"
-                loading="lazy"
-                src={person.portrait}
-                referrerPolicy="no-referrer"
-                alt=""
-              />
-            ) : (
-              <span className="sc-portrait" aria-hidden>
-                {person.name.slice(0, 1)}
-              </span>
-            )}
-            {person.name}
-          </button>
-          <details>
-            <summary>
-              {person.scenes.length} {person.scenes.length === 1 ? 'appearance' : 'appearances'}
-            </summary>
-            {person.scenes.map((id: string) => {
-              const scene = scenes.get(id);
-              return (
-                <button type="button" key={id} onClick={() => setDetails(scene)}>
-                  <span className="sc-position">#{scene.rank} </span>
-                  {scene.title}
-                  {scene.status !== 'unreviewed' && <small> · {scene.status}</small>}
-                </button>
-              );
-            })}
-          </details>
-        </li>
-      ))}
-    </ol>
-  );
-}
 
 export function Explorer({
   collection,
@@ -70,10 +25,11 @@ export function Explorer({
   main: React.RefObject<HTMLElement>;
   historyButton: React.ReactNode;
 }) {
-  const explore = useExplore(collection, main);
+  const explore = useExplore(collection, main, views.feedVisit);
   const { data, loading, location, source, sources, change, loaded, notice, error, details, setDetails } =
     explore;
-  const { page, size, subject, descendants, statuses } = location;
+  const { page, size, subject, appearances, descendants, statuses } = location;
+  const { person, scenes } = explore;
   const { browser, title } = views;
   const native = useNativeCard('SceneCard');
   const pager = {
@@ -83,7 +39,7 @@ export function Explorer({
     changeSize: (size: number) => change({ size, page: 1, top: 0 }),
     changePage: (page: number) => change({ page, top: 0 }),
   };
-  const visible = data?.scenes.filter((s: any) => statuses.includes(s.status)) || [];
+  const visible = scenes.filter((s: any) => statuses.includes(s.status));
   return (
     <>
       <header className="sc-header sc-explore-header">
@@ -91,16 +47,21 @@ export function Explorer({
         {browser.hidden && (
           <LibraryButton title="Library home" glyph="home" onClick={() => browser.navigate({})} />
         )}
-        {subject && (
+        {(subject || appearances) && (
           <button type="button" className="btn btn-secondary" onClick={() => window.history.back()}>
             ‹ Back
           </button>
         )}
         <div className="sc-heading">
-          <h1>{subject?.name || title}</h1>
+          <h1>{subject?.name || appearances?.name || title}</h1>
           <div className="sc-metadata">
             {sources.length === 1 && <span>{source.name}</span>}
-            {data?.people && <span>Based on {data.sample} trending scenes</span>}
+            {data?.people && (
+              <span>
+                {appearances ? 'Appearances in the top ' : 'Based on the top '}
+                {data.sample} trending scenes
+              </span>
+            )}
             {data && <span>{'Updated ' + date(data.fetched)}</span>}
             {!collection.state.library_synced && <span>Ownership unknown</span>}
           </div>
@@ -119,6 +80,15 @@ export function Explorer({
                 </option>
               ))}
             </select>
+          )}
+          {person && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => explore.openCatalog('performer', person)}
+            >
+              Full filmography
+            </button>
           )}
           {subject && source && (
             <Track
@@ -153,8 +123,8 @@ export function Explorer({
         </p>
       )}
       {data &&
-        (data.people ? (
-          <Performers explore={explore} />
+        (data.people && !appearances ? (
+          <Performers explore={explore} genders={views.genders} />
         ) : (
           <>
             <div className="sc-list-controls">
@@ -169,7 +139,13 @@ export function Explorer({
                   Include child studios
                 </label>
               )}
-              <Pagination {...pager} />
+              {appearances ? (
+                <strong className="sc-scene-count">
+                  {visible.length} {visible.length === 1 ? 'scene' : 'scenes'}
+                </strong>
+              ) : (
+                <Pagination {...pager} />
+              )}
             </div>
             <div className="sc-grid">
               {visible.map((scene: any) => (
@@ -185,8 +161,14 @@ export function Explorer({
                 />
               ))}
             </div>
-            {!visible.length && <p className="sc-empty">No matching scenes on this page.</p>}
-            <Pagination compact {...pager} />
+            {!visible.length && (
+              <p className="sc-empty">
+                {appearances && !person
+                  ? 'This performer is no longer in the trending sample.'
+                  : 'No matching scenes on this page.'}
+              </p>
+            )}
+            {!appearances && <Pagination compact {...pager} />}
           </>
         ))}
       {details && (

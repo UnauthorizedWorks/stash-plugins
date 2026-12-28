@@ -53,8 +53,7 @@
   width: min(230px, 80vw);
   font-size: 13px;
 }
-.sc-refresh-panel button,
-.sc-performer-list details button {
+.sc-refresh-panel button {
   display: block;
   color: var(--uw-text);
   background: none;
@@ -64,9 +63,7 @@
   border-radius: 5px;
   padding: 8px 10px;
 }
-.sc-refresh-panel button:hover,
-.sc-performer-list details button:hover,
-.sc-performer-list summary:hover {
+.sc-refresh-panel button:hover {
   background: var(--uw-hover);
 }
 .sc-refresh-panel label,
@@ -103,25 +100,6 @@
   padding: 8px 16px;
   color: var(--uw-muted);
 }
-.sc-performer-list {
-  padding: 0 16px;
-  margin: 0 auto;
-  max-width: 980px;
-}
-.sc-performer-list li {
-  list-style: none;
-  display: grid;
-  grid-template-columns: 3em minmax(0, 1fr) minmax(43%, 8.6rem);
-  align-items: center;
-  padding: 8px 0;
-  overflow-wrap: anywhere;
-  border-bottom: 1px solid var(--uw-line);
-}
-.sc-position {
-  text-align: center;
-  color: var(--uw-muted);
-  font-variant-numeric: tabular-nums;
-}
 .sc-catalog-link {
   color: var(--uw-accent);
   background: none;
@@ -131,25 +109,8 @@
   font-weight: 600;
   padding: 4px;
 }
-.sc-performer-list .sc-catalog-link {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-.sc-portrait {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  object-fit: cover;
-  flex-shrink: 0;
-  display: grid;
-  place-items: center;
-  background: var(--uw-raised);
-  color: var(--uw-muted);
-}
 .sc-app .sc-recent > .form-control {
-  flex: 0 1 155px;
+  flex: 0 1 220px;
 }
 .sc-app .sc-recent .sc-sort-control {
   margin-left: 0;
@@ -158,30 +119,17 @@
 .sc-catalog-link:hover {
   text-decoration: underline;
 }
-.sc-performer-list summary {
-  padding: 6px;
-  border-radius: 4px;
-  cursor: pointer;
-}
-.sc-performer-list details button {
-  font-size: 13px;
-}
 @container sc-content (max-width:600px) {
-  .sc-performer-list .sc-catalog-link {
-    gap: 6px;
-  }
-  .sc-portrait {
-    width: 30px;
-    height: 30px;
-  }
   .sc-refresh .btn span {
     display: none;
   }
-  .sc-performer-list {
-    padding: 0 6px;
-    font-size: 13px;
+}
+@container sc-content (max-width:420px) {
+  .sc-app .sc-recent {
+    flex-wrap: wrap;
   }
-  .sc-performer-list li {
-    grid-template-columns: 2em minmax(0, 1fr) 9em;
+  .sc-app .sc-recent > .form-control,
+  .sc-app .sc-recent .sc-sort-control {
+    flex: 1 1 100%;
   }
 }

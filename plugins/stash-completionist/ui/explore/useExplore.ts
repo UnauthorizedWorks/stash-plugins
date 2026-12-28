@@ -11,6 +11,9 @@ type Location = {
   page: number;
   size: number;
   subject?: Subject;
+  appearances?: { id: string; name: string };
+  genders?: string[];
+  search?: string;
   descendants: boolean;
   statuses: string[];
   top: number;
@@ -34,7 +37,7 @@ function initial(feed: string): Location {
   };
 }
 
-export function useExplore(collection: Collection, main: React.RefObject<HTMLElement>) {
+export function useExplore(collection: Collection, main: React.RefObject<HTMLElement>, feedVisit: number) {
   const { state, trackerId, setError } = collection;
   const [sources, setSources] = useState<Source[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -48,20 +51,31 @@ export function useExplore(collection: Collection, main: React.RefObject<HTMLEle
   const { locals, loadLocalCards } = useLocalCards(state?.library_synced, setNotice);
   const force = useRef(false);
   const scroll = useRef(location.top);
+  const lastVisit = useRef(feedVisit);
   const saves = useRef(Promise.resolve());
   const { subject, statuses, size, page, descendants } = location;
   const source = sources.find((s) => s.id === location.source) || sources[0];
   const mode = subject?.kind || trackerId.slice(1);
   const query = JSON.stringify({ source: source?.id, mode, page, size, id: subject?.id, descendants });
   const data = result?.query === query ? result : null;
+  const person = data?.people?.find((p: any) => p.id === location.appearances?.id);
+  const scenes = location.appearances
+    ? data?.scenes.filter((s: any) => person?.scenes.includes(s.id)) || []
+    : data?.scenes || [];
   useEffect(() => {
     const controller = new AbortController();
     rpc('sources', {}, controller.signal)
       .then((current: Source[]) => {
         if (controller.signal.aborted) return;
         setSources(current);
-        if (location.subject && !current.some((s) => s.id === location.source)) {
-          setLocation({ ...location, subject: undefined, page: 1, descendants: false });
+        if ((location.subject || location.appearances) && !current.some((s) => s.id === location.source)) {
+          setLocation({
+            ...location,
+            subject: undefined,
+            appearances: undefined,
+            page: 1,
+            descendants: false,
+          });
         }
       })
       .catch(() => {
@@ -102,6 +116,15 @@ export function useExplore(collection: Collection, main: React.RefObject<HTMLEle
     setDetails(null);
     setNotice('');
   }
+  // Selecting the active sidebar entry returns from a nested catalog or sample.
+  useEffect(() => {
+    if (lastVisit.current === feedVisit || !source) return;
+    lastVisit.current = feedVisit;
+    if (location.subject || location.appearances || page !== 1)
+      change({ subject: undefined, appearances: undefined, descendants: false, page: 1, top: 0 }, true);
+    else if (main.current) main.current.scrollTop = 0;
+  }, [feedVisit, source]);
+
   useEffect(() => {
     if (!source || state.quiesced) return;
     const controller = new AbortController();
@@ -123,11 +146,11 @@ export function useExplore(collection: Collection, main: React.RefObject<HTMLEle
     return () => controller.abort();
   }, [query, reload, state.library_synced, state.quiesced]);
   useEffect(() => {
-    if (!data || data.people) return;
+    if (!data || (data.people && !location.appearances)) return;
     const controller = new AbortController();
-    loadLocalCards(data.scenes, false, controller.signal);
+    loadLocalCards(scenes, false, controller.signal);
     return () => controller.abort();
-  }, [data?.cache, data?.fetched, state.library_synced]);
+  }, [data?.query, data?.fetched, location.appearances?.id, state.library_synced]);
   function review(preference: string, ids: string[]) {
     const cache = data.cache;
     saves.current = saves.current.then(async () => {
@@ -157,6 +180,7 @@ export function useExplore(collection: Collection, main: React.RefObject<HTMLEle
     change(
       {
         subject: { kind, id: entity.id, name: entity.name, cache: data.cache },
+        appearances: undefined,
         page: 1,
         descendants: false,
         top: 0,
@@ -168,7 +192,18 @@ export function useExplore(collection: Collection, main: React.RefObject<HTMLEle
     try {
       window.localStorage.setItem(sourceKey, id);
     } catch {}
-    change({ source: id, subject: undefined, descendants: false, page: 1, top: 0 }, true);
+    change(
+      {
+        source: id,
+        subject: undefined,
+        appearances: undefined,
+        search: '',
+        descendants: false,
+        page: 1,
+        top: 0,
+      },
+      true,
+    );
   }
   return {
     location,
@@ -178,6 +213,8 @@ export function useExplore(collection: Collection, main: React.RefObject<HTMLEle
     loaded,
     loading,
     data,
+    person,
+    scenes,
     locals,
     error,
     notice,

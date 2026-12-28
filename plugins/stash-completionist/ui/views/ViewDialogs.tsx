@@ -3,6 +3,7 @@ import { createElement, Fragment } from '@shared/stash';
 import type { Collection } from '../useCollection';
 import { catalogFilters, catalogSource } from './catalogFilters';
 import { emptyFilters } from './filters';
+import { TrackerPicker } from './TrackerPicker';
 import type { Views } from './useViews';
 
 export function ViewDialogs({ collection, views }: { collection: Collection; views: Views }) {
@@ -56,36 +57,15 @@ export function ViewDialogs({ collection, views }: { collection: Collection; vie
             folders,
             needsTracker: !base,
             tracker: (reset: () => void) => (
-              <label className="vf-tracker">
-                Tracker
-                <select
-                  aria-label="Tracker"
-                  value={creating}
-                  {...(!base && { 'data-focus': true })}
-                  onChange={(e) => {
-                    reset();
-                    setCreating(e.target.value);
-                  }}
-                >
-                  {!base && (
-                    <option value="" disabled>
-                      Choose a tracker…
-                    </option>
-                  )}
-                  {['performer', 'studio'].map((kind) => {
-                    const choices = state.trackers.filter((t: any) => t.kind === kind);
-                    return choices.length ? (
-                      <optgroup key={kind} label={kind === 'performer' ? 'Performers' : 'Studios'}>
-                        {choices.map((t: any) => (
-                          <option key={t.id} value={t.id}>
-                            {t.name + (kind === 'studio' && t.descendants ? ' (including sub-studios)' : '')}
-                          </option>
-                        ))}
-                      </optgroup>
-                    ) : null;
-                  })}
-                </select>
-              </label>
+              <TrackerPicker
+                trackers={state.trackers}
+                sources={state.sources}
+                selected={base}
+                onChange={(id) => {
+                  reset();
+                  setCreating(id);
+                }}
+              />
             ),
             submit: (name: string, folder: string, next: FilterRule[]) =>
               saveView(name, true, folder, base.id, catalogFilters(next, draftFilters, []), next, null),

@@ -15,6 +15,7 @@ import { Settings } from './settings/Settings';
 import { useCollection } from './useCollection';
 import { Explorer } from './explore/Explorer';
 import { CollectionHeader } from './views/CollectionHeader';
+import { AddDialog } from './views/AddDialog';
 import { ViewDialogs } from './views/ViewDialogs';
 import { useViews } from './views/useViews';
 
@@ -37,10 +38,10 @@ export function App() {
     retryCounts,
     retryLoad,
   } = collection;
-  const [add, setAdd] = useState(false);
+  const [add, setAdd] = useState<'choose' | 'tracker' | null>(null);
   const scenes = useScenes(collection);
   const { notice, setNotice, details, setDetails } = scenes;
-  const views = useViews(collection, scenes.reviewRevision, () => setAdd(true));
+  const views = useViews(collection, scenes.reviewRevision, () => setAdd('tracker'));
   const { browser, addView, atHome, toast } = views;
   const mainRef = useScenePosition(scenes.position, browser.hidden);
   const [dismissedSync, dismissSync] = useState('');
@@ -98,18 +99,13 @@ export function App() {
               </small>
             ))}
           <div className="sc-sidebar-tools">
-            {!!state.trackers.length && (
-              <button type="button" className="sc-add-tracker" disabled={browser.locked} onClick={addView}>
-                {libraryIcon('plus', 15)}Add view
-              </button>
-            )}
             <button
               type="button"
-              className="sc-add-tracker"
-              disabled={busy || state.quiesced}
-              onClick={() => setAdd(true)}
+              className="sc-add"
+              disabled={browser.locked || state.quiesced}
+              onClick={() => setAdd('choose')}
             >
-              {libraryIcon('plus', 15)}Add tracker
+              {libraryIcon('plus', 17)}Add to library
             </button>
             <button
               type="button"
@@ -204,7 +200,7 @@ export function App() {
                     type="button"
                     className="btn btn-primary"
                     disabled={state.quiesced}
-                    onClick={() => setAdd(true)}
+                    onClick={() => setAdd('tracker')}
                   >
                     + Add your first tracker
                   </button>
@@ -249,7 +245,20 @@ export function App() {
       <LibraryDialogs browser={browser} />
 
       <ViewDialogs collection={collection} views={views} />
-      {add && <AddTracker close={() => setAdd(false)} added={(id: string) => selectTracker(id)} act={act} />}
+      {add === 'choose' && (
+        <AddDialog
+          close={() => setAdd(null)}
+          addTracker={() => setAdd('tracker')}
+          hasTrackers={!!state.trackers.length}
+          addView={() => {
+            setAdd(null);
+            addView();
+          }}
+        />
+      )}
+      {add === 'tracker' && (
+        <AddTracker close={() => setAdd(null)} added={(id: string) => selectTracker(id)} act={act} />
+      )}
       {details && (
         <Details
           scene={details}

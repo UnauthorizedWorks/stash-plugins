@@ -57,14 +57,19 @@ export function SceneResults({
           {recent && (
             <select
               className="form-control"
-              aria-label="Release window"
-              value={filters.releases || 'released'}
+              aria-label="Date range"
+              value={filters.releases || '30'}
               onChange={(e) => {
                 setFilters({ ...filters, releases: e.target.value });
                 setSelected([]);
               }}
             >
-              <option value="released">Released</option>
+              {['7', '30', '90'].map((days) => (
+                <option value={days} key={days}>
+                  {(sort === 'created' ? 'Added' : 'Released') + ' in the last ' + days + ' days'}
+                </option>
+              ))}
+              <option value="released">All releases</option>
               <option value="upcoming">Upcoming</option>
               <option value="all">All dates</option>
             </select>
@@ -139,7 +144,9 @@ export function SceneResults({
                 ? 'No co-performers match the selected genders.'
                 : wishlist
                   ? 'No wishlisted scenes match.'
-                  : 'No cached scenes match this view.'}
+                  : recent
+                    ? 'No matching scenes in this date range.'
+                    : 'No cached scenes match this view.'}
         </p>
       )}
     </>

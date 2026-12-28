@@ -4,12 +4,13 @@ import { useFilterDropdown } from '@shared/filters/useFilterDropdown';
 import { createElement, useState } from '@shared/stash';
 
 type Props = {
+  labelPrefix?: string;
   genders: string[];
   selected: string[];
   onChange: (genders: string[]) => void;
 };
 
-export function CoappearanceGenders({ genders, selected, onChange }: Props) {
+export function CoappearanceGenders({ genders, selected, onChange, labelPrefix = 'Co-performer' }: Props) {
   const [open, setOpen] = useState(false);
   const [anchor, menu] = useFilterDropdown('choices', open, () => setOpen(false));
   const options = [...new Set([...genders, ...selected])];
@@ -46,7 +47,7 @@ export function CoappearanceGenders({ genders, selected, onChange }: Props) {
         ref={anchor}
         className={'vf-btn' + (selected.length ? ' vf-active' : '')}
         aria-expanded={open}
-        aria-label={'Co-performer gender, ' + label}
+        aria-label={labelPrefix + ' gender, ' + label}
         title={label}
         onClick={() => setOpen(!open)}
       >
@@ -60,7 +61,7 @@ export function CoappearanceGenders({ genders, selected, onChange }: Props) {
           className="vf-fields sc-gender-options"
           popover="manual"
           role="group"
-          aria-label="Co-performer genders"
+          aria-label={labelPrefix + ' genders'}
         >
           {['', ...options].map((value) => {
             const active = value ? selected.includes(value) : !selected.length;

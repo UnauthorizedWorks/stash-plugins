@@ -5,7 +5,7 @@ import { gql } from '@shared/requests';
 import { rpc } from '../api';
 import type { Collection } from '../useCollection';
 import { catalogFilters, catalogRules, catalogSource, filterSignature } from './catalogFilters';
-import { feeds } from './navigation';
+import { feeds, recentTitle } from './navigation';
 import { collectionGroups, completedFolder, completionEntries } from './entries';
 
 export type Views = ReturnType<typeof useViews>;
@@ -45,6 +45,7 @@ export function useViews(collection: Collection, reviewRevision: number, addTrac
   } = collection;
   const [naming, setNaming] = useState(null as { mode: 'save' | 'rename'; name: string } | null);
   const [toast, setToast] = useState('');
+  const [feedVisit, setFeedVisit] = useState(0);
   const [genders, setGenders] = useState([
     'FEMALE',
     'MALE',
@@ -208,7 +209,7 @@ export function useViews(collection: Collection, reviewRevision: number, addTrac
   );
   const atHome = !tracker && !wishlist && !collection.recent && !collection.exploring;
   const title = collection.recent
-    ? 'Recent'
+    ? recentTitle
     : collection.exploring
       ? feeds[trackerId]
       : wishlist
@@ -263,7 +264,10 @@ export function useViews(collection: Collection, reviewRevision: number, addTrac
     },
     open(item, via) {
       if (settings && item.id === (viewId || trackerId) && !via) return setSettings('');
-      if (item.group === 'explore') return selectTracker(item.id, undefined, false, { tab: 'explore' });
+      if (item.group === 'explore') {
+        if (item.id === trackerId) return setFeedVisit((n) => n + 1);
+        return selectTracker(item.id, undefined, false, { tab: 'explore' });
+      }
       if (item.id === '@wishlist' || item.id === '@recent')
         return selectTracker(item.id, undefined, false, {});
       const view = item.group === 'saved' && state.views.find((v: any) => v.id === item.id);
@@ -303,6 +307,7 @@ export function useViews(collection: Collection, reviewRevision: number, addTrac
     title,
     browser,
     atHome,
+    feedVisit,
     filterSource,
     rules,
     applyFilters,

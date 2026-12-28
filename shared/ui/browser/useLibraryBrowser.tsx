@@ -44,9 +44,12 @@ export function useLibraryBrowser(config: LibraryConfig) {
   // Row markup can stay mounted while a scene filter or board changes. Route
   // events through the latest adapter so unsaved edits still guard navigation.
   const adapter = useRef(config);
-  useEffect(() => {
-    adapter.current = config;
-  }, [config]);
+  useEffect(
+    function updateLibraryAdapter() {
+      adapter.current = config;
+    },
+    [config],
+  );
   const locked = working || config.locked || !config.ready;
   const path = config.path;
   const here = (group: string) =>
@@ -152,7 +155,10 @@ export function useLibraryBrowser(config: LibraryConfig) {
   }
   function open(x: LibraryEntry, via?: string) {
     if (window.innerWidth <= 720) setCollapsed('true');
-    if (!x.active || via || index.byId.get(here(x.group))?.special) adapter.current.open(x, via);
+    // A standalone section may have its own navigation below the active entry.
+    const standalone = adapter.current.groups.some((g) => g.id === x.group && g.standaloneTab);
+    if (!x.active || standalone || via || index.byId.get(here(x.group))?.special)
+      adapter.current.open(x, via);
   }
   function promptFor(action: string, group: string, item?: LibraryEntry, parent = '') {
     setFailure('');

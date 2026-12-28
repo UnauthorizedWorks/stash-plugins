@@ -13,7 +13,7 @@ export type LibraryEntry = {
   search?: string;
   // Special entries are read-only. Their children reference the original
   // entries without changing the index of real parents or search results.
-  special?: { icon: React.ReactNode; links?: LibraryEntry[]; empty?: string };
+  special?: { icon: React.ReactNode; links?: LibraryEntry[]; empty?: string; order?: number };
   detail?: string;
   detailContent?: React.ReactNode;
   meter?: React.ReactNode;
@@ -79,6 +79,8 @@ export function libraryIndex(entries: LibraryEntry[], reverse = false, byComplet
   function sort(a: LibraryEntry, b: LibraryEntry) {
     const category = rank(a) - rank(b);
     if (category) return category;
+    if (a.special?.order != null || b.special?.order != null)
+      return (a.special?.order ?? Infinity) - (b.special?.order ?? Infinity);
     if (byCompletion) {
       // Folders and ties stay A–Z. Deferred counters follow known values in either direction.
       if (a.completion == null || b.completion == null) {

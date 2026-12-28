@@ -2,6 +2,8 @@ import { createElement } from '@shared/stash';
 
 export function Pagination({ page, pageSize, total, changePage, changeSize, compact = false }: any) {
   const pages = Math.max(1, Math.ceil(total / pageSize));
+  const first = (page - 1) * pageSize + 1;
+  const last = Math.min(page * pageSize, total);
   const visible = [
     ...new Set([
       1,
@@ -25,7 +27,12 @@ export function Pagination({ page, pageSize, total, changePage, changeSize, comp
           ))}
         </select>
       )}
-      {!compact && <strong className="sc-scene-count">{`${total} scenes`}</strong>}
+      {!compact && (
+        <strong className="sc-scene-count">
+          {first <= last && `${first.toLocaleString()}–${last.toLocaleString()} of `}
+          {total.toLocaleString()} {total === 1 ? 'remote scene' : 'remote scenes'}
+        </strong>
+      )}
       <nav aria-label="Scene pages" className="sc-page-buttons">
         <button
           type="button"

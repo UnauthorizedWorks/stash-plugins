@@ -5,7 +5,7 @@ import re
 import sqlite3
 import time
 import uuid
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
@@ -235,17 +235,23 @@ class Store:
             clean['statuses'] = list(dict.fromkeys(statuses))
         return clean
 
-    def matches(self, tracker, filters, field="NULL"):
+    def matches(self, tracker, filters, field="NULL", by_added=False):
         source = None if tracker in ('@wishlist', '@recent') else self.tracker(tracker)['source']
         f = self.filters(filters)
         if tracker == '@recent':
             scope, args = 'scenes s', []
             clauses = ['EXISTS (SELECT 1 FROM memberships m WHERE m.source=s.source AND m.scene=s.id)']
             status = f"CASE WHEN {OWNED} THEN 'available' ELSE s.preference END"
-            incoming = (filters or {}).get('releases', 'released')
-            if incoming != 'all':
-                clauses.append("s.date > ?" if incoming == 'upcoming' else "NULLIF(s.date,'') <= ?")
-                args.append(date.today().isoformat())
+            window = (filters or {}).get('releases', '30')
+            today = date.today()
+            if window != 'all':
+                clauses.append("s.date > ?" if window == 'upcoming' else "NULLIF(s.date,'') <= ?")
+                args.append(today.isoformat())
+            if window in ('7', '30', '90'):
+                # Keep older releases newly listed by the source in the date-added feed.
+                column = "date(json_extract(s.metadata,'$.created'), 'localtime')" if by_added else "s.date"
+                clauses.append(f"{column} BETWEEN ? AND ?")
+                args.extend([(today - timedelta(days=int(window) - 1)).isoformat(), today.isoformat()])
             if not any(k in (filters or {}) for k in ('statuses', 'status')):
                 f['statuses'] = ['unreviewed', 'wishlisted']
         elif source is None:
@@ -392,7 +398,7 @@ class Store:
         direction = str(direction or default).upper()
         if direction not in ('ASC','DESC'):
             raise ValueError('Invalid sort direction')
-        sql, args, visible = self.matches(tracker, filters, field)
+        sql, args, visible = self.matches(tracker, filters, field, by_added=sort == 'created')
         order = f'page.sort_key {direction} NULLS LAST,page.source,page.id'
         group_fields = ''
         grouped = group_by in ('studio', 'coappearance')

@@ -55,3 +55,83 @@
   border: 1px solid var(--uw-line);
   border-radius: 10px;
 }
+
+.sc-add-choices {
+  display: grid;
+  gap: 10px;
+}
+.sc-add-choices .vf-btn {
+  padding: 14px;
+  text-align: left;
+  white-space: normal;
+  gap: 14px;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--uw-muted);
+}
+.sc-add-choices .vf-btn strong {
+  display: block;
+  font-size: 15px;
+  color: var(--uw-text);
+  margin-bottom: 3px;
+}
+.sc-add-choices .vf-btn span {
+  flex: 1;
+}
+.sc-add-choices .vf-btn svg:first-child {
+  color: var(--uw-accent);
+}
+.sc-tracker-picker {
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 550;
+}
+.sc-tracker-field {
+  position: relative;
+  margin-top: 5px;
+}
+.sc-tracker-field > :is(span, svg) {
+  position: absolute;
+  pointer-events: none;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--uw-muted);
+}
+.sc-tracker-field > span {
+  left: 7px;
+  width: 32px;
+  display: grid;
+  place-items: center;
+}
+.sc-tracker-field > svg {
+  right: 10px;
+}
+.sc-tracker-field input[type='search'] {
+  padding-inline: 46px 32px;
+  text-overflow: ellipsis;
+  height: 40px;
+  cursor: pointer;
+}
+.sc-tracker-field input[aria-expanded='true'] {
+  cursor: text;
+}
+.sc-tracker-picker .lb-mini {
+  width: 32px;
+  height: 27px;
+  border-radius: 4px;
+}
+.sc-tracker-options [role='option'] > span:not(.lb-art) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  flex: 1;
+  font-weight: 500;
+}
+.sc-tracker-options [role='option'] > svg:first-child {
+  width: 32px;
+}
+.sc-tracker-options [role='option'] > span:not(.lb-art) > span {
+  display: block;
+  color: var(--uw-muted);
+  font-size: 12px;
+  font-weight: 400;
+}

@@ -185,7 +185,7 @@ export function LibrarySection({
   };
   return (
     <section
-      className="lb-group"
+      className={g.standaloneTab ? 'lb-group lb-standalone' : 'lb-group'}
       aria-label={g.label}
       {...(g.trackers
         ? { role: 'tabpanel', id: trackerPanelId(side) }

@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend'))
 import refresh
 import remote
 import scheduler
-from clients import HTTPFailure, Stash
+from clients import Box, HTTPFailure, Stash
 from jobs import tick
 from main import dispatch, run
 from store import Store, source_key
@@ -24,7 +24,7 @@ URL = 'https://catalog.example/graphql'
 SOURCE = source_key(URL)
 
 
-def scene(key, *performers, released='2001-01-01', created='2025-01-01T00:00:00Z'):
+def scene(key, *performers, released=(date.today() - timedelta(days=1)).isoformat(), created='2025-01-01T00:00:00Z'):
     return dict(
         id=key,
         title='Demo ' + key,
@@ -77,6 +77,25 @@ class Discovery(unittest.TestCase):
     def recent(self, **args):
         return [s['id'] for s in self.call('browse', tracker='@recent', **args)['scenes']]
 
+    def test_window_applies_to_the_selected_date_before_paging(self):
+        def days_ago(n):
+            return (date.today() - timedelta(days=n)).isoformat()
+
+        p = self.tracker('p')
+        with self.db:
+            self.store.ingest(p, 'initial', [
+                scene('edge', released=days_ago(29), created=None),
+                scene('older', released=days_ago(30), created=None),
+                scene('late', released='1991-04-04', created=days_ago(1)+'T12:00:00'),
+                scene('upcoming', released=days_ago(-1), created=days_ago(1)+'T12:00:00'),
+            ])
+        self.assertEqual(self.recent(), ['edge'])
+        self.assertEqual(self.recent(sort='created'), ['late'])
+        self.assertEqual(self.recent(filters={'releases': '7'}), [])
+        self.assertEqual(self.recent(filters={'releases': '90'}), ['edge', 'older'])
+        self.assertEqual(self.recent(filters={'releases': 'released'}), ['edge', 'older', 'late'])
+        self.assertEqual(self.recent(filters={'releases': 'upcoming'}), ['upcoming'])
+
     def test_recent_is_the_union_of_current_memberships(self):
         p = self.tracker('p')
         studio = self.tracker('parent', 'studio')
@@ -96,8 +115,8 @@ class Discovery(unittest.TestCase):
             self.store.ingest(studio, 'initial', [scene('a')])
             self.store.ingest(other, 'initial', [scene('a')])
             self.db.execute("UPDATE scenes SET updated='2040-01-01' WHERE id='today'")
-        self.assertEqual(self.recent(), ['today', 'a', 'a', 'old'])
-        self.assertEqual(self.recent(page_size=2, page=2), ['a', 'old'])
+        self.assertEqual(self.recent(), ['today', 'a', 'a'])
+        self.assertEqual(self.recent(filters={'releases': 'released'}, page_size=2, page=2), ['a', 'old'])
         self.assertEqual(self.recent(sort='created', filters={'releases': 'all'})[-2:], ['today', 'unknown'])
         self.assertEqual(self.recent(filters={'releases': 'upcoming'}), ['later'])
         self.assertEqual([m['id'] for m in self.call('matches', source=SOURCE, id='a')], ['p', 'parent'])
@@ -145,6 +164,31 @@ class Discovery(unittest.TestCase):
         self.assertEqual(
             self.call('explore', source=SOURCE, mode='latest')['scenes'][0]['local_ids'], ['100']
         )
+
+    def test_portraits_are_batched_in_the_sample_and_not_copied_into_every_card(self):
+        caps = dict(fields=['date'], profile={'performer': ['images']}, gender=True)
+        client = Box({'endpoint': URL})
+        self.assertIn('gender images{url}', client.scene_fields(caps, portraits=True))
+        self.assertNotIn('gender images{url}', client.scene_fields(caps))
+        caps['profile']['performer'] = ['thumbnail']
+        self.assertIn('gender thumbnail{url}', client.scene_fields(caps, portraits=True))
+        sample = [scene(str(i), 'p') for i in range(100)]
+        for row in sample:
+            row['performers'][0]['performer'].update(
+                images=[dict(url='https://catalog.example/portrait')], gender='NON_BINARY'
+            )
+        self.box.query_scenes.return_value = dict(count=174025, scenes=sample)
+        first = self.call('explore', source=SOURCE, mode='trending')
+        second = self.call('explore', source=SOURCE, mode='trending', page=2)
+        people = self.call('explore', source=SOURCE, mode='people')
+        self.assertEqual(self.box.query_scenes.call_count, 1)
+        self.assertEqual(self.box.query_scenes.call_args.args[0]['per_page'], 100)
+        self.assertEqual((len(first['scenes']), first['total']), (20, 174025))
+        self.assertEqual(second['scenes'][0]['id'], '20')
+        self.assertEqual(people['people'][0]['portrait'], 'https://catalog.example/portrait')
+        self.assertEqual(people['people'][0]['gender'], 'NON_BINARY')
+        self.assertNotIn('images', first['scenes'][0]['metadata']['performers'][0]['performer'])
+        self.assertEqual(self.store.one('SELECT payload FROM browse_cache')['payload'].count('/portrait'), 1)
 
     def test_trending_reuses_sample_and_counts_distinct_scenes(self):
         self.box.query_scenes.return_value = dict(

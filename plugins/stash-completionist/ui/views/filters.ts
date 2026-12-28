@@ -19,7 +19,7 @@ type Filters = {
 };
 
 export const emptyFilters = (tracker = ''): Filters => ({
-  ...(tracker === '@recent' ? { statuses: ['unreviewed', 'wishlisted'], releases: 'released' } : {}),
+  ...(tracker === '@recent' ? { statuses: ['unreviewed', 'wishlisted'], releases: '30' } : {}),
   performer: [],
   studio: [],
   tag: [],

@@ -1,8 +1,9 @@
 import { readLibraryPath } from '@shared/browser';
 
+export const recentTitle = 'New from Trackers';
 export const feeds: Record<string, string> = {
-  '@latest': 'Latest',
-  '@trending': 'Trending',
+  '@latest': 'Latest Releases',
+  '@trending': 'Trending Scenes',
   '@people': 'Trending Performers',
 };
 export const isExplore = (id: string) => Object.hasOwn(feeds, id);

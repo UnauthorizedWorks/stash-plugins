@@ -100,15 +100,20 @@ class Box:
         for _ in range(8):
             parent = 'id name parent{' + parent + '}'
         performer = 'id name' + (' gender' if capabilities['gender'] else '')
-        if portraits and 'thumbnail' in capabilities.get('profile', {}).get('performer', []):
-            performer += ' thumbnail{url}'
+        if portraits:
+            profile = capabilities.get('profile', {}).get('performer', [])
+            if 'images' in profile:
+                performer += ' images{url}'
+            elif 'thumbnail' in profile:
+                performer += ' thumbnail{url}'
         return 'id title ' + date + ' ' + extra + ' urls{url} images{id url} studio{' + parent + '} tags{id name} performers{performer{' + performer + '}}'
 
     def by_ids(self, ids, capabilities):
         return self.gql('query($ids:[ID!]!){findScenes(ids:$ids){' + self.scene_fields(capabilities) + '}}', {'ids': ids})['findScenes']
 
     def query_scenes(self, filters, capabilities):
-        fields = self.scene_fields(capabilities, portraits=filters.get('sort') == 'TRENDING')
+        sample = filters.get('sort') == 'TRENDING' and filters.get('page') == 1
+        fields = self.scene_fields(capabilities, portraits=sample)
         query = 'query($input:SceneQueryInput!){queryScenes(input:$input){count scenes{' + fields + '}}}'
         return self.gql(query, {'input': filters})['queryScenes']
 

@@ -272,15 +272,15 @@ test('sidebar wishlist opens a global browse without tracker-only actions',async
   assert.equal(app.calls[0].args.include_facets,false);
 });
 
-test('Recent starts with missing released scenes and reviews source-qualified IDs',async()=>{
+test('New from Trackers starts with 30 days of missing releases and reviews source-qualified IDs',async()=>{
   const app=interactiveApp();
   const b=app.browser();
   b.open(b.index.byId.get('@recent'));
   const tree=app.render();
-  assert.ok(app.find(tree,n=>n.type==='h1'&&n.children[0]==='Recent'));
+  assert.ok(app.find(tree,n=>n.type==='h1'&&n.children[0]==='New from Trackers'));
   app.browseEffect();
   assert.equal(app.calls[0].args.tracker,'@recent');
-  assert.equal(app.calls[0].args.filters.releases,'released');
+  assert.equal(app.calls[0].args.filters.releases,'30');
   assert.deepEqual(app.calls[0].args.filters.statuses,['unreviewed','wishlisted']);
   assert.equal(app.calls[0].args.sort,'date');
   const scene={id:'s',source:'source',available:false,preference:'unreviewed',local_ids:[],metadata:{},title:'Demo'};
@@ -289,7 +289,7 @@ test('Recent starts with missing released scenes and reviews source-qualified ID
   app.cardControl('Wishlist').onClick();
   await flush();
   assert.deepEqual(app.calls[1].args.items,[{source:'source',id:'s'}]);
-  app.find(tree,n=>n.props?.['aria-label']==='Release window').props.onChange({target:{value:'upcoming'}});
+  app.find(tree,n=>n.props?.['aria-label']==='Date range').props.onChange({target:{value:'upcoming'}});
   app.find(tree,n=>n.props?.['aria-label']==='Sort scenes by').props.onChange({target:{value:'created'}});
   app.render();app.browseEffect();
   assert.equal(app.calls[2].args.filters.releases,'upcoming');
@@ -301,10 +301,15 @@ test('Explore is reachable without trackers and never browses a fake tracker',as
   app.render();app.loadEffect();
   app.calls[0].finish(null,{sources:[],trackers:[],views:[],jobs:[]});await flush();
   const b=app.browser();
-  assert.deepEqual(Array.from(b.index.children.get('explore'),x=>x.name),['Latest','Trending','Trending Performers']);
+  assert.deepEqual(Array.from(b.index.children.get('explore'),x=>x.name),['Latest Releases','Trending Scenes','Trending Performers']);
   b.config.switchTab('explore');
   const explorer=app.find(app.render(),n=>n.type?.name==='Explorer');
   assert.equal(explorer.props.collection.trackerId,'@latest');
+  const current=app.browser();
+  app.effects.find(fn=>fn.name==='updateLibraryAdapter')();
+  current.open(current.index.byId.get('@latest'));
+  const reopened=app.find(app.render(),n=>n.type?.name==='Explorer');
+  assert.equal(reopened.props.views.feedVisit,explorer.props.views.feedVisit+1);
   app.browseEffect();
   assert.equal(app.calls.length,1);
 });
@@ -779,7 +784,7 @@ test('opening the main tab shows the saved collection without a setup prompt',as
   assert.equal(browser.home,'covers');
   assert.equal(browser.sidebar,'tree');
   assert.equal(browser.index.children.get('people')[0].name,'Example');
-  assert.deepEqual(Array.from(browser.index.children.get('saved'),x=>x.name),['Recent','Wishlisted','Completed',savedFixture.name]);
+  assert.deepEqual(Array.from(browser.index.children.get('saved'),x=>x.name),['New from Trackers','Wishlisted','Completed',savedFixture.name]);
   assert.equal(app.find(ready,n=>n.children?.[0]==='+ Add your first tracker'),undefined);
   assert.deepEqual(app.calls.map(c=>c.args.op),['dashboard']);
 });
@@ -1628,6 +1633,26 @@ test('opening a Completed link preserves its breadcrumb and uses the real parent
   assert.equal(dialog.props.initialFolder,'real');
   dialog.props.submit('Copy');
   assert.equal(app.calls[0].args.folder,'real');
+});
+
+test('Add to library offers both paths and choosing View opens the tracker picker',()=>{
+  const app=interactiveApp();
+  const add=()=>app.find(app.render(),n=>n.children?.includes('Add to library')).props.onClick();
+  const chooser=()=>app.find(app.render(),n=>n.type?.name==='AddDialog');
+  add();
+  assert.equal(chooser().props.hasTrackers,true);
+  chooser().props.addView();
+  assert.equal(chooser(),undefined);
+  const create=app.find(app.render(),n=>n.type?.name==='FilterEditor').props.create;
+  const picker=create.tracker(()=>{});
+  assert.equal(picker.type.name,'TrackerPicker');
+  assert.equal(picker.props.selected.name,'Sample Artist');
+  assert.equal(app.calls.length,0);
+  app.find(app.render(),n=>n.type?.name==='FilterEditor').props.close();
+  add();
+  chooser().props.addTracker();
+  assert.equal(chooser(),undefined);
+  assert.ok(app.find(app.render(),n=>n.type?.name==='AddTracker'));
 });
 
 test('Add view creates in the current folder and opens without waiting for counts',async()=>{

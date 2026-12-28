@@ -41,6 +41,21 @@ def page_spec(args):
     return filters, page, size
 
 
+def collect_portraits(scenes):
+    # The same performer may have many images and appear in multiple scenes.
+    # Cache only one URL per performer, separate from the scene metadata.
+    portraits = {}
+    for scene in scenes:
+        for credit in scene.get('performers', []):
+            person = credit['performer']
+            images = person.pop('images', None) or []
+            thumb = person.pop('thumbnail', None) or {}
+            url = thumb.get('url') or next((i['url'] for i in images if i and i.get('url')), None)
+            if url:
+                portraits.setdefault(person['id'], url)
+    return portraits
+
+
 def page_data(store, stash, source, filters, force):
     key = sha256(encode([source, filters]).encode()).hexdigest()
     started = time.time()
@@ -49,7 +64,9 @@ def page_data(store, stash, source, filters, force):
     # even when both explicitly clicked Refresh.
     with _reads[source]:
         row = store.one('SELECT * FROM browse_cache WHERE key=?', (key,))
-        if not row or row['fetched'] < started - (2 if force else 3600):
+        sample = filters['sort'] == 'TRENDING' and filters['page'] == 1
+        data = json.loads(row['payload']) if row else None
+        if not row or row['fetched'] < started - (2 if force else 3600) or (sample and 'portraits' not in data):
             try:
                 box = box_for(store, stash, source, interactive=True)
                 caps = capabilities(store, source, box)
@@ -66,6 +83,8 @@ def page_data(store, stash, source, filters, force):
                     'source': source,
                     'children': 'parentStudio' in caps['inputs'],
                 }
+                if sample:
+                    data['portraits'] = collect_portraits(data['scenes'])
                 row = {'key': key, 'fetched': time.time(), 'payload': encode(data)}
                 with store.db:
                     store.db.execute(
@@ -83,10 +102,11 @@ def page_data(store, stash, source, filters, force):
                         raise ValueError(reason) from None
                     raise
                 warning = (reason or 'Source unavailable.') + ' Showing the last saved page.'
-    return json.loads(row['payload']), dict(cache=key, fetched=row['fetched'], warning=warning)
+                data = json.loads(row['payload'])
+    return data, dict(cache=key, fetched=row['fetched'], warning=warning)
 
 
-def trending_people(scenes):
+def trending_people(scenes, portraits):
     people = {}
     for position, scene in enumerate(scenes):
         for item in scene.get('performers', []):
@@ -96,7 +116,8 @@ def trending_people(scenes):
                 dict(
                     id=entity['id'],
                     name=entity['name'],
-                    portrait=(entity.get('thumbnail') or {}).get('url'),
+                    gender=entity.get('gender') or 'UNKNOWN',
+                    portrait=portraits.get(entity['id']) or (entity.get('thumbnail') or {}).get('url'),
                     scenes=[],
                     best=position,
                 ),
@@ -152,7 +173,7 @@ def browse(store, stash, args):
     data, result = page_data(store, stash, source, filters, args.get('force'))
     scenes = data['scenes']
     if args['mode'] == 'people':
-        result.update(people=trending_people(scenes), sample=len(scenes))
+        result.update(people=trending_people(scenes, data.get('portraits', {})), sample=len(scenes))
     elif args['mode'] == 'trending':
         start = (page - 1) * size % 100
         scenes = scenes[start : start + size]
