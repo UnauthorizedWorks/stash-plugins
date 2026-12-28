@@ -17,7 +17,7 @@ export function CollectionHeader({
   views: Views;
   openSettings: () => void;
 }) {
-  const { state, activeView, path, tracker, trackerId, busy, dirty, sort, startJob, revertView } = collection;
+  const { state, activeView, path, tracker, trackerId, busy, dirty, sort, revertView } = collection;
   const { title, browser, rename, setNaming, suggestedName, saveView } = views;
   const viewFolder = activeView && (path.saved === completedFolder ? completedFolder : activeView.folder);
   const source = state.sources.find((s: any) => s.id === tracker?.source)?.name;
@@ -51,11 +51,6 @@ export function CollectionHeader({
         ]
       : []),
     { label: 'Rename…', run: () => setNaming({ mode: 'rename', name: title }), disabled: busy },
-    {
-      label: 'Cache thumbnails for offline use',
-      run: () => startJob('thumbnails'),
-      disabled: busy || state.quiesced,
-    },
     {
       label: activeView ? 'Delete view…' : 'Remove tracker…',
       danger: true,
