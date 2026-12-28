@@ -280,6 +280,15 @@ body:has(.main > :is(.sc-app, .tm-root)) {
 .lb-options button svg:nth-child(2) {
   margin-left: auto;
 }
+.lb-sort .lb-options {
+  left: auto;
+  right: 0;
+  width: 184px;
+}
+.lb-sort .lb-layout {
+  font-size: 13px;
+  min-height: 32px;
+}
 .lb-navigation {
   display: flex;
   align-items: center;
@@ -318,6 +327,30 @@ body:has(.main > :is(.sc-app, .tm-root)) {
   background: var(--uw-selected);
   color: var(--uw-accent);
   box-shadow: inset 0 0 0 1px var(--uw-selected-line);
+}
+.lb-tracker-tabs {
+  display: flex;
+  gap: 8px;
+  flex-basis: 100%;
+  margin-bottom: -10px;
+}
+.lb-pane .lb-tracker-tabs button {
+  font-size: 13px;
+  color: var(--uw-muted);
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  padding: 6px 10px 8px;
+}
+.lb-narrow .lb-tracker-tabs button {
+  flex: 1;
+  padding-inline: 3px;
+}
+.lb-pane .lb-tracker-tabs button[aria-selected='true'] {
+  color: var(--uw-accent);
+  border-bottom-color: currentColor;
+}
+.lb-group[role='tabpanel'] {
+  padding-top: 8px;
 }
 .lb-filter {
   flex: 1 1 152px;

@@ -1,14 +1,17 @@
 import { useThemeRef } from '@shared/theme';
 import { LibraryDialogs, LibraryPane, LibrarySidebar, libraryIcon } from '@shared/browser';
-import { createElement, useState, useRef, useEffect } from '@shared/stash';
-import { Activity, Jobs } from './activity/Activity';
+import { createElement, useState } from '@shared/stash';
+import { Jobs } from './activity/Activity';
 import { jobFinished, jobRunning, syncSuggestion, useCollectionJobs, useSceneCount } from './activity/jobs';
 import { AddTracker } from './AddTracker';
 import { rpc } from './api';
-import { icon } from './icons';
+import { icon, SettingsIcon } from './icons';
+import { BackToTop } from './scenes/BackToTop';
 import { Details } from './scenes/Details';
 import { SceneResults } from './scenes/SceneResults';
+import { useScenePosition } from './scenes/useScenePosition';
 import { useScenes } from './scenes/useScenes';
+import { Settings } from './settings/Settings';
 import { useCollection } from './useCollection';
 import { CollectionHeader } from './views/CollectionHeader';
 import { ViewDialogs } from './views/ViewDialogs';
@@ -20,9 +23,9 @@ export function App() {
   const {
     state,
     setState,
+    settings,
+    setSettings,
     trackerId,
-    viewId,
-    page,
     busy,
     error,
     setError,
@@ -34,18 +37,14 @@ export function App() {
     retryLoad,
   } = collection;
   const [add, setAdd] = useState(false);
-  const [activity, setActivity] = useState(false);
   const scenes = useScenes(collection);
   const { notice, setNotice, details, setDetails } = scenes;
   const views = useViews(collection, scenes.reviewRevision, () => setAdd(true));
   const { browser, addView, atHome, toast } = views;
+  const mainRef = useScenePosition(scenes.position, browser.hidden);
   const [dismissedSync, dismissSync] = useState('');
   const localCount = useSceneCount(state?.library_synced);
-  const mainRef = useRef(null);
-  useEffect(() => {
-    if (mainRef.current) mainRef.current.scrollTop = 0;
-  }, [trackerId, viewId, page]);
-  const jobs = useCollectionJobs(state, setState, busy || browser.working, activity);
+  const jobs = useCollectionJobs(state, setState, busy || browser.working, settings);
   if (!state)
     return (
       <div ref={theme} className="sc-app">
@@ -69,22 +68,21 @@ export function App() {
   const importing = activeJobs.some((j) => j.tracker === trackerId && j.kind === 'full' && jobRunning(j));
   const suggestion = syncSuggestion(state, localCount, syncing);
   const sync = () => startJob('sync');
-  const historyButton = (
-    <button
-      type="button"
-      className="sc-history"
-      title="Library activity and recent jobs"
-      aria-label="Library activity and recent jobs"
-      onClick={() => setActivity(true)}
-    >
-      {icon('history')}
-    </button>
-  );
+  const openSettings = () => {
+    if (window.innerWidth <= 720) browser.setCollapsed('true');
+    setSettings('whisparr');
+  };
   return (
-    <div ref={theme} className={atHome ? 'sc-app sc-library' : 'sc-app'}>
+    <div
+      ref={theme}
+      className={atHome && !settings ? 'sc-app sc-library' : 'sc-app'}
+      data-counter-format={collection.counterFormat}
+    >
       <LibrarySidebar browser={browser}>
         <div className="lb-footer">
-          <Jobs jobs={activeJobs} act={act} trackers={state.trackers} busy={busy} />
+          {settings !== 'activity' && (
+            <Jobs jobs={activeJobs} act={act} trackers={state.trackers} busy={busy} />
+          )}
           {state.counts_pending &&
             (countError ? (
               <div role="alert">
@@ -112,13 +110,27 @@ export function App() {
             >
               {libraryIcon('plus', 15)}Add tracker
             </button>
-            {historyButton}
+            <button
+              type="button"
+              className="sc-settings-button"
+              title="Completionist settings"
+              aria-label="Completionist settings"
+              aria-pressed={!!settings}
+              onClick={settings ? () => setSettings('') : openSettings}
+            >
+              <SettingsIcon />
+            </button>
           </div>
         </div>
       </LibrarySidebar>
-      <main className="sc-main" ref={mainRef}>
-        {!atHome && <CollectionHeader collection={collection} views={views} historyButton={historyButton} />}
-        {suggestion && suggestion !== dismissedSync && (
+      <main className="sc-main" ref={mainRef} tabIndex={-1}>
+        {settings && (
+          <Settings collection={collection} expand={browser.expand} jobs={jobs} syncing={syncing} />
+        )}
+        {!settings && !atHome && (
+          <CollectionHeader collection={collection} views={views} openSettings={openSettings} />
+        )}
+        {!settings && suggestion && suggestion !== dismissedSync && (
           <div className="sc-sync-suggestion" role="status">
             {icon('sync')}
             <span>{suggestion}</span>
@@ -144,7 +156,7 @@ export function App() {
             </button>
           </div>
         )}
-        {notice && (
+        {!settings && notice && (
           <div className="alert alert-info" role="status">
             {notice}
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => setNotice('')}>
@@ -175,7 +187,7 @@ export function App() {
             </button>
           </div>
         )}
-        {atHome && (
+        {!settings && atHome && (
           <LibraryPane
             browser={browser}
             empty={
@@ -200,9 +212,10 @@ export function App() {
           />
         )}
 
-        {!atHome && (
+        {!settings && !atHome && (
           <SceneResults collection={collection} scenes={scenes} views={views} importing={importing} />
         )}
+        {!settings && !atHome && !!scenes.position.rows && <BackToTop mainRef={mainRef} />}
       </main>
       {toast && (
         <div className="sc-toast" role="status">
@@ -218,18 +231,6 @@ export function App() {
           scene={details}
           source={state.sources.find((s: any) => s.id === details.source)}
           close={() => setDetails(null)}
-        />
-      )}
-      {activity && (
-        <Activity
-          jobs={jobs}
-          trackers={state.trackers}
-          act={act}
-          busy={busy}
-          sync={sync}
-          syncing={syncing}
-          state={state}
-          close={() => setActivity(false)}
         />
       )}
     </div>

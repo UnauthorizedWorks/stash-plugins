@@ -3,8 +3,9 @@ import { GroupTabs } from './GroupTabs';
 import { requestArt } from './artwork';
 import { LibraryButton, libraryIcon } from './controls';
 import { listNoun } from './labels';
-import { LayoutPicker } from './LayoutPicker';
+import { LibraryPicker } from './LibraryPicker';
 import { LibrarySection } from './LibrarySection';
+import { TrackerTabs } from './TrackerTabs';
 import { libraryQuery, type LibraryPath, visibleEntries } from './model';
 import { ScrollRegion } from './ScrollRegion';
 import { type LibraryBrowser } from './useLibraryBrowser';
@@ -42,9 +43,11 @@ export function LibraryPane({
     tree = mode === 'tree';
   const tabs = c.groups.some((g) => g.id === 'saved');
   const scope = c.groupTab || path.tab || 'saved';
+  const trackers = tabs && scope === 'trackers';
   const groups = c.groups.filter((g) =>
-    c.groupTab ? g.id === c.groupTab : !tabs || !!g.trackers === (scope === 'trackers'),
+    c.groupTab ? g.id === c.groupTab : !tabs || (trackers ? g.trackers === path.trackerKind : !g.trackers),
   );
+  const searchNoun = trackers ? groups[0]?.label.toLowerCase() || 'trackers' : listNoun + 's';
   const locationKey = libraryQuery(c.groupTab ? { ...path, tab: c.groupTab } : path);
   const visibleGroupIds = groups.map((g) => g.id).join('-');
   useEffect(() => {
@@ -112,7 +115,8 @@ export function LibraryPane({
   const header = (
     <div className="lb-bar">
       {!side && b.expand}
-      <LayoutPicker
+      <LibraryPicker
+        kind="layout"
         side={side}
         mode={mode}
         change={(v: string) => {
@@ -151,7 +155,7 @@ export function LibraryPane({
         {libraryIcon('search', 15)}
         <input
           type="search"
-          placeholder={scope === 'trackers' ? 'Search trackers' : 'Search ' + listNoun + 's'}
+          placeholder={tabs && side && Number(b.width) < 260 ? 'Search' : 'Search ' + searchNoun}
           aria-label={'Search ' + (side ? 'sidebar' : 'library')}
           value={query}
           onChange={(e) => {
@@ -160,11 +164,15 @@ export function LibraryPane({
           }}
         />
       </label>
-      <LibraryButton
-        title={b.order === 'desc' ? 'Sort A–Z' : 'Sort Z–A'}
-        glyph={b.order}
-        onClick={() => b.setOrder(b.order === 'desc' ? 'asc' : 'desc')}
-      />
+      {c.completionSort ? (
+        <LibraryPicker kind="sort" side={side} mode={b.order} change={b.setOrder} />
+      ) : (
+        <LibraryButton
+          title={b.order === 'desc' ? 'Sort A–Z' : 'Sort Z–A'}
+          glyph={b.order}
+          onClick={() => b.setOrder(b.order === 'desc' ? 'asc' : 'desc')}
+        />
+      )}
     </div>
   );
   const first = index.byId.get(b.selected[0]);
@@ -182,6 +190,7 @@ export function LibraryPane({
         {header}
         {side && navigation}
         {filters}
+        {trackers && <TrackerTabs browser={b} side={side} />}
       </div>
       {first && (
         <div className="lb-selection">
@@ -199,7 +208,13 @@ export function LibraryPane({
       )}
       <ScrollRegion
         ready={c.ready}
-        scope={(side ? 'sidebar.' : 'home.') + scope + '.' + mode + (side && tree ? '' : '.' + locationKey)}
+        scope={
+          (side ? 'sidebar.' : 'home.') +
+          (trackers ? path.trackerKind : scope) +
+          '.' +
+          mode +
+          (side && tree ? '' : '.' + locationKey)
+        }
         className="lb-content"
         onDragOver={b.autoScroll}
         onDragLeave={(e) => {

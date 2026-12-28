@@ -6,8 +6,8 @@ from store import endpoint
 
 
 class HTTPFailure(RuntimeError):
-    def __init__(self, status, retry_after=None):
-        super().__init__('Remote HTTP %s' % status)
+    def __init__(self, status, retry_after=None, message=None):
+        super().__init__(message or 'Remote HTTP %s' % status)
         self.status = status
         self.retry_after = retry_after
 

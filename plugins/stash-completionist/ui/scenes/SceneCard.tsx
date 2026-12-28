@@ -2,6 +2,7 @@ import { icon, iconButton } from '../icons';
 import { sceneDuration, thumbnailUrl } from './metadata';
 import { Boundary } from '@shared/cards';
 import { createElement, Fragment, React } from '@shared/stash';
+import { groupKey } from './useGroupFolds';
 
 export const SceneCard = React.memo(function SceneCard({
   scene,
@@ -15,6 +16,8 @@ export const SceneCard = React.memo(function SceneCard({
   setNotice,
 }: any) {
   const metadata = scene.metadata;
+  const group = scene.studio_group || scene.coappearance_group;
+  const anchor = JSON.stringify([group && groupKey(group), scene.source, scene.id]);
   const details = () => setDetails(scene);
   const toggle = () =>
     setSelected((ids: string[]) => (ids.includes(id) ? ids.filter((key) => key !== id) : [...ids, id]));
@@ -41,7 +44,7 @@ export const SceneCard = React.memo(function SceneCard({
         </div>
         <div className="sc-card-meta-row">
           <span className="sc-release-date">{scene.date || 'Undated'}</span>
-          {metadata.studio?.name && (
+          {!scene.studio_group && metadata.studio?.name && (
             <span className="sc-studio" title={metadata.studio.name}>
               <svg viewBox="0 0 24 24" width={16} height={16} fill="currentColor" aria-hidden>
                 <path d="M3 5h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm16 4 4-3v12l-4-3z" />
@@ -56,7 +59,7 @@ export const SceneCard = React.memo(function SceneCard({
     </div>
   );
   return (
-    <article className={`sc-card ${selected ? 'sc-selected' : ''}`}>
+    <article className={`sc-card ${selected ? 'sc-selected' : ''}`} data-sc-anchor={anchor}>
       {!scene.available && (
         <input
           type="checkbox"

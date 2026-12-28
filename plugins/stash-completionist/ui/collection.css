@@ -49,12 +49,12 @@
   min-width: 130px;
   flex: 1;
 }
-.sc-app :is(.sc-header, .sc-modal, .sc-sync-suggestion, .sc-jobs, .sc-empty) .btn:not(.sc-modal-close),
+.sc-app
+  :is(.sc-header, .sc-settings, .sc-modal, .sc-sync-suggestion, .sc-jobs, .sc-empty)
+  .btn:not(.sc-modal-close),
 .sc-add-tracker,
-.sc-history,
-.sc-sort-direction,
-.sc-page-buttons .btn,
-.sc-page-gap {
+.sc-settings-button,
+.sc-sort-direction {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -72,27 +72,26 @@
   cursor: pointer;
 }
 .sc-app
-  :is(.sc-header, .sc-modal, .sc-sync-suggestion, .sc-jobs, .sc-empty)
+  :is(.sc-header, .sc-settings, .sc-modal, .sc-sync-suggestion, .sc-jobs, .sc-empty)
   .btn:not(.sc-modal-close):enabled:hover,
-.sc-history:hover,
-.sc-sort-direction:enabled:hover,
-.sc-page-buttons .btn:enabled:hover {
+.sc-settings-button:hover,
+.sc-sort-direction:enabled:hover {
   background: var(--uw-hover);
   color: var(--uw-text);
 }
-.sc-app :is(.sc-header, .sc-modal, .sc-empty) .btn.btn-primary:not(.sc-modal-close) {
+.sc-app :is(.sc-header, .sc-settings, .sc-modal, .sc-empty) .btn.btn-primary:not(.sc-modal-close) {
   background: var(--uw-primary);
   border-color: transparent;
   color: var(--uw-on-primary);
 }
-.sc-app :is(.sc-header, .sc-modal, .sc-empty) .btn.btn-primary:enabled:hover {
+.sc-app :is(.sc-header, .sc-settings, .sc-modal, .sc-empty) .btn.btn-primary:enabled:hover {
   background: var(--uw-primary-hover);
   color: var(--uw-on-primary);
 }
 .sc-app button:disabled {
   cursor: default;
 }
-.sc-app :is(.sc-header, .sc-modal, .sc-sidebar-tools, .sc-jobs) button:disabled {
+.sc-app :is(.sc-header, .sc-settings, .sc-modal, .sc-sidebar-tools, .sc-jobs) button:disabled {
   opacity: 0.46;
 }
 .sc-app .lb-footer {
@@ -109,7 +108,7 @@
   display: none;
 }
 .sc-sidebar-tools {
-  gap: 6px;
+  gap: 4px;
   flex: none;
   container-type: inline-size;
 }
@@ -118,13 +117,23 @@
   padding-inline: 5px;
   gap: 4px;
 }
-@container (max-width:226px) {
+.sc-sidebar-tools .sc-add-tracker + .sc-add-tracker {
+  flex-grow: 1.17;
+}
+@container (max-width:270px) {
   .sc-sidebar-tools .sc-add-tracker svg {
     display: none;
   }
+}
+@container (max-width:226px) {
+  .sc-sidebar-tools .sc-settings-button {
+    min-width: 24px;
+    max-width: 24px;
+    padding: 1px;
+  }
   .sc-sidebar-tools .sc-add-tracker {
     padding-inline: 1px;
-    font-size: 12px;
+    font-size: 11.5px;
   }
 }
 .sc-add-tracker {
@@ -140,16 +149,14 @@
   background: var(--uw-selected-hover);
   border-color: var(--uw-accent);
 }
-.sc-history {
+.sc-settings-button {
   color: var(--uw-muted);
   background: transparent;
-  min-width: 34px;
-  padding: 6px;
-  border-color: transparent;
-}
-.sc-sidebar-tools .sc-history {
-  height: 36px;
+  flex: none;
   width: 36px;
+  height: 36px;
+  font-size: 18px;
+  padding: 6px;
   border-color: var(--uw-line);
 }
 .sc-completed-folder,

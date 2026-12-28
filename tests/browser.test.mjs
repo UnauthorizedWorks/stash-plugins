@@ -161,6 +161,33 @@ test('layouts default independently, survive remounts and never leak to the othe
   assert.equal(t.useLibraryBrowser(options).home,'covers');
   assert.equal(c.useLibraryBrowser(options).home,'tree');
 });
+test('completion sorting uses unrounded availability, keeps pins and folders, and persists both directions', () => {
+  const storage=new Map();
+  const lib=load('completionist',storage);
+  const counts=[
+    ['a','Alpha',5,10], ['b','Beta',501,1000], ['c','Cedar',1,2], ['d','Dusk',0,0],
+  ];
+  const entries=lib.entries({
+    sources:[], folders:[{id:'z',name:'Z folder'},{id:'f',name:'A folder'}],
+    trackers:[{id:'t',kind:'performer',name:'Test',complete:true}],
+    views:[
+      ...counts.map(([id,name,k,n])=>({id,name,tracker:'t',counters:{k,n,m:id==='a'?5:0,total:n+100}})),
+      {id:'p',tracker:'t',name:'Pending'},
+    ],
+  },'','');
+  const browser=()=>lib.useLibraryBrowser({...options,entries,completionSort:true});
+  const sorted=()=>ids(browser().index.children.get('saved'));
+  browser().setOrder('completion-desc');
+  assert.deepEqual(sorted(),['@wishlist','completed','f','z','b','a','c','d','p']);
+  const matches=lib.visibleEntries(browser().index,'saved','',true,new Set(),'test');
+  assert.deepEqual(ids(matches.map(r=>r.x)),['b','a','c','d','p']);
+  browser().setOrder('completion-asc');
+  assert.deepEqual(sorted(),['@wishlist','completed','f','z','d','a','c','b','p']);
+  browser().setOrder('desc');
+  assert.deepEqual(sorted(),['@wishlist','completed','z','f','p','d','c','b','a']);
+  assert.equal(load('tier-maker',storage).useLibraryBrowser(options).order,'asc');
+});
+
 test('the sidebar tree highlights the folder while browsing and only the child once opened', () => {
   for (const slug of ['completionist','tier-maker']) {
     const lib=load(slug);

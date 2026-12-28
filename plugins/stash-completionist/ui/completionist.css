@@ -2,8 +2,10 @@
 @import './scenes/grid.css';
 @import './activity/jobs.css';
 @import './dialogs.css';
+@import './settings/settings.css';
 @import './scenes/cards.css';
 @import './scenes/controls.css';
+@import './scenes/groups.css';
 @import './scenes/details.css';
 @import './scenes/progress.css';
 @import './responsive.css';

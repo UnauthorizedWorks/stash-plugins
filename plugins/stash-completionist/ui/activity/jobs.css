@@ -75,8 +75,11 @@
 .sc-sync-suggestion .sc-icon-button {
   padding: 5px;
 }
-.sc-modal.sc-activity {
-  width: 490px;
+.sc-activity {
+  padding-top: 20px;
+}
+.sc-activity .sc-sync-status button {
+  flex: none;
 }
 .sc-activity .sc-jobs:last-child {
   margin-bottom: 0;

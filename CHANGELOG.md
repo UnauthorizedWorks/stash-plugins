@@ -3,6 +3,15 @@
 ## Completionist
 
 - Browser actions open at the pointer or menu button. You can delete a saved view there after confirmation.
+- A Back to top button appears at the bottom right as you scroll through Completionist scenes.
+- Completionist remembers your scroll position and collapsed groups in this browser for each saved view, tracker and the wishlist.
+- Completionist scene lists now scroll continuously in trackers, saved views, grouped results and the wishlist. Status buttons, grouping and search stay visible while scrolling. The current studio or co-performer stays pinned below the controls. Click its header to collapse the group or use Collapse all to browse just the headers.
+- Completionist can group scenes by studio or coappearance and filter co-performers by gender. Each section shows a completion count and status bar. Scenes with several co-performers appear in each relevant section and count once toward overall progress.
+- Saved Completionist views remember grouping, gender selections and group searches. Group search now sits with the grouping controls, and section headers no longer have a “Show only” button.
+- Completionist uses Stash’s settings gear. Library activity is now a Settings tab. Hover over progress counts to see percentages. The Completed folder count lines up with other folders.
+- Completionist separates performer and studio trackers into tabs and sorts views and trackers by name or completion percentage. Hover over a row or cover to switch counter formats. Settings → Display lets you show percentages first.
+- Completionist settings now open in the main pane with separate Whisparr and Catalog sections. The Catalog section lets you adjust the interval between StashBox requests.
+- Completionist can send missing StashDB wishlist scenes to Whisparr Eros v3, on demand or automatically for new additions. Configure the connection, root folder, quality profile and optional search on add in Completionist settings. Sync leaves existing Whisparr entries alone. The plugin backup excludes the Whisparr connection file, so reconnect after restoring to a new installation.
 
 # 2026-12-28 — Tier Maker 0.2.1
 

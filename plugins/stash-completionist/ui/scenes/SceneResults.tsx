@@ -1,25 +1,12 @@
 import { FilterBar } from '@shared/filters';
 import { createElement, Fragment } from '@shared/stash';
 import { SortIcon } from '@shared/SortIcon';
-import { icon } from '../icons';
 import type { Collection } from '../useCollection';
-import { selectedStatuses, statusChoices } from '../views/filters';
 import type { Views } from '../views/useViews';
-import { CompletionBar, count } from './CompletionBar';
-import { Pagination } from './Pagination';
+import { CompletionBar, completionCount } from './CompletionBar';
+import { EndlessScroll } from './EndlessScroll';
+import { SceneListControls } from './SceneListControls';
 import type { Scenes } from './useScenes';
-
-const statusIcons: Record<string, string> = {
-  available: 'check',
-  wishlisted: 'heart',
-  ignored: 'ban',
-  unreviewed: 'circle',
-};
-const reviewLabels = {
-  wishlisted: 'Wishlist selected',
-  ignored: 'Ignore selected',
-  unreviewed: 'Clear selected reviews',
-};
 
 export function SceneResults({
   collection,
@@ -32,56 +19,15 @@ export function SceneResults({
   views: Views;
   importing: boolean;
 }) {
-  const {
-    tracker,
-    wishlist,
-    busy,
-    filters,
-    setFilters,
-    setEditor,
-    page,
-    setPage,
-    pageSize,
-    setPageSize,
-    selected,
-    setSelected,
-    sort,
-    setSort,
-    loadingScenes,
-    resetPage,
-  } = collection;
+  const { tracker, wishlist, setEditor, setSelected, sort, setSort, grouping, loadingScenes } = collection;
   const { filterSource, rules, applyFilters } = views;
-  const { result, grid, review, sceneKey, sceneError, retryScenes, direction, setDirection } = scenes;
-  const statuses = selectedStatuses(filters);
-  const pager = {
-    page,
-    pageSize,
-    total: result.total,
-    changePage: setPage,
-    changeSize: (n: number) => {
-      setPageSize(n);
-      setPage(1);
-    },
-  };
-
-  function toggleStatus(status: string) {
-    setFilters({
-      ...filters,
-      statuses: statuses.includes(status) ? statuses.filter((s) => s !== status) : [...statuses, status],
-      status: '',
-      hide_ignored: false,
-    });
-    resetPage();
-  }
+  const { result, grid, sceneError, retryScenes, direction, setDirection } = scenes;
   return (
     <>
       {tracker && (
         <section className="sc-progress">
-          <strong className="sc-count">{count(result.counters)}</strong>
+          <strong className="sc-count">{completionCount(result.counters)}</strong>
           <CompletionBar c={result.counters} />
-          <small title="Available share of non-ignored scenes">
-            {result.counters.n ? Math.round((100 * result.counters.k) / result.counters.n) + '%' : ''}
-          </small>
         </section>
       )}
       <section className="sc-filters">
@@ -92,7 +38,7 @@ export function SceneResults({
               rules={rules}
               open={(key = '') => setEditor(key)}
               apply={applyFilters}
-              disabled={busy}
+              disabled={collection.busy}
             />
           )}
 
@@ -103,7 +49,7 @@ export function SceneResults({
               value={sort}
               onChange={(e) => {
                 setSort(e.target.value);
-                resetPage();
+                setSelected([]);
               }}
             >
               {Object.entries({
@@ -126,7 +72,7 @@ export function SceneResults({
               aria-label={`Sort ${direction === 'desc' ? 'descending' : 'ascending'}; reverse direction`}
               onClick={() => {
                 setDirection(direction === 'desc' ? 'asc' : 'desc');
-                resetPage();
+                setSelected([]);
               }}
             >
               <SortIcon descending={direction === 'desc'} />
@@ -134,69 +80,9 @@ export function SceneResults({
           </div>
         </div>
       </section>
-      <div className="sc-list-controls">
-        {selected.length === 0 && !wishlist && (
-          <div className="sc-status-toggles" role="group" aria-label="Scene statuses">
-            {statusChoices.map((status) => (
-              <button
-                type="button"
-                key={status}
-                title={status[0].toUpperCase() + status.slice(1)}
-                aria-label={`Show ${status}`}
-                aria-pressed={statuses.includes(status)}
-                className={`btn sc-status-toggle sc-status-${status} ${statuses.includes(status) ? 'is-active' : ''}`}
-                onClick={() => toggleStatus(status)}
-              >
-                {icon(statusIcons[status])}
-              </button>
-            ))}
-          </div>
-        )}
-        {selected.length > 0 && (
-          <div className="sc-toolbar sc-bulk">
-            <div className="sc-selection-count">
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                title="Deselect all"
-                aria-label="Deselect all"
-                onClick={() => setSelected([])}
-              >
-                ×
-              </button>
-              <span>{selected.length}</span>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                title="Select all missing scenes on this page"
-                aria-label="Select page"
-                onClick={() =>
-                  setSelected([
-                    ...new Set([...selected, ...result.scenes.filter((s) => !s.available).map(sceneKey)]),
-                  ])
-                }
-              >
-                {icon('collection')}
-              </button>
-            </div>
-            {Object.entries(reviewLabels).map(([preference, label]) => (
-              <button
-                type="button"
-                key={preference}
-                title={label}
-                aria-label={label}
-                className="sc-icon-button"
-                disabled={busy}
-                onClick={() => review(preference, selected)}
-              >
-                {icon(statusIcons[preference])}
-              </button>
-            ))}
-          </div>
-        )}
-        <Pagination {...pager} />
-      </div>
+      <SceneListControls collection={collection} scenes={scenes} views={views} />
       {grid}
+      {scenes.loadMore && !loadingScenes && !sceneError && <EndlessScroll onMore={scenes.loadMore} />}
       {loadingScenes && (
         <p className="sc-empty" role="status">
           Loading scenes…
@@ -210,16 +96,21 @@ export function SceneResults({
           </button>
         </div>
       )}
-      {!loadingScenes && !sceneError && !result.scenes.length && (
+      {!loadingScenes && !sceneError && !result.scenes.length && !result.groups?.length && (
         <p className="sc-empty" role="status">
           {importing
             ? 'Importing the catalog. Results will appear automatically.'
-            : wishlist
-              ? 'No wishlisted scenes match.'
-              : 'No cached scenes match this view.'}
+            : grouping?.search
+              ? grouping.kind === 'studio'
+                ? 'No scenes match this studio search.'
+                : 'No scenes match this performer search.'
+              : grouping?.genders?.length
+                ? 'No co-performers match the selected genders.'
+                : wishlist
+                  ? 'No wishlisted scenes match.'
+                  : 'No cached scenes match this view.'}
         </p>
       )}
-      <Pagination compact {...pager} />
     </>
   );
 }

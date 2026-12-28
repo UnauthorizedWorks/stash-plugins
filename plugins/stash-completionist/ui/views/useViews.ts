@@ -38,7 +38,9 @@ export function useViews(collection: Collection, reviewRevision: number, addTrac
     revision,
     refresh,
     wishlist,
-    resetPage,
+    settings,
+    setSettings,
+    setSelected,
   } = collection;
   const [naming, setNaming] = useState(null as { mode: 'save' | 'rename'; name: string } | null);
   const [toast, setToast] = useState('');
@@ -99,6 +101,7 @@ export function useViews(collection: Collection, reviewRevision: number, addTrac
     target = trackerId,
     query = filters,
     labels = rules,
+    grouping = collection.grouping,
   ) {
     if (!name) return false;
     setBusy(true);
@@ -108,12 +111,13 @@ export function useViews(collection: Collection, reviewRevision: number, addTrac
         ...(!asNew && activeView ? { id: activeView.id } : {}),
         tracker: target,
         filters: query,
+        grouping,
         name,
         ...(asNew ? { folder } : {}),
       });
       // The write has committed. Open immediately and refresh counters separately.
       // A failed follow-up read must never invite a duplicate Create.
-      const entry = { id: saved.id, name, folder, tracker: target, filters: query };
+      const entry = { id: saved.id, name, folder, tracker: target, filters: query, grouping };
       setState((s: any) => {
         const source = s.trackers.find((t: any) => t.id === target)?.source;
         const names = [...(s.filter_names || [])];
@@ -179,7 +183,7 @@ export function useViews(collection: Collection, reviewRevision: number, addTrac
       setWorkingNames(names);
       setProposedTitle(suggested || '');
       setFilters(updated);
-      resetPage();
+      setSelected([]);
     } else if (suggested) setProposedTitle(suggested);
   }
   function addView() {
@@ -197,9 +201,20 @@ export function useViews(collection: Collection, reviewRevision: number, addTrac
     setError('');
     setCreating(tracker?.id || (state.trackers.length === 1 ? state.trackers[0].id : ''));
   }
-  const entries = useMemo(() => completionEntries(state, trackerId, viewId), [state, trackerId, viewId]);
+  const entries = useMemo(
+    () => completionEntries(state, settings ? '' : trackerId, settings ? '' : viewId),
+    [state, trackerId, viewId, settings],
+  );
   const atHome = !tracker && !wishlist;
   const title = wishlist ? 'Wishlisted' : proposedTitle || activeView?.name || tracker?.name;
+  const defaultKind = useMemo(
+    () =>
+      state?.trackers.length && state.trackers.every((t: any) => t.kind === 'studio')
+        ? 'studio'
+        : 'performer',
+    [state?.trackers],
+  );
+  const trackerKind = path.trackerKind || tracker?.kind || defaultKind;
   function deleteEntry(item: { id: string; name: string; group: string }) {
     const view = item.group === 'saved';
     const message = view
@@ -214,27 +229,33 @@ export function useViews(collection: Collection, reviewRevision: number, addTrac
   const browser = useLibraryBrowser({
     deleteEntry,
     title: 'Completionist',
-    pageTitle: title,
-    home: atHome,
+    pageTitle: settings ? 'Settings' : title,
+    home: atHome && !settings,
     ready: !!state,
     locked: busy,
+    completionSort: true,
     entries,
     groups: [
       { ...collectionGroups[0], createView: state?.trackers.length ? addView : undefined },
       ...collectionGroups.slice(1),
     ],
-    path,
-    switchTab: (tab) => setPath({ ...path, tab }),
+    path: path.tab === 'trackers' ? { ...path, trackerKind } : path,
+    switchTab: (tab, kind) => setPath({ ...path, tab, trackerKind: kind || trackerKind }),
 
     navigate(next, replace) {
       if (replace) historyInitialized.current = false;
+      if (atHome && !replace) setSettings('');
       if (atHome || replace) setPath(next);
       else selectTracker('', undefined, false, next);
     },
     open(item, via) {
+      if (settings && item.id === (viewId || trackerId) && !via) return setSettings('');
       if (item.id === '@wishlist') return selectTracker(item.id, undefined, false, {});
       const view = item.group === 'saved' && state.views.find((v: any) => v.id === item.id);
-      if (view && view.id === viewId) return setPath({ saved: via || view.folder || '' });
+      if (view && view.id === viewId) {
+        setSettings('');
+        return setPath({ saved: via || view.folder || '' });
+      }
       if (view) selectTracker(view.tracker, view, false, { saved: via || view.folder || '' });
       else selectTracker(item.id);
     },

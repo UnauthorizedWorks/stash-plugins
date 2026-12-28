@@ -1,5 +1,6 @@
 import { rpc } from '../api';
-import { Modal } from '../Modal';
+import { ratio } from '../Ratio';
+import type { Collection } from '../useCollection';
 import { jobFinished, jobNames, jobRunning, type CollectionJob } from './jobs';
 import { date } from './time';
 import { createElement } from '@shared/stash';
@@ -30,7 +31,7 @@ export function Jobs({ jobs, trackers, act, busy, recent = false }: any) {
         <div className="sc-job-heading">
           <strong>{name || jobNames[j.kind]}</strong>
           <small>
-            {recent ? date(j.touched) : j.total ? j.processed + '/' + j.total : j.processed || ''}
+            {recent ? date(j.touched) : j.total ? ratio(j.processed, j.total) : j.processed || ''}
           </small>
         </div>
         <small>
@@ -41,6 +42,7 @@ export function Jobs({ jobs, trackers, act, busy, recent = false }: any) {
             .filter(Boolean)
             .join(', ')}
         </small>
+        {j.summary && <small>{j.summary}</small>}
         {running && (
           <progress
             aria-label={jobNames[j.kind]}
@@ -74,10 +76,19 @@ export function Jobs({ jobs, trackers, act, busy, recent = false }: any) {
   );
 }
 
-export function Activity({ jobs, trackers, act, busy, sync, syncing, state, close }: any) {
+export function Activity({
+  collection,
+  jobs,
+  syncing,
+}: {
+  collection: Collection;
+  jobs: CollectionJob[];
+  syncing: boolean;
+}) {
+  const { state, act, busy, startJob } = collection;
   const recent = jobs.filter(jobFinished).slice(0, 12);
   return (
-    <Modal title="Library activity" className="sc-activity" close={close} iconClose>
+    <div className="sc-activity">
       <div className="sc-sync-status">
         <div>
           <strong>Local library</strong>
@@ -92,25 +103,17 @@ export function Activity({ jobs, trackers, act, busy, sync, syncing, state, clos
           type="button"
           className="btn btn-secondary btn-sm"
           disabled={syncing || busy || state.quiesced}
-          onClick={() => {
-            close();
-            sync();
-          }}
+          onClick={() => startJob('sync')}
         >
           {syncing ? 'Sync pending' : 'Sync now'}
         </button>
       </div>
-      <Jobs
-        jobs={jobs.filter((j: CollectionJob) => !jobFinished(j))}
-        trackers={trackers}
-        act={act}
-        busy={busy}
-      />
+      <Jobs jobs={jobs.filter((j) => !jobFinished(j))} trackers={state.trackers} act={act} busy={busy} />
       {recent.length ? (
-        <Jobs jobs={recent} trackers={trackers} recent />
+        <Jobs jobs={recent} trackers={state.trackers} recent />
       ) : (
         <p className="text-muted">No recent jobs.</p>
       )}
-    </Modal>
+    </div>
   );
 }

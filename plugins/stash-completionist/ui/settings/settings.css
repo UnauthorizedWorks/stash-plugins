@@ -1,0 +1,176 @@
+.sc-app .sc-settings {
+  color: var(--uw-text);
+}
+.sc-settings .sc-header {
+  align-items: center;
+  flex-wrap: nowrap;
+  padding-block: 10px 6px;
+  gap: 5px;
+}
+.sc-settings .sc-back svg {
+  transform: rotate(180deg);
+}
+.sc-settings .sc-heading h1 {
+  outline: none;
+}
+.sc-settings-nav {
+  display: flex;
+  flex-wrap: wrap;
+  padding-inline: 20px;
+  gap: 20px;
+  background: var(--uw-panel);
+  border-bottom: 1px solid var(--uw-line);
+}
+.sc-settings-nav button {
+  background: transparent;
+  color: var(--uw-muted);
+  font: inherit;
+  font-weight: 550;
+  padding: 9px 3px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+}
+.sc-settings-nav button:hover,
+.sc-settings-nav button[aria-current] {
+  color: var(--uw-accent);
+  border-bottom-color: var(--uw-accent);
+}
+.sc-sidebar-tools .sc-settings-button[aria-pressed='true'] {
+  background: var(--uw-selected);
+  border-color: var(--uw-selected-line);
+  color: var(--uw-accent);
+}
+.sc-settings-content {
+  box-sizing: border-box;
+  max-width: 980px;
+  padding: 0 24px 24px;
+}
+.sc-settings-group {
+  display: grid;
+  grid-template-columns: minmax(175px, 30%) minmax(0, 1fr);
+  gap: 28px;
+  padding: 23px 0;
+}
+.sc-settings-group + .sc-settings-group {
+  border-top: 1px solid var(--uw-line);
+}
+.sc-settings-group h2 {
+  margin: 0;
+  color: var(--uw-text);
+  font-size: 16px;
+  font-weight: 600;
+}
+.sc-settings p,
+.sc-settings small {
+  font-size: 13px;
+  color: var(--uw-muted);
+  margin: 5px 0 0;
+}
+.sc-settings small {
+  margin: 0;
+}
+.sc-setting-fields {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+.sc-setting-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 15px;
+}
+.sc-settings label {
+  margin: 0;
+  min-width: 0;
+}
+.sc-settings :is(input:not([type='checkbox']), select) {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 6px;
+  font: inherit;
+  height: 36px;
+  background: var(--uw-field);
+  color: var(--uw-text);
+  padding: 6px 9px;
+  border-radius: 5px;
+  border: 1px solid var(--uw-line);
+}
+.sc-settings input[type='number'] {
+  max-width: 140px;
+}
+.sc-settings input:focus-visible,
+.sc-settings select:focus-visible {
+  outline: 2px solid var(--uw-accent);
+  outline-offset: 1px;
+}
+.sc-settings input[type='checkbox'] {
+  margin: 0;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  accent-color: var(--uw-primary);
+}
+.sc-settings-actions,
+.sc-setting-check {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+}
+.sc-settings-actions {
+  flex-wrap: wrap;
+}
+.sc-settings-link {
+  border: 0;
+  background: none;
+  padding: 4px 0;
+  color: var(--uw-accent);
+  font-size: 13px;
+}
+.sc-disconnect {
+  color: var(--uw-muted);
+}
+.sc-disconnect:hover {
+  color: var(--uw-error);
+}
+.sc-settings-link:enabled:hover {
+  text-decoration: underline;
+}
+.sc-settings [role='alert'] {
+  color: var(--uw-error);
+  overflow-wrap: anywhere;
+}
+.sc-settings [role='status'] {
+  color: var(--uw-success);
+}
+@container sc-content (max-width: 700px) {
+  .sc-settings-group {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    padding: 16px 0;
+  }
+  .sc-settings-content {
+    padding-inline: 14px;
+  }
+  .sc-settings-nav {
+    padding-inline: 12px;
+  }
+}
+@container sc-content (max-width: 480px) {
+  .sc-settings-nav {
+    gap: 0 6px;
+    padding-inline: 8px;
+    font-size: 13px;
+  }
+  .sc-setting-pair {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .sc-settings :is(input:not([type='checkbox']), select) {
+    font-size: 16px;
+  }
+}

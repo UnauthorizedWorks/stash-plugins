@@ -4,6 +4,34 @@
   gap: 12px;
   padding: 14px 16px 0;
 }
+.sc-scroll-end {
+  height: 1px;
+}
+.sc-main > .sc-grid:last-child {
+  padding-bottom: 16px;
+}
+.sc-back-to-top {
+  position: sticky;
+  bottom: 14px;
+  z-index: 11;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  /* Leave the rightmost card's details button accessible while scrolling. */
+  margin: 12px 64px 14px auto;
+  padding: 0;
+  border: 1px solid var(--uw-line);
+  border-radius: 50%;
+  background: var(--uw-primary);
+  color: var(--uw-on-primary);
+  box-shadow: 0 2px 8px #0005;
+  cursor: pointer;
+}
+.sc-back-to-top:is(:hover, :focus-visible) {
+  outline: 2px solid var(--uw-accent);
+  outline-offset: 2px;
+}
 .sc-card {
   min-width: 0;
   display: flex;
@@ -67,14 +95,6 @@
   font-size: 0.8rem;
   margin: 0.5rem 0;
   color: var(--uw-muted);
-}
-.sc-pagination {
-  display: flex;
-  gap: 1rem;
-  align-items: center;
-  flex-wrap: wrap;
-  margin: 1rem 0;
-  justify-content: flex-end;
 }
 .sc-jobs h3 {
   color: var(--uw-muted);

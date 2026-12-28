@@ -8,15 +8,16 @@ import {
   uniqueSubjects,
 } from '@shared/browser';
 import { icon } from '../icons';
-import { compactCompletion, count } from '../scenes/CompletionBar';
+import { percentage } from '../Ratio';
+import { compactCompletion, completionCount, count } from '../scenes/CompletionBar';
 import { catalogFields } from './catalogFilters';
 import { createElement } from '@shared/stash';
 
 export const completedFolder = 'completed';
 export const collectionGroups: LibraryGroup[] = [
   { id: 'saved', label: 'Views', glyph: 'scene' },
-  { id: 'people', label: 'Performers', glyph: 'performer', trackers: true },
-  { id: 'companies', label: 'Studios', glyph: 'studio', trackers: true },
+  { id: 'people', label: 'Performers', glyph: 'performer', trackers: 'performer' },
+  { id: 'companies', label: 'Studios', glyph: 'studio', trackers: 'studio' },
 ];
 export function completionEntries(state: any, trackerId: string, viewId: string): LibraryEntry[] {
   if (!state) return [];
@@ -50,6 +51,7 @@ export function completionEntries(state: any, trackerId: string, viewId: string)
       }
     }
     const c = item.counters;
+    const suffix = t?.complete ? '' : ', partial';
     entries.push({
       id: item.id,
       name: item.name,
@@ -59,7 +61,14 @@ export function completionEntries(state: any, trackerId: string, viewId: string)
       search: search.filter(Boolean).join(' '),
       active: view ? viewId === item.id : !viewId && trackerId === item.id,
       meter: c && compactCompletion(c),
-      detail: count(c) + (t?.complete ? '' : ', partial'),
+      completion: c && percentage(c.k, c.n),
+      detail: count(c) + suffix,
+      detailContent: c && (
+        <span>
+          {completionCount(c)}
+          {suffix}
+        </span>
+      ),
       complete: !!t?.complete && c?.n > 0 && c.k === c.n,
       partial: c?.k > 0,
     });

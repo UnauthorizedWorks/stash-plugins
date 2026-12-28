@@ -12,6 +12,7 @@ export type CollectionJob = {
   total?: number;
   touched: number;
   activity?: string;
+  summary?: string;
   error?: string;
   eta_seconds?: number;
 };
@@ -21,6 +22,7 @@ export const jobNames: Record<string, string> = {
   full: 'Refresh catalog',
   new: 'Check for new scenes',
   sync: 'Sync library',
+  whisparr: 'Sync wishlist to Whisparr',
   thumbnails: 'Cache thumbnails',
   rankings: 'Refresh rankings',
 };
@@ -28,13 +30,13 @@ export const jobNames: Record<string, string> = {
 // Page-by-page progress should never invalidate the scene grid.
 export function resultsRevision(jobs: CollectionJob[]) {
   return jobs
-    .filter((j) => !jobRunning(j) || j.kind === 'rankings')
+    .filter((j) => j.kind !== 'whisparr' && (!jobRunning(j) || j.kind === 'rankings'))
     .map((j) => [j.id, j.kind, jobRunning(j) ? 'active' : j.status].join('/'))
     .sort()
     .join(',');
 }
 
-export function useCollectionJobs(state: any, setState: any, busy: boolean, historyOpen: boolean) {
+export function useCollectionJobs(state: any, setState: any, busy: boolean, settings: string) {
   const [live, setLive] = useState(null as any);
   const baseline: CollectionJob[] | undefined = state?.jobs;
   const jobs: CollectionJob[] = live && live.base === baseline ? live.jobs : baseline || [];
@@ -53,7 +55,7 @@ export function useCollectionJobs(state: any, setState: any, busy: boolean, hist
           if (signal.aborted) return;
           if (
             resultsRevision(next) !== resultsRevision(baseline) ||
-            next.some((j) => !baseline.some((old) => old.id === j.id))
+            next.some((j) => j.kind !== 'whisparr' && !baseline.some((old) => old.id === j.id))
           ) {
             // A failed read leaves the old jobs in place for the next poll.
             const full = await rpc('dashboard', {}, signal);
@@ -74,7 +76,7 @@ export function useCollectionJobs(state: any, setState: any, busy: boolean, hist
       const timer = polling ? setInterval(check, 2000) : undefined;
       window.addEventListener?.('focus', check);
       document.addEventListener?.('visibilitychange', check);
-      if (historyOpen) check();
+      if (settings === 'activity' || settings === 'whisparr') check();
       return () => {
         controller.abort();
         if (timer !== undefined) clearInterval(timer);
@@ -82,7 +84,7 @@ export function useCollectionJobs(state: any, setState: any, busy: boolean, hist
         document.removeEventListener?.('visibilitychange', check);
       };
     },
-    [state, polling, busy, historyOpen],
+    [state, polling, busy, settings],
   );
   return jobs;
 }

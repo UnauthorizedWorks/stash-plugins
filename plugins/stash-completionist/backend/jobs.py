@@ -322,6 +322,7 @@ def thumbnails(store, stash, job):
 
 
 def tick(store, stash, ident, token):
+    from whisparr_sync import sync_wishlist
     job = store.one('SELECT * FROM jobs WHERE id=? AND token=?', (ident, token))
     if not job or job['status'] != 'queued' or store.meta('quiesced', False):
         return {'skipped': True}
@@ -345,7 +346,9 @@ def tick(store, stash, ident, token):
         with store.db:
             checkpoint(store, job, status='running', error=None)
         try:
-            done = {'full': catalog, 'new': catalog, 'sync': sync_library, 'thumbnails': thumbnails, 'rankings': rankings}[job['kind']](store, stash, job)
+            handler = {'full': catalog, 'new': catalog, 'sync': sync_library, 'thumbnails': thumbnails,
+                       'rankings': rankings, 'whisparr': sync_wishlist}[job['kind']]
+            done = handler(store, stash, job)
         except HTTPFailure as exc:
             retryable = exc.status in (0, 429) or exc.status >= 500
             attempts = extra.get('attempts', 0)+1

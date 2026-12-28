@@ -15,7 +15,9 @@ export type LibraryEntry = {
   // entries without changing the index of real parents or search results.
   special?: { icon: React.ReactNode; links?: LibraryEntry[]; empty?: string };
   detail?: string;
+  detailContent?: React.ReactNode;
   meter?: React.ReactNode;
+  completion?: number;
   complete?: boolean;
   partial?: boolean;
   active?: boolean;
@@ -25,7 +27,7 @@ export type LibraryGroup = {
   label: string;
   glyph: string;
   fixed?: LibraryEntry;
-  trackers?: boolean;
+  trackers?: 'performer' | 'studio';
   createView?: () => void;
 };
 export type LibraryPath = Record<string, string>;
@@ -35,6 +37,7 @@ export type LibraryConfig = {
   home: boolean;
   ready: boolean;
   locked: boolean;
+  completionSort?: boolean;
   entries: LibraryEntry[];
   groups: LibraryGroup[];
   path: LibraryPath;
@@ -42,13 +45,13 @@ export type LibraryConfig = {
   open: (entry: LibraryEntry, via?: string) => void;
   groupTab?: string;
   deleteEntry?: (entry: LibraryEntry) => void;
-  switchTab?: (tab: string) => void;
+  switchTab?: (tab: string, trackerKind?: string) => void;
   change: (op: string, args: any) => Promise<void>;
 };
-export function readLibraryPath(search: string, tabs: readonly string[] = ['trackers']) {
+export function readLibraryPath(search: string | URLSearchParams, tabs: readonly string[] = ['trackers']) {
   const path: LibraryPath = {};
   if (!search) return path;
-  const query = new URLSearchParams(search);
+  const query = typeof search === 'string' ? new URLSearchParams(search) : search;
   for (const key of ['saved', 'scenes', 'performers', 'studios']) {
     const id = query.get(key);
     if (id && /^[\w-]+$/.test(id)) path[key] = id;
@@ -66,13 +69,24 @@ export function libraryQuery(path: LibraryPath) {
 }
 
 export const libraryCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
-export function libraryIndex(entries: LibraryEntry[], reverse = false) {
+export function libraryIndex(entries: LibraryEntry[], reverse = false, byCompletion = false) {
   const byId = new Map(entries.map((x) => [x.id, x]));
   const children = new Map<string, LibraryEntry[]>();
   // Keep pinned files above expandable virtual folders in either sort direction.
   const rank = (x: LibraryEntry) => (x.special ? (x.directory ? 1 : 0) : x.directory ? 2 : 3);
-  const sort = (a: LibraryEntry, b: LibraryEntry) =>
-    rank(a) - rank(b) || (reverse ? -1 : 1) * libraryCollator.compare(a.name, b.name);
+  const direction = reverse ? -1 : 1;
+  function sort(a: LibraryEntry, b: LibraryEntry) {
+    const category = rank(a) - rank(b);
+    if (category) return category;
+    if (byCompletion) {
+      // Folders and ties stay A–Z. Deferred counters follow known values in either direction.
+      if (a.completion == null || b.completion == null) {
+        if (a.completion != null) return -1;
+        if (b.completion != null) return 1;
+      } else if (a.completion !== b.completion) return direction * (a.completion - b.completion);
+    }
+    return (byCompletion ? 1 : direction) * libraryCollator.compare(a.name, b.name);
+  }
   for (const x of entries) {
     if (x.special?.links) children.set(x.id, [...x.special.links]);
     const key = x.parent && byId.get(x.parent)?.directory ? x.parent : x.group;

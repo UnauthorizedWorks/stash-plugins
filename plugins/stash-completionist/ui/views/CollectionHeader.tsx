@@ -2,6 +2,7 @@ import { ViewActions } from '@shared/filters';
 import { Breadcrumbs, EditableTitle, LibraryButton } from '@shared/browser';
 import { createElement } from '@shared/stash';
 import { date } from '../activity/time';
+import { icon } from '../icons';
 import type { Collection } from '../useCollection';
 import { completedFolder, collectionGroups } from './entries';
 import type { Views } from './useViews';
@@ -9,11 +10,11 @@ import type { Views } from './useViews';
 export function CollectionHeader({
   collection,
   views,
-  historyButton,
+  openSettings,
 }: {
   collection: Collection;
   views: Views;
-  historyButton: React.ReactNode;
+  openSettings: () => void;
 }) {
   const { state, activeView, path, tracker, trackerId, busy, dirty, sort, startJob, revertView } = collection;
   const { title, browser, rename, setNaming, suggestedName, saveView } = views;
@@ -74,7 +75,6 @@ export function CollectionHeader({
 
   return (
     <header className="sc-header">
-      {browser.expand}
       {browser.hidden && (
         <LibraryButton title="Library home" glyph="home" onClick={() => browser.navigate({})} />
       )}
@@ -101,7 +101,16 @@ export function CollectionHeader({
         )}
       </div>
       <div className="sc-header-actions">
-        {browser.hidden && historyButton}
+        {collection.wishlist && (
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={openSettings}
+            title="Whisparr settings and wishlist sync"
+          >
+            {icon('sync')} Whisparr
+          </button>
+        )}
         {tracker && (
           <ViewActions
             dirty={dirty}

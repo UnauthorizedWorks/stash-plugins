@@ -15,21 +15,13 @@
   .sc-grid {
     gap: 10px;
   }
-  .sc-pagination {
-    gap: 6px;
+}
+@container sc-content (max-width:520px) {
+  .sc-app .sc-scene-toolbar .sc-sort-control {
+    flex: 1 1 135px;
   }
 }
 @container sc-content (max-width:475px) {
-  .sc-scene-toolbar {
-    flex-wrap: wrap;
-  }
-  .sc-app .sc-scene-toolbar .sc-sort-control {
-    flex-basis: 100%;
-  }
-  .sc-list-controls .sc-pagination {
-    width: 100%;
-    justify-content: space-between;
-  }
   .sc-status-toggle {
     width: 37px;
     height: 35px;

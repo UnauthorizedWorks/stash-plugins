@@ -9,7 +9,9 @@ import uuid
 from pathlib import Path
 from clients import Stash
 from jobs import schedule, tick
-from store import Store, encode, endpoint, source_key, PREDICATES
+from logos import studio_logos
+from store import Store, encode, endpoint, source_key, PREDICATES, restricts_groups, scene_grouping
+import whisparr_sync
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -60,6 +62,9 @@ def bootstrap(store, stash, refresh_sources=True, include_counts=True):
     for view in views:
         view['folder'] = locations.get(view['id'])
         view['filters'] = json.loads(view['filters'])
+        grouping = view['filters'].pop('grouping', None)
+        if grouping:
+            view['grouping'] = grouping
         # Chips are available before the deferred counters. Resolve just the
         # selected IDs once per source using the entities_filter index.
         source = tracker_sources.get(view['tracker'])
@@ -72,9 +77,9 @@ def bootstrap(store, stash, refresh_sources=True, include_counts=True):
                     labels[key] = row['name'] if row else ''
         if include_counts:
             # Status-only views have exactly the tracker's completion denominator.
-            filtered = any(view['filters'].get(k) for k in PREDICATES)
+            filtered = restricts_groups(grouping) or any(view['filters'].get(k) for k in PREDICATES)
             total = totals.get(view['tracker'])
-            view['counters'] = store.counters(view['tracker'], view['filters']) if filtered or total is None else total
+            view['counters'] = store.counters(view['tracker'], view['filters'], grouping) if filtered or total is None else total
     result = {'sources': sources, 'trackers': trackers, 'views': views, 'folders': folders,
               'jobs': jobs, 'library_synced': synced, 'library_scene_count': library_count,
               'quiesced': store.meta('quiesced', False), 'request_interval': store.meta('request_interval', 1)}
@@ -93,6 +98,8 @@ def job_status(store):
                          ORDER BY status IN ('done','cancelled'), touched DESC, id LIMIT 100''')
     for job in rows:
         activity = json.loads(job.pop('value') or '{}')
+        if job['kind'] == 'whisparr':
+            job['summary'] = activity.get('summary')
         job['activity'] = activity.get('message') if job['status'] == 'running' else {'queued':'Waiting for Stash task queue', 'paused':'Paused', 'done':'Complete', 'cancelled':'Cancelled', 'error':'Needs attention'}.get(job['status'])
         rate = activity.get('seconds_per_item')
         job['eta_seconds'] = round((job['total']-job['processed'])*rate) if rate and job['total'] > job['processed'] and job['status'] in ('queued','running') else None
@@ -113,8 +120,12 @@ def dispatch(store, stash, args):
         return tick(store, stash, args.get('job'), args.get('token'))
     if op == 'jobs':
         return job_status(store)
+    if op in ('whisparr_settings', 'whisparr_test', 'whisparr_save', 'whisparr_disconnect'):
+        return whisparr_sync.configure(store, args)
     if op == 'dashboard':
         return bootstrap(store, stash, refresh_sources=False, include_counts=args.get('include_counts', True))
+    if op == 'studio_logos':
+        return studio_logos(store, stash, args.get('source'), args.get('ids'))
     if op == 'sources':
         return source_list(store, stash, True)
     if op == 'bootstrap':
@@ -144,7 +155,12 @@ def dispatch(store, stash, args):
         schedule(store, stash, job)
         return {'id': ident}
     if op in ('browse', 'scenes'):
-        result = store.list_scenes(args['tracker'], args.get('filters'), args.get('page', 1), args.get('sort', 'date'), args.get('page_size', 25), args.get('direction'))
+        result = store.list_scenes(
+            args['tracker'], args.get('filters'), args.get('page', 1), args.get('sort', 'date'),
+            args.get('page_size', 25), args.get('direction'), group_by=args.get('group_by'),
+            studio_search=args.get('studio_search', ''), studio_only=args.get('studio_only'),
+            coappearance_search=args.get('coappearance_search', ''), coappearance_only=args.get('coappearance_only'),
+            coappearance_genders=args.get('coappearance_genders'), folds=args.get('folds'))
         if op == 'browse' and args.get('include_facets') and args['tracker'] != '@wishlist':
             result['facets'] = store.facets(args['tracker'])
         return result
@@ -154,12 +170,23 @@ def dispatch(store, stash, args):
         return {'count': store.match_count(args['tracker'], args.get('filters'))}
     if op == 'review_preview':
         return {'count': store.review_count(args['tracker'], args.get('filters'))}
-    if op == 'review_wishlist':
-        return {'changed':store.review_items(args.get('items'),args['preference'])}
-    if op == 'review':
-        if args.get('ids') is None and not args.get('confirmed'):
-            raise ValueError('Confirm apply-to-all first')
-        return {'changed': store.review(args['tracker'], args.get('filters'), args.get('ids'), args['preference'], args.get('expected_count'))}
+    if op in ('review', 'review_wishlist'):
+        preference = args['preference']
+        additions = [] if preference == 'wishlisted' and (store.data / 'whisparr.json').exists() else None
+        if op == 'review_wishlist':
+            changed = store.review_items(args.get('items'), preference, additions)
+        else:
+            if args.get('ids') is None and not args.get('confirmed'):
+                raise ValueError('Confirm apply-to-all first')
+            changed = store.review(args['tracker'], args.get('filters'), args.get('ids'), preference,
+                                   args.get('expected_count'), additions)
+        if additions:
+            try:
+                whisparr_sync.enqueue(store, stash, additions)
+            except Exception:
+                # The review has committed. Do not roll back optimistic UI on a queue failure.
+                return {'changed': changed, 'warning': 'Wishlist saved. Could not queue Whisparr sync.'}
+        return {'changed': changed}
     if op in ('create_folder', 'rename_folder', 'delete_folder', 'move_view', 'move_items'):
         with store.db:
             store.db.execute('BEGIN IMMEDIATE')
@@ -214,6 +241,8 @@ def dispatch(store, stash, args):
         return {'id':ident, 'folders':folders, 'locations':locations}
     if op == 'save_view':
         store.tracker(args['tracker'])
+        filters = store.filters(args.get('filters'))
+        grouping = scene_grouping(args.get('grouping'))
         name = str(args.get('name', '')).strip()[:120]
         if not name:
             raise ValueError('A view needs a name')
@@ -227,7 +256,15 @@ def dispatch(store, stash, args):
                 locations = store.meta('view_locations', {})
                 set_location(locations, ident, target)
                 store.set_meta('view_locations', locations)
-            store.db.execute('INSERT INTO views VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,filters=excluded.filters', (ident, args['tracker'], name, encode(store.filters(args.get('filters')))))
+            # Keep layout in the existing view document. Older clients omit the
+            # field, while an explicit null restores the ungrouped layout.
+            if args.get('id') and 'grouping' not in args:
+                previous = store.one('SELECT filters FROM views WHERE id=?', (ident,))
+                if previous:
+                    grouping = json.loads(previous['filters']).get('grouping')
+            if grouping:
+                filters['grouping'] = grouping
+            store.db.execute('INSERT INTO views VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,filters=excluded.filters', (ident, args['tracker'], name, encode(filters)))
         return {'id': ident}
     if op in ('rename_view', 'rename_tracker'):
         name = str(args.get('name', '')).strip()[:120]
@@ -262,6 +299,8 @@ def dispatch(store, stash, args):
         if store.meta('quiesced', False):
             raise ValueError('Plugin is prepared for removal')
         kind = args['kind']
+        if kind == 'whisparr':
+            return whisparr_sync.enqueue(store, stash)
         if kind not in ('sync', 'full', 'new', 'thumbnails', 'rankings'):
             raise ValueError('Unknown job type')
         tracker = store.tracker(args['tracker']) if kind != 'sync' else None
@@ -296,13 +335,19 @@ def dispatch(store, stash, args):
         with store.db:
             # Replay the last page on resume to overlap offset boundaries.
             page = max(1, job['page']-1) if action == 'resume' and job['kind'] in ('full', 'new') else job['page']
-            store.db.execute('UPDATE jobs SET status=?,token=?,page=?,touched=?,error=NULL WHERE id=?', (status, token, page, time.time(), job['id']))
+            changed = store.db.execute("""UPDATE jobs SET status=?,token=?,page=?,touched=?,error=NULL
+                WHERE id=? AND token=? AND status NOT IN ('done','cancelled')""",
+                (status, token, page, time.time(), job['id'], job['token']))
+            if not changed.rowcount:
+                raise ValueError('Job is no longer active')
             if action == 'resume':
                 progress = store.meta('activity:' + job['id'], {})
                 progress['progress_at'] = time.time()
                 store.set_meta('activity:' + job['id'], progress)
             if action == 'cancel':
                 store.db.execute('DELETE FROM sync_stage WHERE job=?', (job['id'],))
+                if job['kind'] == 'whisparr':
+                    store.db.execute('DELETE FROM whisparr_queue')
         if action == 'resume':
             schedule(store, stash, {**job, 'token': token})
         return {'ok': True}
@@ -335,6 +380,7 @@ def dispatch(store, stash, args):
             with store.db:
                 store.db.execute("UPDATE jobs SET token=?,status='cancelled' WHERE kind='thumbnails' AND status!='done'", (str(uuid.uuid4()),))
                 store.db.execute('UPDATE scenes SET thumbnail=NULL,image_error=NULL')
+                store.db.execute("DELETE FROM meta WHERE key GLOB 'studio-logo:*'")
                 # Prevent in-progress catalog imports from refilling the cache.
                 store.set_meta('images_cleared', True)
             shutil.rmtree(store.data / 'thumbnails')
@@ -352,15 +398,16 @@ def run(fragment, root=ROOT):
     args = fragment.get('args') or {}
     op = args.get('op', 'bootstrap')
     root = Path(root)
-    # Tick must never create storage after reset/removal.
-    if op == 'tick' and not (root / 'data/completionist.sqlite3').exists():
+    # Late background requests must never create storage after reset/removal.
+    background = op in ('tick', 'studio_logos')
+    if background and not (root / 'data/completionist.sqlite3').exists():
         return {'skipped': True}
     exclusive = op in ('reset', 'quiesce', 'clear_thumbnails', 'cleanup')
     with (root / '.runtime.lock').open('a') as lifecycle:
         fcntl.flock(lifecycle, fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)
-        if op == 'tick' and not (root / 'data/completionist.sqlite3').exists():
+        if background and not (root / 'data/completionist.sqlite3').exists():
             return {'skipped': True}
-        store = Store(root, create=op != 'tick')
+        store = Store(root, create=not background)
         try:
             return dispatch(store, Stash(fragment), args)
         finally:

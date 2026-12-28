@@ -1,12 +1,19 @@
 import { useViewGuard } from '@shared/filters';
 import { type LibraryPath } from '@shared/browser';
+import { useBrowserSetting } from '@shared/browser/settings';
 import { PATH, api, useEffect, useRef, useState } from '@shared/stash';
 import { useUnloadWarning } from '@shared/hooks';
 import { loadCollection, rpc } from './api';
 import { resultsRevision } from './activity/jobs';
 import { emptyFilters } from './views/filters';
 import { filterSignature } from './views/catalogFilters';
-import { collectionPath, pageSizeKey, preferredPageSize, restoreNavigation } from './views/navigation';
+import {
+  groupingSignature,
+  restoreNavigation,
+  type SettingsSection,
+  type SceneGrouping,
+  writeSceneGrouping,
+} from './views/navigation';
 
 export type Collection = ReturnType<typeof useCollection>;
 
@@ -18,14 +25,18 @@ export function useCollection() {
     [workingNames, setWorkingNames] = useState(new Map<string, string>());
   const [creating, setCreating] = useState(null as null | string);
   const [proposedTitle, setProposedTitle] = useState('');
-  const [pageSize, setPageSize] = useState(preferredPageSize),
-    [editor, setEditor] = useState(null as null | string);
-  const [page, setPage] = useState(1);
+  const [editor, setEditor] = useState(null as null | string);
   const [sort, setSort] = useState('date');
+  const [grouping, setGrouping] = useState<SceneGrouping>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [path, setPath] = useState<LibraryPath>({});
+  const [settings, setSettings] = useState<SettingsSection | ''>('');
+  const [counterFormat, setCounterFormat] = useBrowserSetting('counterFormat', 'counts', [
+    'counts',
+    'percent',
+  ]);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [loadingScenes, setLoadingScenes] = useState(false);
   const [leaveTarget, setLeaveTarget] = useState(null as any);
@@ -40,6 +51,7 @@ export function useCollection() {
   const dirty =
     !!activeView &&
     (filterSignature(filters) !== filterSignature(activeView.filters) ||
+      groupingSignature(grouping) !== groupingSignature(activeView.grouping) ||
       (!!proposedTitle && proposedTitle !== activeView.name));
   useUnloadWarning(dirty);
   const refresh = async () => {
@@ -53,17 +65,13 @@ export function useCollection() {
         'dashboard',
         { include_counts: false },
         (s) => {
-          const nav = restoreNavigation(
-            window.location?.href || 'http://localhost' + PATH,
-            s,
-            preferredPageSize(),
-          );
-          setPath(collectionPath(nav));
+          const nav = restoreNavigation(window.location?.href || 'http://localhost' + PATH, s);
+          setSettings(nav.settings);
+          setPath(nav.path);
           setTrackerId(nav.tracker);
           setViewId(nav.view?.id || '');
           setFilters(nav.view?.filters || emptyFilters());
-          setPage(nav.page);
-          setPageSize(nav.pageSize);
+          setGrouping(nav.grouping);
           setLoadingScenes(!!nav.tracker);
           setState(s);
         },
@@ -77,15 +85,21 @@ export function useCollection() {
     if (!state || !window.location || !window.history) return;
     const url = new URL(window.location.href);
     if (url.pathname !== PATH) return;
-    for (const key of ['tracker', 'view', 'page', 'pageSize', 'saved', 'tab']) url.searchParams.delete(key);
+    if (settings) url.searchParams.set('settings', settings);
+    else url.searchParams.delete('settings');
+    for (const key of ['tracker', 'view', 'page', 'pageSize', 'saved', 'tab', 'trackerKind'])
+      url.searchParams.delete(key);
     if (path.saved) url.searchParams.set('saved', path.saved);
-    if (path.tab === 'trackers' && !trackerId) url.searchParams.set('tab', 'trackers');
+    const viewingTracker = !!trackerId && !viewId && !wishlist;
+    if (path.tab === 'trackers') {
+      if (!viewingTracker) url.searchParams.set('tab', 'trackers');
+      if (path.trackerKind) url.searchParams.set('trackerKind', path.trackerKind);
+    } else if (viewingTracker) url.searchParams.set('tab', 'views');
     if (trackerId) {
       url.searchParams.set('tracker', trackerId);
       if (viewId) url.searchParams.set('view', viewId);
-      url.searchParams.set('page', String(page));
     }
-    url.searchParams.set('pageSize', String(pageSize));
+    writeSceneGrouping(url.searchParams, trackerId ? grouping : null, activeView?.grouping);
     const target = url.pathname + url.search + url.hash;
     if (url.href !== window.location.href) {
       const method = historyInitialized.current ? 'pushState' : 'replaceState';
@@ -93,25 +107,19 @@ export function useCollection() {
     }
     historyInitialized.current = true;
     lastNavigationUrl.current = target;
-  }, [trackerId, viewId, page, pageSize, state, path]);
-  useEffect(() => {
-    try {
-      window.localStorage?.setItem(pageSizeKey, String(pageSize));
-    } catch {}
-  }, [pageSize]);
+  }, [trackerId, viewId, state, path, grouping, settings]);
   useEffect(() => {
     if (!state || !window.addEventListener) return;
     const navigate = () => {
       if (window.location.pathname !== PATH) return;
-      const nav = restoreNavigation(window.location.href, state, preferredPageSize());
+      const nav = restoreNavigation(window.location.href, state);
       if (dirty && nav.view?.id !== viewId) {
         window.history.pushState(window.history.state, '', lastNavigationUrl.current);
         setLeaveTarget({
           id: nav.tracker,
           view: nav.view,
-          destination: collectionPath(nav),
-          page: nav.page,
-          pageSize: nav.pageSize,
+          destination: nav.path,
+          grouping: nav.grouping,
         });
         return;
       }
@@ -122,18 +130,21 @@ export function useCollection() {
         setProposedTitle('');
         setWorkingNames(new Map());
       }
-      setPath(collectionPath(nav));
+      setSettings(nav.settings);
+      setPath(nav.path);
       if (nav.tracker === '@wishlist' && ['popularity', 'trending'].includes(sort)) setSort('date');
       setTrackerId(nav.tracker);
       setViewId(nav.view?.id || '');
-      setPage(nav.page);
-      setPageSize(nav.pageSize);
+      if (groupingSignature(grouping) !== groupingSignature(nav.grouping)) {
+        setGrouping(nav.grouping);
+        setSelected([]);
+      }
       historyInitialized.current = false;
       lastNavigationUrl.current = window.location.pathname + window.location.search + window.location.hash;
     };
     window.addEventListener('popstate', navigate);
     return () => window.removeEventListener('popstate', navigate);
-  }, [state, trackerId, viewId, dirty]);
+  }, [state, trackerId, viewId, dirty, grouping, sort]);
   useEffect(
     function loadCounts() {
       if (!state?.counts_pending) return;
@@ -162,20 +173,29 @@ export function useCollection() {
       setBusy(false);
     }
   }
-  function selectTracker(id: string, view?: any, force = false, destination?: LibraryPath) {
+  function selectTracker(
+    id: string,
+    view?: any,
+    force = false,
+    destination?: LibraryPath,
+    layout: SceneGrouping = view?.grouping ?? null,
+  ) {
     if (dirty && !force) {
       setLeaveTarget({ id, view, destination });
       return;
     }
     if (id === '@wishlist' && ['popularity', 'trending'].includes(sort)) setSort('date');
-    setPath(destination ?? { ...path, tab: id && !view && id !== '@wishlist' ? 'trackers' : '' });
+    setSettings('');
+    // A newly added tracker may not be in the dashboard until refresh.
+    // Let its actual kind select the subtab once the tracker is available.
+    setPath(destination ?? { saved: path.saved, tab: id && !view && id !== '@wishlist' ? 'trackers' : '' });
     setProposedTitle('');
     setWorkingNames(new Map());
     setCreating(null);
     setTrackerId(id);
     setViewId(view?.id || '');
     setFilters(view?.filters || emptyFilters());
-    setPage(1);
+    setGrouping(layout);
     setSelected([]);
     setEditor(null);
   }
@@ -194,21 +214,35 @@ export function useCollection() {
   );
   const startJob = (kind: string) => act(() => rpc('start_job', { kind, tracker: trackerId }));
 
-  function resetPage() {
-    setPage(1);
+  function changeGrouping(next: SceneGrouping) {
+    // Keep the gender selection when editing or clearing a name search.
+    if (grouping?.kind === 'coappearance' && next?.kind === 'coappearance') {
+      const { genders = grouping.genders, ...rest } = next;
+      next = genders?.length ? { ...rest, genders } : rest;
+    }
+    // Replace the current search as the user types. Layout and drill-down changes
+    // get their own history entries.
+    if (grouping && grouping.kind === next?.kind && !grouping.only && !next.only)
+      historyInitialized.current = false;
+    setGrouping(next);
     setSelected([]);
   }
 
   function revertView() {
     setFilters(activeView.filters);
+    setGrouping(activeView.grouping ?? null);
     setProposedTitle('');
     setWorkingNames(new Map());
-    resetPage();
+    setSelected([]);
   }
 
   return {
     state,
     setState,
+    settings,
+    setSettings,
+    counterFormat,
+    setCounterFormat,
     revision,
     refresh,
     act,
@@ -249,11 +283,8 @@ export function useCollection() {
     setCreating,
     sort,
     setSort,
-    page,
-    setPage,
-    pageSize,
-    setPageSize,
-    resetPage,
+    grouping,
+    changeGrouping,
     selected,
     setSelected,
     loadingScenes,

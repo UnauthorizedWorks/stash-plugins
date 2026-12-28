@@ -402,6 +402,270 @@ class CompletionistTests(unittest.TestCase):
         with patch.object(self.s,'facets',side_effect=AssertionError('Unnecessary facet query')):
             result=dispatch(self.s,None,{'op':'browse','tracker':'tracker','page':2})
         self.assertNotIn('facets',result)
+
+    def test_saved_grouping_round_trip_includes_search_exact_credit_and_genders(self):
+        self.seed([scene('a', ('p1','p2','p3'), studio='Sun'), scene('b', ('p1','p2'), studio='Sky'),
+                   scene('c', ('p1','p3'), studio='Sun'), scene('d', studio='Sun')])
+        self.own('a')
+        self.s.review('tracker', {}, ['b'], 'wishlisted')
+        self.s.review('tracker', {}, ['c'], 'ignored')
+        save = dict(op='save_view', tracker='tracker', name='Grouped', filters={'hide_ignored':True})
+        selected = dict(kind='coappearance', search='p2', only=dict(source=SOURCE,id='p2'), genders=['MALE'])
+        save['id'] = dispatch(self.s, None, dict(save, grouping=selected))['id']
+        def view(counts=True):
+            return dispatch(self.s, None, dict(op='dashboard', include_counts=counts))['views'][0]
+        self.assertEqual(view(False)['grouping'], selected)
+        self.assertNotIn('grouping', view()['filters'])
+        self.assertEqual(view()['counters'], dict(k=1,m=1,n=2,total=2))
+        dispatch(self.s, None, dict(save, name='Legacy edit'))
+        self.assertEqual(view()['grouping'], selected)
+        for grouping, browse in [
+                (dict(kind='studio',search='Su'), dict(studio_search='Su')),
+                (dict(kind='coappearance',search='',genders=['FEMALE','MALE']), dict(coappearance_genders=['FEMALE','MALE'])),
+                (dict(kind='coappearance',search='p3'), dict(coappearance_search='p3')),
+                (dict(kind='coappearance',search='',genders=['NON_BINARY']), dict(coappearance_genders=['NON_BINARY']))]:
+            dispatch(self.s, None, dict(save, grouping=grouping))
+            self.assertEqual(view()['grouping'], grouping)
+            result = self.s.list_scenes('tracker', save['filters'], group_by=grouping['kind'], **browse)
+            self.assertEqual(view()['counters'], result['counters'])
+        dispatch(self.s, None, dict(save, grouping=None))
+        self.assertNotIn('grouping', view())
+        self.assertEqual(view()['counters'], self.counts())
+
+    def test_group_layout_alone_reuses_tracker_counts_and_invalid_settings_do_not_overwrite(self):
+        self.seed()
+        save = dict(op='save_view', tracker='tracker', name='Grouped', grouping=dict(kind='studio', search=''))
+        save['id'] = dispatch(self.s, None, save)['id']
+        for invalid in ['unknown', dict(kind='other'), dict(kind='coappearance',genders='MALE'),
+                        dict(kind='studio',only={'id':'child'}), dict(kind='studio', search=42)]:
+            with self.assertRaises(ValueError):
+                dispatch(self.s, None, dict(save, grouping=invalid))
+        with patch.object(self.s, 'counters', wraps=self.s.counters) as counters:
+            view = dispatch(self.s, None, dict(op='dashboard'))['views'][0]
+        self.assertEqual(counters.call_count, 1)
+        self.assertEqual(view['grouping'], save['grouping'])
+        self.assertEqual(view['counters'], self.counts())
+
+    def test_grouped_browse_indexes_existing_credits_and_follows_reimports(self):
+        self.seed()
+        self.s.db.execute('DROP INDEX studio_by_scene')
+        self.s.db.execute('DROP INDEX performer_groups')
+        self.s.db.execute("CREATE INDEX performer_by_scene ON entities(source,scene,id,name) WHERE kind='performer'")
+        self.s.db.close()
+        self.s = Store(self.root, create=False)
+        self.assertNotIn('performer_by_scene', [r['name'] for r in self.s.rows('PRAGMA index_list(entities)')])
+        for kind, index, total in [('studio', 'studio_by_scene', 3), ('coappearance', 'performer_groups', 1)]:
+            statements = []
+            self.s.db.set_trace_callback(statements.append)
+            try:
+                result = self.s.list_scenes('tracker', group_by=kind)
+            finally:
+                self.s.db.set_trace_callback(None)
+            self.assertEqual(result['scenes'][0][kind + '_group']['total'], total)
+            query = next(sql for sql in statements if 'group_total' in sql)
+            plan = [row[3] for row in self.s.db.execute('EXPLAIN QUERY PLAN ' + query)]
+            self.assertTrue(any('SEARCH e USING' in step and index in step for step in plan), plan)
+        self.seed([scene('a', studio='New studio'), dict(scene('b'), studio=None)])
+        page = self.s.list_scenes('tracker', group_by='studio', studio_search='New')
+        self.assertEqual([s['id'] for s in page['scenes']], ['a'])
+        self.assertEqual(page['scenes'][0]['studio_group']['name'], 'New studio')
+        self.assertEqual(self.s.list_scenes('tracker', group_by='studio', studio_search='child')['total'], 1)
+
+    def test_studios_group_before_paging_and_sort_scenes_within_each_studio(self):
+        self.seed([scene('a', studio='Beacon'), scene('b', studio='atlas'), scene('c', studio='Beacon'),
+                   scene('d', studio='atlas'), scene('e', studio='atlas'), dict(scene('f'), studio=None)])
+        args = dict(op='browse', tracker='tracker', group_by='studio', page_size=2, sort='title', direction='desc')
+        pages = [dispatch(self.s, None, dict(args, page=i)) for i in (1, 2, 3)]
+        self.assertEqual([p['total'] for p in pages], [6, 6, 6])
+        rows = [row for page in pages for row in page['scenes']]
+        self.assertEqual([row['id'] for row in rows], ['e', 'd', 'b', 'c', 'a', 'f'])
+        self.assertEqual([{k:v for k,v in row['studio_group'].items() if k != 'counters'} for row in rows],
+                         [dict(source=SOURCE, id='atlas', name='atlas', total=3)] * 3 +
+                         [dict(source=SOURCE, id='Beacon', name='Beacon', total=2)] * 2 +
+                         [dict(source='', id='', name='', total=1)])
+        flat = self.s.list_scenes('tracker', sort='title', direction='desc')
+        self.assertEqual([r['id'] for r in flat['scenes']], list('fedcba'))
+        self.assertNotIn('studio_group', flat['scenes'][0])
+
+    def test_collapsed_studios_take_one_row_with_no_hidden_scene_details(self):
+        self.seed([scene(str(i), studio='Atlas') for i in range(90)] +
+                  [scene('b', studio='Beacon'), dict(scene('c'), studio=None)])
+        self.own('0')
+        self.s.review('tracker', {}, ['1'], 'ignored')
+        args = dict(op='browse', tracker='tracker', group_by='studio', page_size=2,
+                    filters={'statuses':['unreviewed']}, folds=dict(all=True, exceptions=[]))
+        first = dispatch(self.s, None, args)
+        self.assertEqual((first['row_count'], first['row_total'], first['total']), (2, 3, 90))
+        self.assertEqual(first['scenes'], [])
+        self.assertEqual([g['id'] for g in first['groups']], ['Atlas','Beacon'])
+        self.assertEqual(first['groups'][0]['counters'], dict(k=1, m=0, n=89, total=90))
+        last = dispatch(self.s, None, dict(args, page=2))
+        self.assertEqual([g['id'] for g in last['groups']], [''])
+        self.assertEqual(last['row_count'], 1)
+        self.assertEqual(dispatch(self.s, None, dict(args, page=3))['row_count'], 0)
+        opened = dispatch(self.s, None, dict(args, folds=dict(all=False, exceptions=[SOURCE+':Atlas'])))
+        self.assertEqual([s['id'] for s in opened['scenes']], ['b'])
+        self.assertEqual(opened['counters'], first['counters'])
+        self.assertEqual(opened['groups'], first['groups'])
+        self.assertEqual(dispatch(self.s, None, dict(args, filters={'statuses':[]}))['groups'], [])
+        with self.assertRaises(ValueError):
+            dispatch(self.s, None, dict(args, folds={'exceptions':'bad'}))
+
+    def test_collapsed_coappearances_preserve_shared_scenes_and_counters(self):
+        self.seed([scene('a', ('p1','p2','p3')), scene('b', ('p1','p2')), scene('c', ('p1','p3'))])
+        args = dict(op='browse', tracker='tracker', group_by='coappearance',
+                    folds=dict(all=True, exceptions=[SOURCE+':p3']))
+        result = dispatch(self.s, None, args)
+        self.assertEqual([g['id'] for g in result['groups']], ['p2','p3'])
+        self.assertEqual([s['id'] for s in result['scenes']], ['a','c'])
+        self.assertEqual((result['total'], result['scene_total'], result['row_total']), (4,3,3))
+        self.assertEqual(result['counters'], dict(k=0, m=0, n=3, total=3))
+
+    def test_studio_search_is_literal_and_combines_with_saved_filters_and_statuses(self):
+        self.seed([scene('a', studio='Étoile %_'), scene('b', studio='Étoile %_'),
+                   scene('c', studio='Étoile %_'), scene('d', studio='Étoile 01'),
+                   scene('e', tags=('t2',), studio='Étoile %_')])
+        self.own('a')
+        self.s.review('tracker', {}, ['b'], 'wishlisted')
+        self.s.review('tracker', {}, ['c'], 'ignored')
+        filters = dict(studio=['parent'], tag=['t1'], statuses=['wishlisted'])
+        args = dict(op='browse', tracker='tracker', group_by='studio', filters=filters)
+        page = dispatch(self.s, None, dict(args, studio_search='  étoILE %_ '))
+        self.assertEqual(page['total'], 1)
+        self.assertEqual(page['counters'], dict(k=1, m=1, n=2, total=3))
+        self.assertEqual(page['scenes'][0]['id'], 'b')
+        self.assertEqual(page['scenes'][0]['studio_group']['total'], 1)
+        self.assertEqual(page['scenes'][0]['studio_group']['counters'], dict(k=1, m=1, n=2, total=3))
+        self.assertEqual(dispatch(self.s, None, dict(args, studio_search='Parent'))['counters']['total'], 0)
+        self.assertEqual(dispatch(self.s, None, args)['counters']['total'], 4)
+
+    def test_studio_groups_distinguish_same_name_ids_and_wishlist_sources(self):
+        second = scene('b', studio='second')
+        second['studio']['name'] = 'child'
+        self.seed([scene('a'), second])
+        self.s.review('tracker', {}, ['a', 'b'], 'wishlisted')
+        with self.s.db:
+            self.s.db.execute("INSERT INTO sources VALUES ('other','https://other.example/graphql','Other',NULL)")
+            self.s.db.execute("INSERT INTO scenes(source,id,title,metadata,preference) VALUES ('other','a','Other scene','{}','wishlisted')")
+            self.s.db.execute("INSERT INTO entities VALUES ('other','a','studio','child','child',NULL)")
+        rows = self.s.list_scenes('@wishlist', group_by='studio', studio_search='hil')['scenes']
+        groups = [row['studio_group'] for row in rows]
+        self.assertCountEqual([(g['source'], g['id'], g['total']) for g in groups],
+                              [(SOURCE, 'child', 1), (SOURCE, 'second', 1), ('other', 'child', 1)])
+        exact = dispatch(self.s, None, dict(op='browse', tracker='@wishlist', group_by='studio',
+                                          studio_search='unrelated', studio_only=dict(source=SOURCE, id='child')))
+        self.assertEqual([(r['source'], r['id']) for r in exact['scenes']], [(SOURCE, 'a')])
+        self.assertEqual(exact['counters'], dict(k=0, m=1, n=1, total=1))
+
+    def test_coappearances_group_before_paging_without_inflating_tracker_progress(self):
+        self.seed([scene('a', ('p1','p2','p3','p2')), scene('b', ('p1','p2')),
+                   scene('c', ('p3','p1')), scene('d'), scene('e', ())])
+        self.own('a')
+        self.s.review('tracker', {}, ['b'], 'wishlisted')
+        self.s.review('tracker', {}, ['c'], 'ignored')
+        args = dict(op='browse', tracker='tracker', group_by='coappearance', page_size=1, sort='title')
+        pages = [dispatch(self.s, None, dict(args, page=i)) for i in range(1,8)]
+        for page in pages:
+            self.assertEqual((page['total'], page['scene_total']), (6, 5))
+            self.assertEqual(page['counters'], dict(k=1, m=1, n=4, total=5))
+        self.assertEqual(pages[-1]['scenes'], [])
+        rows = [r for page in pages for r in page['scenes']]
+        self.assertEqual([(r['coappearance_group']['id'], r['id']) for r in rows],
+                         [('p2','a'), ('p2','b'), ('p3','a'), ('p3','c'), ('','d'), ('','e')])
+        self.assertEqual(rows[1]['coappearance_group']['counters'], dict(k=1, m=1, n=2, total=2))
+        self.assertEqual(rows[2]['coappearance_group']['counters'], dict(k=1, m=0, n=1, total=2))
+        filtered = dispatch(self.s, None, dict(args, filters={'statuses':['available']}, page_size=20))
+        self.assertEqual((filtered['total'], filtered['scene_total']), (2,1))
+        self.assertEqual(filtered['counters'], pages[0]['counters'])
+        group = filtered['scenes'][1]['coappearance_group']
+        self.assertEqual(group['total'], 1)
+        self.assertEqual(group['counters'], rows[2]['coappearance_group']['counters'])
+        self.assertEqual(dispatch(self.s, None, dict(args, filters={'statuses':[]}))['total'], 0)
+
+    def test_coappearance_genders_filter_heading_credits_before_counts_and_pagination(self):
+        self.seed([scene('a', ('p1','p2','p3')), scene('b', ('p1','p2')),
+                   scene('c', ('p1','p3')), scene('d', ('p1',))])
+        self.own('a')
+        self.s.review('tracker', {}, ['b'], 'wishlisted')
+        self.s.review('tracker', {}, ['c'], 'ignored')
+        args = dict(op='browse', tracker='tracker', group_by='coappearance', page_size=1, sort='title')
+        def page(genders, **kwargs):
+            return dispatch(self.s, None, dict(args, coappearance_genders=genders, **kwargs))
+        male = page(['MALE'], page=2)
+        self.assertEqual((male['total'], male['scene_total']), (2, 2))
+        self.assertEqual(male['scenes'][0]['id'], 'b')
+        self.assertEqual(male['counters'], dict(k=1, m=1, n=2, total=2))
+        self.assertEqual(male['scenes'][0]['coappearance_group']['counters'], male['counters'])
+        female = page(['FEMALE'], filters={'hide_ignored':True})
+        self.assertEqual(female['total'], 1)
+        self.assertEqual(female['scenes'][0]['coappearance_group']['id'], 'p3')
+        self.assertEqual(female['counters'], dict(k=1, m=0, n=1, total=2))
+        both = page(['FEMALE','MALE'])
+        self.assertEqual((both['total'], both['scene_total']), (4,3))
+        self.assertEqual(page([])['scene_total'], 4)
+        self.assertEqual(page(['MALE'], coappearance_search='p3')['total'], 0)
+        self.assertEqual(page(['FEMALE'], coappearance_only=dict(source=SOURCE,id='p2'))['total'], 0)
+        self.assertEqual(page(['MALE'], coappearance_only=dict(source=SOURCE,id='p2'))['total'], 2)
+        # The wishlist has no tracked performer to remove from the credits.
+        for gender, ident in [('FEMALE', 'p1'), ('MALE', 'p2')]:
+            wish = page([gender], tracker='@wishlist')
+            self.assertEqual(wish['total'], 1)
+            self.assertEqual(wish['scenes'][0]['coappearance_group']['id'], ident)
+        self.assertEqual(page(['MALE'], group_by='studio')['total'], 4)
+        self.assertEqual(page(['MALE'], group_by=None)['total'], 4)
+
+    def test_coappearance_unknown_requires_a_credit_and_genders_support_stash_enum(self):
+        record = scene('a', ('p1','one','two','three','four','five'))
+        for p,gender in zip(record['performers'][1:], ['NON_BINARY', 'TRANSGENDER_MALE',
+                                                      'TRANSGENDER_FEMALE', 'INTERSEX', None]):
+            p['performer']['gender'] = gender
+        self.seed([record,scene('solo')])
+        def browse(genders):
+            return self.s.list_scenes('tracker', group_by='coappearance', coappearance_genders=genders)
+        for gender, ident in [('NON_BINARY','one'), ('TRANSGENDER_MALE','two'), ('TRANSGENDER_FEMALE','three'),
+                              ('INTERSEX','four'), ('UNKNOWN','five')]:
+            page = browse([gender])
+            self.assertEqual([r['coappearance_group']['id'] for r in page['scenes']], [ident])
+        self.assertEqual(browse(['MALE','FEMALE'])['total'], 0)
+        for value in ['MALE', [None], ['t'], ['MALE']*33, ['a,b']]:
+            with self.assertRaises(ValueError):
+                browse(value)
+
+    def test_coappearance_search_exact_selection_filters_and_reimports(self):
+        first = scene('a', ('p1', 'one', 'two'))
+        for p in first['performers'][1:]:
+            p['performer']['name'] = 'Écho %_'
+        self.seed([first, scene('b', ('p1', 'third'), tags=('t2',))])
+        args = dict(op='browse', tracker='tracker', group_by='coappearance', filters={'tag':['t1']},
+                    coappearance_search='  éCHO %_ ')
+        page = dispatch(self.s, None, args)
+        self.assertEqual([r['coappearance_group']['id'] for r in page['scenes']], ['one','two'])
+        self.assertEqual(page['counters']['total'], 1)
+        exact = dict(args, coappearance_only={'source':SOURCE, 'id':'two'}, coappearance_search='unused')
+        self.assertEqual(dispatch(self.s, None, exact)['total'], 1)
+        with self.assertRaises(ValueError):
+            dispatch(self.s, None, dict(args, coappearance_only={'id':'one'}))
+        self.seed([scene('a', ('p1', 'third'))])
+        self.assertEqual(dispatch(self.s, None, exact)['total'], 0)
+        page = dispatch(self.s, None, dict(args, coappearance_search='third'))
+        self.assertEqual([r['id'] for r in page['scenes']], ['a'])
+
+    def test_coappearance_wishlist_and_studio_trackers_include_all_performers_by_source(self):
+        self.seed([scene('a', ('p1','p2'))])
+        self.s.review('tracker', {}, ['a'], 'wishlisted')
+        with self.s.db:
+            self.s.db.execute("UPDATE trackers SET kind='studio' WHERE id='tracker'")
+            self.s.db.execute("INSERT INTO sources VALUES ('other','https://other.example/graphql','Other',NULL)")
+            self.s.db.execute("INSERT INTO scenes(source,id,title,metadata,preference) VALUES ('other','a','Other','{}','wishlisted')")
+            self.s.db.execute("INSERT INTO entities VALUES ('other','a','performer','p1','p1',NULL)")
+        page = self.s.list_scenes('tracker', group_by='coappearance')
+        self.assertEqual([r['coappearance_group']['id'] for r in page['scenes']], ['p1','p2'])
+        page = self.s.list_scenes('@wishlist', group_by='coappearance')
+        self.assertEqual((page['total'], page['scene_total'], page['counters']['m']), (3,2,2))
+        self.assertEqual([r['coappearance_group']['total'] for r in page['scenes']], [1,1,1])
+        exact = self.s.list_scenes('@wishlist', group_by='coappearance', coappearance_only=dict(source='other', id='p1'))
+        self.assertEqual([r['source'] for r in exact['scenes']], ['other'])
+
     def test_global_wishlist_deduplicates_trackers_and_keeps_orphan_history(self):
         self.seed()
         self.s.review('tracker',{},['a','b','c'],'wishlisted')

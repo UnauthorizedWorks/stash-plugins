@@ -31,7 +31,11 @@ export function dropdownPosition(
   };
 }
 
-export function useFilterDropdown(kind: 'fields' | 'entity', open: boolean | string, close: () => void) {
+export function useFilterDropdown(
+  kind: 'fields' | 'entity' | 'choices',
+  open: boolean | string,
+  close: () => void,
+) {
   const anchorRef = useRef(null),
     menuRef = useRef(null);
   useLayoutEffect(() => {
@@ -39,7 +43,7 @@ export function useFilterDropdown(kind: 'fields' | 'entity', open: boolean | str
     const menu = menuRef.current,
       anchor = anchorRef.current;
     if (!menu || !anchor) return;
-    const body = anchor.closest('.vf-body');
+    const body = anchor.closest(kind === 'choices' ? 'main' : '.vf-body');
     const entity = kind === 'entity';
     const position = () => {
       const box = anchor.getBoundingClientRect();
@@ -64,6 +68,8 @@ export function useFilterDropdown(kind: 'fields' | 'entity', open: boolean | str
       // Keep the body steady until the outside click has a target, or Tab leaves.
       body.style.height = body.getBoundingClientRect().height + 'px';
       menu.querySelector('input').focus({ preventScroll: true });
+    }
+    if (kind !== 'fields') {
       document.addEventListener('click', outside, true);
       document.addEventListener('keyup', outside, true);
     }
@@ -78,8 +84,8 @@ export function useFilterDropdown(kind: 'fields' | 'entity', open: boolean | str
       body.removeEventListener('scroll', position);
       window.visualViewport?.removeEventListener('resize', position);
       window.visualViewport?.removeEventListener('scroll', position);
-      if (entity) {
-        body.style.height = '';
+      if (entity) body.style.height = '';
+      if (kind !== 'fields') {
         document.removeEventListener('click', outside, true);
         document.removeEventListener('keyup', outside, true);
       }

@@ -1,7 +1,12 @@
-import { createElement } from '@shared/stash';
+import { api, createElement } from '@shared/stash';
+
+export function SettingsIcon() {
+  const { ReactFontAwesome, FontAwesomeSolid } = api.libraries;
+  return <ReactFontAwesome.FontAwesomeIcon icon={FontAwesomeSolid.faCog} aria-hidden />;
+}
 
 const paths: Record<string, string[]> = {
-  history: ['M3 4v6h6', 'M3 10a9 9 0 1 1 1.8 7.4', 'M12 7v5l3 2'],
+  top: ['M4 3h16', 'm5 14 7-8 7 8', 'M12 9v13'],
   sync: ['M4 4v6h6', 'M20 20v-6h-6', 'M4 10a8 8 0 0 1 14.8-2M20 14a8 8 0 0 1-14.8 2'],
   close: ['M6 6l12 12', 'M18 6 6 18'],
   circle: ['M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0'],

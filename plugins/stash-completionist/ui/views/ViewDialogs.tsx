@@ -19,8 +19,6 @@ export function ViewDialogs({ collection, views }: { collection: Collection; vie
     leaveTarget,
     setLeaveTarget,
     selectTracker,
-    setPage,
-    setPageSize,
     revertView,
   } = collection;
   const {
@@ -90,7 +88,7 @@ export function ViewDialogs({ collection, views }: { collection: Collection; vie
               </label>
             ),
             submit: (name: string, folder: string, next: FilterRule[]) =>
-              saveView(name, true, folder, base.id, catalogFilters(next, draftFilters, []), next),
+              saveView(name, true, folder, base.id, catalogFilters(next, draftFilters, []), next, null),
           }}
         />
       )}
@@ -126,11 +124,13 @@ export function ViewDialogs({ collection, views }: { collection: Collection; vie
               return beginView();
             }
             if (leaveTarget.resume) return leaveTarget.resume();
-            selectTracker(leaveTarget.id, leaveTarget.view, true, leaveTarget.destination);
-            if (leaveTarget.page) {
-              setPage(leaveTarget.page);
-              setPageSize(leaveTarget.pageSize);
-            }
+            selectTracker(
+              leaveTarget.id,
+              leaveTarget.view,
+              true,
+              leaveTarget.destination,
+              leaveTarget.grouping,
+            );
           }}
           close={() => setLeaveTarget(null)}
           save={() => saveView()}

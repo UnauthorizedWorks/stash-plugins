@@ -1,0 +1,87 @@
+import { LibraryButton } from '@shared/browser';
+import { createElement, useEffect, useRef } from '@shared/stash';
+import { Activity } from '../activity/Activity';
+import type { CollectionJob } from '../activity/jobs';
+import type { Collection } from '../useCollection';
+import { settingsSections, type SettingsSection } from '../views/navigation';
+import { CatalogSettings } from './CatalogSettings';
+import { WhisparrSettings } from './WhisparrSettings';
+
+type Props = {
+  collection: Collection;
+  expand: React.ReactNode;
+  jobs: CollectionJob[];
+  syncing: boolean;
+};
+
+export function Settings({ collection, expand, jobs, syncing }: Props) {
+  const { settings, setSettings, historyInitialized, state, refresh } = collection;
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    heading.current?.focus({ preventScroll: true });
+  }, []);
+  function showSection(section: SettingsSection) {
+    // Back returns to the collection even after switching sections.
+    if (settings === section) return;
+    historyInitialized.current = false;
+    setSettings(section);
+  }
+  return (
+    <section className="sc-settings" aria-label="Completionist settings">
+      <header className="sc-header">
+        {expand}
+        <LibraryButton
+          className="lb-btn sc-back"
+          title="Back to collection"
+          glyph="right"
+          onClick={() => setSettings('')}
+        />
+        <div className="sc-heading">
+          <h1 ref={heading} tabIndex={-1}>
+            Settings
+          </h1>
+        </div>
+      </header>
+      <nav className="sc-settings-nav" aria-label="Settings sections">
+        {settingsSections.map(({ id, label }) => (
+          <button
+            type="button"
+            key={id}
+            aria-current={settings === id ? 'page' : undefined}
+            onClick={() => showSection(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
+      <div className="sc-settings-content">
+        <div hidden={settings !== 'whisparr'}>
+          <WhisparrSettings
+            visible={settings === 'whisparr'}
+            refresh={refresh}
+            job={jobs.find((j) => j.kind === 'whisparr')}
+            quiesced={state.quiesced}
+            showActivity={() => showSection('activity')}
+          />
+        </div>
+        <div hidden={settings !== 'catalog'}>
+          <CatalogSettings collection={collection} />
+        </div>
+        {settings === 'display' && (
+          <section className="sc-settings-group" aria-labelledby="sc-progress-format">
+            <h2 id="sc-progress-format">Progress counters</h2>
+            <label className="sc-setting-check">
+              <input
+                type="checkbox"
+                checked={collection.counterFormat === 'percent'}
+                onChange={(e) => collection.setCounterFormat(e.target.checked ? 'percent' : 'counts')}
+              />
+              Show percentages by default
+            </label>
+          </section>
+        )}
+        {settings === 'activity' && <Activity collection={collection} jobs={jobs} syncing={syncing} />}
+      </div>
+    </section>
+  );
+}

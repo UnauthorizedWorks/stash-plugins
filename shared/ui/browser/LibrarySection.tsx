@@ -1,6 +1,7 @@
 import { createElement } from '../stash';
 import { LibraryButton, libraryIcon } from './controls';
 import { Breadcrumbs } from './Breadcrumbs';
+import { trackerPanelId } from './TrackerTabs';
 import { panelId } from './GroupTabs';
 import { LibraryArt } from './LibraryArt';
 import { listNoun } from './labels';
@@ -76,7 +77,8 @@ export function LibrarySection({
       open = dir && !isFolded(x, b.folded);
     const n = dir ? index.children.get(x.id)?.length || 0 : 0;
     const active = dir ? currentFolder === x.id : x.active && (via ? via === folder : x !== activeLink);
-    const currentPath = search ? [g.label, ...index.trail(x.parent).map((p: any) => p.name)].join(' / ') : '';
+    const currentPath =
+      search && !g.trackers ? [g.label, ...index.trail(x.parent).map((p: any) => p.name)].join(' / ') : '';
     const subtitle =
       currentPath || (dir ? (tree ? String(n) : n + (n === 1 ? ' item' : ' items')) : x.detail);
     const edit = (e: React.MouseEvent<HTMLElement> | React.KeyboardEvent<HTMLElement>, pointer = false) => {
@@ -153,13 +155,13 @@ export function LibrarySection({
               <small
                 className={currentPath ? 'lb-path' : x.complete ? 'lb-done' : x.partial ? 'lb-partial' : ''}
               >
-                {subtitle}
+                {currentPath || x.detailContent || subtitle}
               </small>
             )}
             {x.meter}
           </span>
         </button>
-        {canEdit && (
+        {canEdit ? (
           <LibraryButton
             title={'Actions for ' + x.name}
             glyph="more"
@@ -168,6 +170,8 @@ export function LibrarySection({
             aria-haspopup="menu"
             onClick={(e) => edit(e)}
           />
+        ) : (
+          tree && (dir || via) && <span className="lb-action-space" aria-hidden />
         )}
       </div>
     );
@@ -183,7 +187,11 @@ export function LibrarySection({
     <section
       className="lb-group"
       aria-label={g.label}
-      {...(c.groupTab ? { role: 'tabpanel', id: panelId(side) } : {})}
+      {...(g.trackers
+        ? { role: 'tabpanel', id: trackerPanelId(side) }
+        : c.groupTab
+          ? { role: 'tabpanel', id: panelId(side) }
+          : {})}
       {...(preview
         ? {
             onDragOver: background('onDragOver'),
@@ -192,31 +200,33 @@ export function LibrarySection({
           }
         : {})}
     >
-      <div className="lb-heading" {...(!g.trackers ? b.drop(g.id) : {})}>
-        {!c.groupTab && !side && libraryIcon(g.glyph)}
-        {!c.groupTab && (
-          <button
-            type="button"
-            onClick={() => {
-              setQuery('');
-              b.visit(g.id, '');
-            }}
-          >
-            {g.label}
-          </button>
-        )}
-        {!c.groupTab && <span className="lb-rule" />}
-        {(!side || c.groupTab) && fixed}
-        {g.createView && (
-          <LibraryButton
-            title={listNoun === 'view' ? 'Add view' : 'New ' + g.glyph + ' tier list'}
-            glyph="plus"
-            disabled={b.locked}
-            onClick={() => b.createView(g.id)}
-          />
-        )}
-        {writable && addFolder(g, folder)}
-      </div>
+      {!g.trackers && (
+        <div className="lb-heading" {...b.drop(g.id)}>
+          {!c.groupTab && !side && libraryIcon(g.glyph)}
+          {!c.groupTab && (
+            <button
+              type="button"
+              onClick={() => {
+                setQuery('');
+                b.visit(g.id, '');
+              }}
+            >
+              {g.label}
+            </button>
+          )}
+          {!c.groupTab && <span className="lb-rule" />}
+          {(!side || c.groupTab) && fixed}
+          {g.createView && (
+            <LibraryButton
+              title={listNoun === 'view' ? 'Add view' : 'New ' + g.glyph + ' tier list'}
+              glyph="plus"
+              disabled={b.locked}
+              onClick={() => b.createView(g.id)}
+            />
+          )}
+          {writable && addFolder(g, folder)}
+        </div>
+      )}
       {side && !c.groupTab && fixed}
       {folder && (!tree || !side) && !search ? <Breadcrumbs browser={b} group={g} id={folder} /> : null}
       {rows.length ? (

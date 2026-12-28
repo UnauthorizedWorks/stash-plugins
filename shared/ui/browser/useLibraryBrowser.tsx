@@ -18,7 +18,11 @@ export function useLibraryBrowser(config: LibraryConfig) {
   const [sidebar, setSidebar] = useBrowserSetting('sidebar', 'tree', ['tree', 'covers']);
   const [home, setHome] = useBrowserSetting('home', 'covers', ['tree', 'covers']);
   const [width, setWidth] = useBrowserSetting('width', '268');
-  const [order, setOrder] = useBrowserSetting('sort', 'asc', ['asc', 'desc']);
+  const [order, setOrder] = useBrowserSetting(
+    'sort',
+    'asc',
+    config.completionSort ? ['asc', 'desc', 'completion-desc', 'completion-asc'] : ['asc', 'desc'],
+  );
   const [collapsed, setCollapsed] = useBrowserSetting('collapsed', String(sidebarCollapsed()), [
     'true',
     'false',
@@ -32,7 +36,11 @@ export function useLibraryBrowser(config: LibraryConfig) {
     anchor = useRef(''),
     hover = useRef(null),
     scroll = useRef(null);
-  const index = useMemo(() => libraryIndex(config.entries, order === 'desc'), [config.entries, order]);
+  const index = useMemo(() => {
+    const reverse = order === 'desc' || order === 'completion-desc';
+    const byCompletion = order === 'completion-desc' || order === 'completion-asc';
+    return libraryIndex(config.entries, reverse, byCompletion);
+  }, [config.entries, order]);
   // Row markup can stay mounted while a scene filter or board changes. Route
   // events through the latest adapter so unsaved edits still guard navigation.
   const adapter = useRef(config);

@@ -1,8 +1,17 @@
 import { createElement, Fragment, useState } from '@shared/stash';
+import { ratio } from '../Ratio';
 
 type Count = { k: number; m: number; n: number; total?: number };
 
-export const count = (c: Count) => (c ? `${c.k}${c.m ? '+' + c.m : ''}/${c.n}` : '…');
+export function count(c: Count, includeIgnored = false) {
+  if (!c) return '…';
+  const ignored = (c.total ?? c.n) - c.n;
+  return `${c.k}${c.m ? '+' + c.m : ''}/${c.n}${includeIgnored && ignored > 0 ? '+' + ignored : ''}`;
+}
+export function completionCount(c: Count, includeIgnored = false) {
+  return c ? ratio(c.k, c.n, count(c, includeIgnored)) : '…';
+}
+
 export const countClass = (c: Count) =>
   c?.n > 0 && c.k === c.n ? 'sc-count-complete' : c?.k > 0 ? 'sc-count-partial' : '';
 
@@ -34,7 +43,7 @@ export function compactCompletion(c: Count) {
   );
 }
 
-export function CompletionBar({ c }: any) {
+export function CompletionBar({ c, label = 'Catalog breakdown' }: { c: Count; label?: string }) {
   const [tip, setTip] = useState(null as any);
 
   const position = (e: any, label: string) =>
@@ -45,12 +54,7 @@ export function CompletionBar({ c }: any) {
     });
   return (
     <>
-      <div
-        className="sc-completion-bar"
-        role="group"
-        aria-label="Catalog breakdown"
-        onMouseLeave={() => setTip(null)}
-      >
+      <div className="sc-completion-bar" role="group" aria-label={label} onMouseLeave={() => setTip(null)}>
         {completionParts(c).map(
           ({ amount, status, width, label }) =>
             amount > 0 && (

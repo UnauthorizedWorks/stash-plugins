@@ -15,7 +15,7 @@ import {
   type FilterSource,
 } from '@shared/filters';
 import { rpc } from '../api';
-import { count, countClass } from '../scenes/CompletionBar';
+import { completionCount, countClass } from '../scenes/CompletionBar';
 import { emptyFilters, selectedStatuses } from './filters';
 
 const optionalCatalogFields: FilterField[] = [
@@ -183,7 +183,7 @@ export function catalogSource(
         items: matches.slice(end - 80, end).map((row) => ({
           ...row,
           total: row.total ?? row.n,
-          detail: count(row),
+          detail: completionCount(row),
           detailClass: countClass(row),
         })),
       };
