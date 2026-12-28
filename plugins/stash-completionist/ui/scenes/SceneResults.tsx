@@ -19,7 +19,19 @@ export function SceneResults({
   views: Views;
   importing: boolean;
 }) {
-  const { tracker, wishlist, setEditor, setSelected, sort, setSort, grouping, loadingScenes } = collection;
+  const {
+    tracker,
+    wishlist,
+    recent,
+    filters,
+    setFilters,
+    setEditor,
+    setSelected,
+    sort,
+    setSort,
+    grouping,
+    loadingScenes,
+  } = collection;
   const { filterSource, rules, applyFilters } = views;
   const { result, grid, sceneError, retryScenes, direction, setDirection } = scenes;
   return (
@@ -31,7 +43,7 @@ export function SceneResults({
         </section>
       )}
       <section className="sc-filters">
-        <div className="sc-toolbar sc-scene-toolbar">
+        <div className={'sc-toolbar sc-scene-toolbar' + (recent ? ' sc-recent' : '')}>
           {tracker && (
             <FilterBar
               source={filterSource}
@@ -42,6 +54,21 @@ export function SceneResults({
             />
           )}
 
+          {recent && (
+            <select
+              className="form-control"
+              aria-label="Release window"
+              value={filters.releases || 'released'}
+              onChange={(e) => {
+                setFilters({ ...filters, releases: e.target.value });
+                setSelected([]);
+              }}
+            >
+              <option value="released">Released</option>
+              <option value="upcoming">Upcoming</option>
+              <option value="all">All dates</option>
+            </select>
+          )}
           <div className="sc-sort-control">
             <select
               className="form-control"
@@ -52,14 +79,18 @@ export function SceneResults({
                 setSelected([]);
               }}
             >
-              {Object.entries({
-                date: 'Release date',
-                title: 'Title',
-                created: 'Created at',
-                updated: 'Updated at',
-                duration: 'Duration',
-                ...(!wishlist ? { popularity: 'Popularity', trending: 'Trending' } : {}),
-              }).map(([value, label]) => (
+              {Object.entries(
+                recent
+                  ? { date: 'Release date', created: 'Date added' }
+                  : {
+                      date: 'Release date',
+                      title: 'Title',
+                      created: 'Created at',
+                      updated: 'Updated at',
+                      duration: 'Duration',
+                      ...(!wishlist ? { popularity: 'Popularity', trending: 'Trending' } : {}),
+                    },
+              ).map(([value, label]) => (
                 <option key={value} value={value}>
                   {label}
                 </option>

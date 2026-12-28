@@ -13,6 +13,7 @@ import { useScenePosition } from './scenes/useScenePosition';
 import { useScenes } from './scenes/useScenes';
 import { Settings } from './settings/Settings';
 import { useCollection } from './useCollection';
+import { Explorer } from './explore/Explorer';
 import { CollectionHeader } from './views/CollectionHeader';
 import { ViewDialogs } from './views/ViewDialogs';
 import { useViews } from './views/useViews';
@@ -127,7 +128,7 @@ export function App() {
         {settings && (
           <Settings collection={collection} expand={browser.expand} jobs={jobs} syncing={syncing} />
         )}
-        {!settings && !atHome && (
+        {!settings && !atHome && !collection.exploring && (
           <CollectionHeader collection={collection} views={views} openSettings={openSettings} />
         )}
         {!settings && suggestion && suggestion !== dismissedSync && (
@@ -191,7 +192,8 @@ export function App() {
           <LibraryPane
             browser={browser}
             empty={
-              !state.trackers.length && (
+              !state.trackers.length &&
+              (collection.path.tab === 'trackers' || !state.sources.length) && (
                 <div className="sc-empty card">
                   <h2>Start with someone worth collecting.</h2>
                   <p>
@@ -212,10 +214,32 @@ export function App() {
           />
         )}
 
-        {!settings && !atHome && (
-          <SceneResults collection={collection} scenes={scenes} views={views} importing={importing} />
+        {!settings &&
+          (collection.exploring ? (
+            <Explorer
+              key={trackerId}
+              collection={collection}
+              views={views}
+              main={mainRef}
+              historyButton={
+                <button
+                  type="button"
+                  className="sc-settings-button"
+                  aria-label="Library activity"
+                  onClick={() => setSettings('activity')}
+                >
+                  {icon('history')}
+                </button>
+              }
+            />
+          ) : (
+            !atHome && (
+              <SceneResults collection={collection} scenes={scenes} views={views} importing={importing} />
+            )
+          ))}
+        {!settings && !atHome && (!!scenes.position.rows || collection.exploring) && (
+          <BackToTop mainRef={mainRef} />
         )}
-        {!settings && !atHome && !!scenes.position.rows && <BackToTop mainRef={mainRef} />}
       </main>
       {toast && (
         <div className="sc-toast" role="status">
@@ -229,6 +253,7 @@ export function App() {
       {details && (
         <Details
           scene={details}
+          showMatches={collection.recent}
           source={state.sources.find((s: any) => s.id === details.source)}
           close={() => setDetails(null)}
         />

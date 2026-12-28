@@ -178,13 +178,13 @@ test('completion sorting uses unrounded availability, keeps pins and folders, an
   const browser=()=>lib.useLibraryBrowser({...options,entries,completionSort:true});
   const sorted=()=>ids(browser().index.children.get('saved'));
   browser().setOrder('completion-desc');
-  assert.deepEqual(sorted(),['@wishlist','completed','f','z','b','a','c','d','p']);
+  assert.deepEqual(sorted(),['@recent','@wishlist','completed','f','z','b','a','c','d','p']);
   const matches=lib.visibleEntries(browser().index,'saved','',true,new Set(),'test');
   assert.deepEqual(ids(matches.map(r=>r.x)),['b','a','c','d','p']);
   browser().setOrder('completion-asc');
-  assert.deepEqual(sorted(),['@wishlist','completed','f','z','d','a','c','b','p']);
+  assert.deepEqual(sorted(),['@recent','@wishlist','completed','f','z','d','a','c','b','p']);
   browser().setOrder('desc');
-  assert.deepEqual(sorted(),['@wishlist','completed','z','f','p','d','c','b','a']);
+  assert.deepEqual(sorted(),['@wishlist','@recent','completed','z','f','p','d','c','b','a']);
   assert.equal(load('tier-maker',storage).useLibraryBrowser(options).order,'asc');
 });
 
@@ -380,7 +380,7 @@ test('Completed links to fully imported, nonempty saved views and leaves their r
       {id:'missing',name:'Missing',tracker:'t',counters:{k:2,m:1,n:3}},
     ]};
   const entries=lib.entries(data,'t','ok'), index=lib.libraryIndex(entries,true);
-  assert.deepEqual(ids(index.children.get('saved')).slice(0,3),['@wishlist','completed','a']);
+  assert.deepEqual(ids(index.children.get('saved')).slice(0,4),['@wishlist','@recent','completed','a']);
   assert.deepEqual(ids(index.children.get('completed')),['ok']);
   assert.equal(index.children.get('completed')[0],index.byId.get('ok'));
   assert.deepEqual(ids(index.trail(index.byId.get('ok').parent)),['a','b']);

@@ -68,6 +68,7 @@ export function filterSignature(f: any) {
     filterIdentity(catalogRules(f, new Map())),
     subtree,
     [...selectedStatuses(f)].sort(),
+    ...(f.releases ? [f.releases] : []),
   ]);
 }
 

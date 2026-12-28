@@ -181,6 +181,9 @@ class Store:
         self.db.execute("CREATE INDEX IF NOT EXISTS wishlist ON scenes(source,id,date) WHERE preference='wishlisted'")
         self.db.execute("CREATE INDEX IF NOT EXISTS image_errors ON scenes(image_error) WHERE image_error IS NOT NULL AND image_error!='outdated'")
         self.db.execute('CREATE INDEX IF NOT EXISTS jobs_recent ON jobs(started DESC)')
+        # Disposable remote pages never contribute to membership or completion.
+        self.db.execute("""CREATE TABLE IF NOT EXISTS browse_cache(
+            key TEXT PRIMARY KEY, fetched REAL NOT NULL, payload TEXT NOT NULL)""")
 
     def rows(self, sql, args=()):
         return [dict(r) for r in self.db.execute(sql, args)]
@@ -196,7 +199,7 @@ class Store:
     def set_meta(self, key, value):
         if key.startswith('rankings:'):
             # Dashboard reads only the timestamp and supported modes.
-            self.set_meta('summary:' + key, {'updated': value.get('updated'), 'ranks': list(value['ranks'])})
+            self.set_meta('summary:' + key, {'updated': value.get('updated'), 'times': value.get('times', {}), 'ranks': list(value['ranks'])})
         self.db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)', (key, encode(value)))
 
     def tracker(self, ident):
@@ -233,9 +236,19 @@ class Store:
         return clean
 
     def matches(self, tracker, filters, field="NULL"):
-        source = self.tracker(tracker)['source'] if tracker != '@wishlist' else None
+        source = None if tracker in ('@wishlist', '@recent') else self.tracker(tracker)['source']
         f = self.filters(filters)
-        if source is None:
+        if tracker == '@recent':
+            scope, args = 'scenes s', []
+            clauses = ['EXISTS (SELECT 1 FROM memberships m WHERE m.source=s.source AND m.scene=s.id)']
+            status = f"CASE WHEN {OWNED} THEN 'available' ELSE s.preference END"
+            incoming = (filters or {}).get('releases', 'released')
+            if incoming != 'all':
+                clauses.append("s.date > ?" if incoming == 'upcoming' else "NULLIF(s.date,'') <= ?")
+                args.append(date.today().isoformat())
+            if not any(k in (filters or {}) for k in ('statuses', 'status')):
+                f['statuses'] = ['unreviewed', 'wishlisted']
+        elif source is None:
             # Include retained history once, even for overlapping trackers.
             scope, clauses, args = 'scenes s', ["s.preference='wishlisted'", 'NOT ' + OWNED], []
             status = "'wishlisted'"
@@ -297,7 +310,8 @@ class Store:
             raise ValueError('Invalid review selection')
         changed=0
         with self.db:
-            self.db.execute('BEGIN IMMEDIATE')
+            if not self.db.in_transaction:
+                self.db.execute('BEGIN IMMEDIATE')
             for item in items:
                 changed += self.update_reviews(preference, '''source=? AND id=? AND NOT EXISTS(
                     SELECT 1 FROM availability a WHERE a.source=scenes.source AND a.scene=scenes.id)''',
@@ -325,7 +339,7 @@ class Store:
             entities = 'entities e INDEXED BY performer_groups'
             credit += " AND e.kind='performer'"
             # Keep scenes without another credit when no group filter is set.
-            if tracker != '@wishlist':
+            if tracker not in ('@wishlist','@recent'):
                 credit += " AND e.id IS NOT (SELECT remote_id FROM trackers WHERE id=? AND kind='performer')"
                 args.append(tracker)
             genders = grouping.get('genders')
@@ -369,7 +383,7 @@ class Store:
                   'duration': "CAST(json_extract(s.metadata,'$.duration') AS REAL)"}
         field = fields.get(sort, fields['date'])
         if sort in ('popularity','trending'):
-            if tracker == '@wishlist':
+            if tracker in ('@wishlist', '@recent'):
                 raise ValueError('Rankings are only available within a tracker')
             ranks = self.meta('rankings:'+tracker, {}).get('ranks', {}).get(sort, {})
             self.db.create_function('rank_score', 1, ranks.get)
@@ -531,7 +545,8 @@ class Store:
                 ON CONFLICT(source,id) DO UPDATE SET title=excluded.title,date=excluded.date,updated=excluded.updated,metadata=excluded.metadata,
                 image_error=CASE WHEN scenes.image_url IS NOT excluded.image_url AND excluded.image_url IS NOT NULL THEN 'outdated' ELSE scenes.image_error END,
                 image_url=excluded.image_url''', (source, ident, title, date, scene.get('updated'), encode(scene), image))
-            self.db.execute('INSERT INTO memberships VALUES (?,?,?,?) ON CONFLICT(tracker,scene) DO UPDATE SET seen=excluded.seen', (tracker['id'], source, ident, job))
+            if tracker.get('id'):
+                self.db.execute('INSERT INTO memberships VALUES (?,?,?,?) ON CONFLICT(tracker,scene) DO UPDATE SET seen=excluded.seen', (tracker['id'], source, ident, job))
             self.db.execute('DELETE FROM entities WHERE source=? AND scene=?', (source, ident))
             entities = []
             for p in scene.get('performers') or []:
@@ -549,17 +564,17 @@ class Store:
                 studio = studio.get('parent')
             self.db.executemany('INSERT OR IGNORE INTO entities VALUES (?,?,?,?,?,?)', [(source, ident, *e) for e in entities])
 
-    def new_job(self, kind, tracker=None, source=None):
+    def new_job(self, kind, tracker=None, source=None, extra=None):
         with self.db:
-            return self.insert_job(kind, tracker, source)
+            return self.insert_job(kind, tracker, source, extra)
 
-    def insert_job(self, kind, tracker=None, source=None):
-        active = self.one("SELECT id FROM jobs WHERE status IN ('queued','running','paused','error') AND kind=? AND COALESCE(tracker,'')=COALESCE(?,'')", (kind, tracker))
+    def insert_job(self, kind, tracker=None, source=None, extra=None):
+        active = kind != 'updates' and self.one("SELECT id FROM jobs WHERE status IN ('queued','running','paused','error') AND kind=? AND COALESCE(tracker,'')=COALESCE(?,'') AND COALESCE(source,'')=COALESCE(?,'')", (kind, tracker, source))
         if active:
             raise ValueError('An unfinished job already exists. Resume or cancel it first.')
         if tracker and self.one("SELECT id FROM jobs WHERE tracker=? AND status IN ('queued','running','paused','error') AND kind IN ('full','new')", (tracker,)):
             raise ValueError('This tracker already has an unfinished catalog job')
         ident, token = str(uuid.uuid4()), str(uuid.uuid4())
         now = time.time()
-        self.db.execute('INSERT INTO jobs(id,token,kind,tracker,source,status,started,touched) VALUES (?,?,?,?,?,?,?,?)', (ident, token, kind, tracker, source, 'queued', now, now))
+        self.db.execute('INSERT INTO jobs(id,token,kind,tracker,source,status,started,touched,extra) VALUES (?,?,?,?,?,?,?,?,?)', (ident, token, kind, tracker, source, 'queued', now, now, encode(extra or {})))
         return self.one('SELECT * FROM jobs WHERE id=?', (ident,))

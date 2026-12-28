@@ -32,7 +32,10 @@ export function CatalogSettings({ collection }: { collection: Collection }) {
       <section className="sc-settings-group" aria-labelledby="sc-catalog-pacing">
         <div>
           <h2 id="sc-catalog-pacing">StashBox requests</h2>
-          <p>Minimum time between catalog page requests to the same source.</p>
+          <p>
+            Each source allows up to 20 requests per minute. A longer interval or a lower source limit slows
+            all requests.
+          </p>
         </div>
         <div className="sc-setting-fields">
           <label>

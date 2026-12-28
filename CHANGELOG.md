@@ -2,6 +2,10 @@
 
 ## Completionist
 
+- Recent brings together missing releases across all trackers. Sort by release or date added and filter upcoming scenes.
+- Explore Latest, Trending, Trending Performers and full remote catalogs without subscribing. Save individual reviews, track remote profiles and optionally create them in Stash.
+- Refresh controls now share a per-source request limit. Background checks default to every six hours and resume on the first Stash visit after a restart. Authenticated servers without background access check on visits. Rankings refresh on demand.
+- Cleanup preserves wishlisted and ignored scenes even when no tracker matches them.
 - Browser actions open at the pointer or menu button. You can delete a saved view there after confirmation.
 - A Back to top button appears at the bottom right as you scroll through Completionist scenes.
 - Completionist remembers your scroll position and collapsed groups in this browser for each saved view, tracker and the wishlist.

@@ -5,6 +5,7 @@ import { gql } from '@shared/requests';
 import { rpc } from '../api';
 import type { Collection } from '../useCollection';
 import { catalogFilters, catalogRules, catalogSource, filterSignature } from './catalogFilters';
+import { feeds } from './navigation';
 import { collectionGroups, completedFolder, completionEntries } from './entries';
 
 export type Views = ReturnType<typeof useViews>;
@@ -205,8 +206,14 @@ export function useViews(collection: Collection, reviewRevision: number, addTrac
     () => completionEntries(state, settings ? '' : trackerId, settings ? '' : viewId),
     [state, trackerId, viewId, settings],
   );
-  const atHome = !tracker && !wishlist;
-  const title = wishlist ? 'Wishlisted' : proposedTitle || activeView?.name || tracker?.name;
+  const atHome = !tracker && !wishlist && !collection.recent && !collection.exploring;
+  const title = collection.recent
+    ? 'Recent'
+    : collection.exploring
+      ? feeds[trackerId]
+      : wishlist
+        ? 'Wishlisted'
+        : proposedTitle || activeView?.name || tracker?.name;
   const defaultKind = useMemo(
     () =>
       state?.trackers.length && state.trackers.every((t: any) => t.kind === 'studio')
@@ -240,7 +247,13 @@ export function useViews(collection: Collection, reviewRevision: number, addTrac
       ...collectionGroups.slice(1),
     ],
     path: path.tab === 'trackers' ? { ...path, trackerKind } : path,
-    switchTab: (tab, kind) => setPath({ ...path, tab, trackerKind: kind || trackerKind }),
+    switchTab(tab, kind) {
+      if (tab === 'explore') {
+        if (!collection.exploring) selectTracker('@latest', undefined, false, { tab });
+        else if (settings) setSettings('');
+      } else if (collection.exploring) selectTracker('', undefined, false, { tab });
+      else setPath({ ...path, tab, trackerKind: kind || trackerKind });
+    },
 
     navigate(next, replace) {
       if (replace) historyInitialized.current = false;
@@ -250,7 +263,9 @@ export function useViews(collection: Collection, reviewRevision: number, addTrac
     },
     open(item, via) {
       if (settings && item.id === (viewId || trackerId) && !via) return setSettings('');
-      if (item.id === '@wishlist') return selectTracker(item.id, undefined, false, {});
+      if (item.group === 'explore') return selectTracker(item.id, undefined, false, { tab: 'explore' });
+      if (item.id === '@wishlist' || item.id === '@recent')
+        return selectTracker(item.id, undefined, false, {});
       const view = item.group === 'saved' && state.views.find((v: any) => v.id === item.id);
       if (view && view.id === viewId) {
         setSettings('');

@@ -28,6 +28,7 @@ export type LibraryGroup = {
   glyph: string;
   fixed?: LibraryEntry;
   trackers?: 'performer' | 'studio';
+  standaloneTab?: boolean;
   createView?: () => void;
 };
 export type LibraryPath = Record<string, string>;

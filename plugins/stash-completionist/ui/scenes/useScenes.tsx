@@ -9,7 +9,7 @@ import { GroupedGrid } from './GroupedGrid';
 export type Scenes = ReturnType<typeof useScenes>;
 
 export function useScenes(collection: Collection) {
-  const { state, trackerId, tracker, wishlist, filters, selected, setSelected, setError, refresh } =
+  const { state, trackerId, tracker, wishlist, recent, filters, selected, setSelected, setError, refresh } =
     collection;
   const [optimistic, setOptimistic] = useState<Record<string, string>>({});
   const [details, setDetails] = useState(null);
@@ -27,14 +27,15 @@ export function useScenes(collection: Collection) {
     reviewRevision,
     setNotice,
   );
-  const sceneKey = (scene: any) => (wishlist ? `${scene.source}:${scene.id}` : scene.id);
+  const globalView = wishlist || recent;
+  const sceneKey = (scene: any) => (globalView ? `${scene.source}:${scene.id}` : scene.id);
 
   useEffect(() => () => clearTimeout(reviewTimer.current), []);
   const review = useMemo(
     () => (preference: string, ids: string[]) => {
       const version = ++reviewSequence.current,
         source = tracker?.source;
-      const items = wishlist
+      const items = globalView
         ? ids.map((key) => {
             const split = key.indexOf(':');
             return { source: key.slice(0, split), id: key.slice(split + 1) };
@@ -50,8 +51,8 @@ export function useScenes(collection: Collection) {
         try {
           for (let offset = 0; offset < ids.length; offset += 500) {
             const result = await rpc(
-              wishlist ? 'review_wishlist' : 'review',
-              wishlist
+              globalView ? 'review_wishlist' : 'review',
+              globalView
                 ? { items: items.slice(offset, offset + 500), preference }
                 : { tracker: trackerId, filters, ids: ids.slice(offset, offset + 500), preference },
             );

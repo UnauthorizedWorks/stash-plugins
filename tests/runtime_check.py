@@ -36,8 +36,7 @@ def install(entry, folder):
           for cpu in ("arm64", "x86_64")),
     }
     if plugin == "stash-completionist":
-        expected.update({"backend/clients.py", "backend/jobs.py", "backend/logos.py", "backend/store.py",
-                         "backend/whisparr.py", "backend/whisparr_sync.py"})
+        expected.update({f"backend/{name}.py" for name in ("clients", "explore", "jobs", "logos", "whisparr", "whisparr_sync", "profiles", "refresh", "remote", "scheduler", "store")})
     else:
         expected.update({"backend/rank_snapshot.py", "backend/appearance.py"})
     dist = ROOT / "dist" / plugin

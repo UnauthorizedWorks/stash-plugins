@@ -33,6 +33,7 @@ def serve(owner):
     # The relay starts us with cwd at the plugin root and a private umask.
     initial = version()
     from main import run
+    background_active = getattr(sys.modules['main'], 'background_active', lambda: False)
     closing = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: closing.set())
     signal.signal(signal.SIGINT, lambda *_: closing.set())
@@ -76,7 +77,7 @@ def serve(owner):
             try:
                 while not closing.is_set() and alive(owner):
                     with state:
-                        if not active and time.monotonic() - last_activity >= IDLE_SECONDS:
+                        if not active and time.monotonic() - last_activity >= IDLE_SECONDS and not background_active():
                             break
                     try:
                         conn, _ = server.accept()

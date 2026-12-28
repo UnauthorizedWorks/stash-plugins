@@ -21,6 +21,32 @@ const reviewLabels = {
   unreviewed: 'Clear selected reviews',
 };
 
+export function StatusToggles({
+  statuses,
+  toggleStatus,
+}: {
+  statuses: string[];
+  toggleStatus: (status: string) => void;
+}) {
+  return (
+    <div className="sc-status-toggles" role="group" aria-label="Scene statuses">
+      {statusChoices.map((status) => (
+        <button
+          type="button"
+          key={status}
+          title={status[0].toUpperCase() + status.slice(1)}
+          aria-label={`Show ${status}`}
+          aria-pressed={statuses.includes(status)}
+          className={`btn sc-status-toggle sc-status-${status} ${statuses.includes(status) ? 'is-active' : ''}`}
+          onClick={() => toggleStatus(status)}
+        >
+          {icon(statusIcons[status])}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function SceneListControls({
   collection,
   scenes,
@@ -76,21 +102,7 @@ export function SceneListControls({
     <div className="sc-list-controls" ref={controls}>
       {views.browser.expand}
       {selected.length === 0 && !wishlist && (
-        <div className="sc-status-toggles" role="group" aria-label="Scene statuses">
-          {statusChoices.map((status) => (
-            <button
-              type="button"
-              key={status}
-              title={status[0].toUpperCase() + status.slice(1)}
-              aria-label={`Show ${status}`}
-              aria-pressed={statuses.includes(status)}
-              className={`btn sc-status-toggle sc-status-${status} ${statuses.includes(status) ? 'is-active' : ''}`}
-              onClick={() => toggleStatus(status)}
-            >
-              {icon(statusIcons[status])}
-            </button>
-          ))}
-        </div>
+        <StatusToggles statuses={statuses} toggleStatus={toggleStatus} />
       )}
       {selected.length > 0 && (
         <div className="sc-toolbar sc-bulk">

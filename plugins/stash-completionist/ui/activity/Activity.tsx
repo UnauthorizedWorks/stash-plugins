@@ -3,7 +3,7 @@ import { ratio } from '../Ratio';
 import type { Collection } from '../useCollection';
 import { jobFinished, jobNames, jobRunning, type CollectionJob } from './jobs';
 import { date } from './time';
-import { createElement } from '@shared/stash';
+import { createElement, useEffect, useState } from '@shared/stash';
 
 export function Jobs({ jobs, trackers, act, busy, recent = false }: any) {
   if (!jobs.length) return null;
@@ -87,6 +87,14 @@ export function Activity({
 }) {
   const { state, act, busy, startJob } = collection;
   const recent = jobs.filter(jobFinished).slice(0, 12);
+  const [limits, setLimits] = useState(state.sources);
+  useEffect(() => {
+    const controller = new AbortController();
+    rpc('limits', {}, controller.signal)
+      .then(setLimits)
+      .catch(() => {});
+    return () => controller.abort();
+  }, [state.jobs]);
   return (
     <div className="sc-activity">
       <div className="sc-sync-status">
@@ -107,6 +115,30 @@ export function Activity({
         >
           {syncing ? 'Sync pending' : 'Sync now'}
         </button>
+      </div>
+      <div className="sc-sync-status">
+        <div>
+          <strong>Remote checks</strong>
+          <small>
+            {state.refresh_hours
+              ? 'Every ' +
+                state.refresh_hours +
+                (state.refresh_hours === 1 ? ' hour' : ' hours') +
+                (state.refresh_mode === 'visits' ? ' during authenticated visits only' : '')
+              : 'Off'}{' '}
+            · Up to 20 requests/min per source
+          </small>
+          {limits
+            .filter((s: any) => s.rate < 20 || s.retry_at > Date.now() / 1000)
+            .map((s: any) => (
+              <small key={s.id}>
+                {s.name}
+                {s.rate < 20 && ' · ' + s.rate + ' requests/min'}
+                {s.retry_at > Date.now() / 1000 &&
+                  ' · Paused until ' + new Date(s.retry_at * 1000).toLocaleString()}
+              </small>
+            ))}
+        </div>
       </div>
       <Jobs jobs={jobs.filter((j) => !jobFinished(j))} trackers={state.trackers} act={act} busy={busy} />
       {recent.length ? (

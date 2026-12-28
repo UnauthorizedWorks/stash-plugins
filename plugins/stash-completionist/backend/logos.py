@@ -11,7 +11,7 @@ import urllib.request
 import uuid
 
 from clients import HTTPFailure
-from jobs import box_for, pace
+from remote import box_for, pace
 from store import source_key
 
 
@@ -130,16 +130,15 @@ def fetch_missing(store, stash, missing, logos):
         box = box_for(store, stash, SOURCE)
         if box.url != STASHDB:
             return
-        pace(store, SOURCE, store.meta('request_interval', 1))
         images = lookup(box, missing)
     except (RuntimeError, ValueError, OSError) as exc:
         backoff(store, exc)
         return
     for ident in missing:
         if ident in images:
-            pace(store, 'images', 0.25)
             try:
-                logos[ident] = save(store, ident, images[ident])
+                with pace(store, SOURCE, store.meta('limit:' + SOURCE, 20)):
+                    logos[ident] = save(store, ident, images[ident])
                 continue
             except HTTPFailure as exc:
                 if exc.status == 429 or exc.status >= 500:

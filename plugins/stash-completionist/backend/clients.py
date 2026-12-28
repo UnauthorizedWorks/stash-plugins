@@ -48,7 +48,12 @@ class Stash:
         return graphql(self.url, query, variables, self.headers)
 
     def boxes(self):
-        return self.gql('{configuration{general{stashBoxes{name endpoint api_key}}}}')['configuration']['general']['stashBoxes']
+        try:
+            return self.gql('{configuration{general{stashBoxes{name endpoint api_key max_requests_per_minute}}}}')['configuration']['general']['stashBoxes']
+        except RuntimeError as exc:
+            if 'max_requests_per_minute' not in str(exc):
+                raise
+            return self.gql('{configuration{general{stashBoxes{name endpoint api_key}}}}')['configuration']['general']['stashBoxes']
 
     def enqueue(self, job):
         return self.gql('mutation($args:Map!,$description:String!){runPluginTask(plugin_id:"stash-completionist",description:$description,args_map:$args)}', {'args': {'op': 'tick', 'job': job['id'], 'token': job['token']}, 'description': 'Completionist: ' + job['kind']})['runPluginTask']
@@ -67,37 +72,49 @@ class Stash:
 
 
 class Box:
-    def __init__(self, config):
+    def __init__(self, config, admit=lambda call: call()):
+        self.admit = admit
         self.url = endpoint(config['endpoint'])
         self.headers = {'ApiKey': config.get('api_key', '')}
 
     def gql(self, query, variables=None):
-        return graphql(self.url, query, variables, self.headers)
+        return self.admit(lambda: graphql(self.url, query, variables, self.headers))
 
     def capabilities(self):
-        result = self.gql('''{scene:__type(name:"Scene"){fields{name}} input:__type(name:"SceneQueryInput"){inputFields{name}} sorts:__type(name:"SceneSortEnum"){enumValues{name}} performer:__type(name:"Performer"){fields{name}}}''')
+        result = self.gql('''{scene:__type(name:"Scene"){fields{name}} input:__type(name:"SceneQueryInput"){inputFields{name}} sorts:__type(name:"SceneSortEnum"){enumValues{name}} performer:__type(name:"Performer"){fields{name}} studio:__type(name:"Studio"){fields{name}}}''')
         fields = [f['name'] for f in (result.get('scene') or {}).get('fields', [])]
         inputs = [f['name'] for f in (result.get('input') or {}).get('inputFields', [])]
         sorts = [f['name'] for f in (result.get('sorts') or {}).get('enumValues', [])]
         if not all(f in fields for f in ('id', 'title', 'performers', 'studio', 'tags', 'images')) or 'performers' not in inputs:
             raise ValueError('This source does not expose a compatible StashBox catalog schema')
-        return {'fields': fields, 'inputs': inputs, 'sorts': sorts, 'gender': 'gender' in [f['name'] for f in (result.get('performer') or {}).get('fields', [])]}
+        return {'fields': fields, 'inputs': inputs, 'sorts': sorts,
+                'profile': {kind: [f['name'] for f in (result.get(kind) or {}).get('fields', [])]
+                            for kind in ('performer','studio')},
+                'gender': 'gender' in [f['name'] for f in (result.get('performer') or {}).get('fields', [])]}
 
-    def scene_fields(self, capabilities):
+    def scene_fields(self, capabilities, portraits=False):
         fields = capabilities['fields']
         date = 'release_date' if 'release_date' in fields else 'date'
         extra = ' '.join(f for f in ('details', 'duration', 'updated', 'created', 'deleted', 'code') if f in fields)
         parent = 'id name'
         for _ in range(8):
             parent = 'id name parent{' + parent + '}'
-        return 'id title ' + date + ' ' + extra + ' urls{url} images{id url} studio{' + parent + '} tags{id name} performers{performer{id name ' + ('gender' if capabilities['gender'] else '') + '}}'
+        performer = 'id name' + (' gender' if capabilities['gender'] else '')
+        if portraits and 'thumbnail' in capabilities.get('profile', {}).get('performer', []):
+            performer += ' thumbnail{url}'
+        return 'id title ' + date + ' ' + extra + ' urls{url} images{id url} studio{' + parent + '} tags{id name} performers{performer{' + performer + '}}'
 
     def by_ids(self, ids, capabilities):
         return self.gql('query($ids:[ID!]!){findScenes(ids:$ids){' + self.scene_fields(capabilities) + '}}', {'ids': ids})['findScenes']
 
+    def query_scenes(self, filters, capabilities):
+        fields = self.scene_fields(capabilities, portraits=filters.get('sort') == 'TRENDING')
+        query = 'query($input:SceneQueryInput!){queryScenes(input:$input){count scenes{' + fields + '}}}'
+        return self.gql(query, {'input': filters})['queryScenes']
+
     def page(self, tracker, page, capabilities, ranking=None):
         query = 'query($input:SceneQueryInput!){queryScenes(input:$input){count scenes{' + ('id' if ranking else self.scene_fields(capabilities)) + '}}}'
-        filters = {'page': page, 'per_page': 25, 'direction': 'DESC', 'sort': 'UPDATED_AT' if 'UPDATED_AT' in capabilities['sorts'] else 'DATE'}
+        filters = {'page': page, 'per_page': capabilities.get('page_size',25), 'direction': 'DESC', 'sort': 'UPDATED_AT' if 'UPDATED_AT' in capabilities['sorts'] else 'DATE'}
         if ranking:
             filters['sort'] = ranking
         if tracker['kind'] == 'performer':

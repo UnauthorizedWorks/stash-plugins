@@ -8,6 +8,7 @@ import { resultsRevision } from './activity/jobs';
 import { emptyFilters } from './views/filters';
 import { filterSignature } from './views/catalogFilters';
 import {
+  isExplore,
   groupingSignature,
   restoreNavigation,
   type SettingsSection,
@@ -45,6 +46,8 @@ export function useCollection() {
     [countError, setCountError] = useState('');
   const historyInitialized = useRef(false),
     lastNavigationUrl = useRef('');
+  const recent = trackerId === '@recent';
+  const exploring = isExplore(trackerId);
   const wishlist = trackerId === '@wishlist';
   const tracker = state?.trackers.find((t: any) => t.id === trackerId);
   const activeView = state?.views.find((v: any) => v.id === viewId);
@@ -70,7 +73,7 @@ export function useCollection() {
           setPath(nav.path);
           setTrackerId(nav.tracker);
           setViewId(nav.view?.id || '');
-          setFilters(nav.view?.filters || emptyFilters());
+          setFilters(nav.view?.filters || emptyFilters(nav.tracker));
           setGrouping(nav.grouping);
           setLoadingScenes(!!nav.tracker);
           setState(s);
@@ -90,7 +93,7 @@ export function useCollection() {
     for (const key of ['tracker', 'view', 'page', 'pageSize', 'saved', 'tab', 'trackerKind'])
       url.searchParams.delete(key);
     if (path.saved) url.searchParams.set('saved', path.saved);
-    const viewingTracker = !!trackerId && !viewId && !wishlist;
+    const viewingTracker = !!trackerId && !viewId && !trackerId.startsWith('@');
     if (path.tab === 'trackers') {
       if (!viewingTracker) url.searchParams.set('tab', 'trackers');
       if (path.trackerKind) url.searchParams.set('trackerKind', path.trackerKind);
@@ -103,7 +106,9 @@ export function useCollection() {
     const target = url.pathname + url.search + url.hash;
     if (url.href !== window.location.href) {
       const method = historyInitialized.current ? 'pushState' : 'replaceState';
-      window.history[method](window.history.state, '', target);
+      const entry = { ...window.history.state };
+      if (entry.completionist?.feed !== trackerId) delete entry.completionist;
+      window.history[method](entry, '', target);
     }
     historyInitialized.current = true;
     lastNavigationUrl.current = target;
@@ -124,7 +129,7 @@ export function useCollection() {
         return;
       }
       if (nav.tracker !== trackerId || nav.view?.id !== (viewId || undefined)) {
-        setFilters(nav.view?.filters || emptyFilters());
+        setFilters(nav.view?.filters || emptyFilters(nav.tracker));
         setSelected([]);
         setEditor(null);
         setProposedTitle('');
@@ -132,6 +137,7 @@ export function useCollection() {
       }
       setSettings(nav.settings);
       setPath(nav.path);
+      if (nav.tracker === '@recent' && trackerId !== nav.tracker) setSort('date');
       if (nav.tracker === '@wishlist' && ['popularity', 'trending'].includes(sort)) setSort('date');
       setTrackerId(nav.tracker);
       setViewId(nav.view?.id || '');
@@ -184,17 +190,18 @@ export function useCollection() {
       setLeaveTarget({ id, view, destination });
       return;
     }
+    if (id === '@recent') setSort('date');
     if (id === '@wishlist' && ['popularity', 'trending'].includes(sort)) setSort('date');
     setSettings('');
     // A newly added tracker may not be in the dashboard until refresh.
     // Let its actual kind select the subtab once the tracker is available.
-    setPath(destination ?? { saved: path.saved, tab: id && !view && id !== '@wishlist' ? 'trackers' : '' });
+    setPath(destination ?? { saved: path.saved, tab: id && !view && !id.startsWith('@') ? 'trackers' : '' });
     setProposedTitle('');
     setWorkingNames(new Map());
     setCreating(null);
     setTrackerId(id);
     setViewId(view?.id || '');
-    setFilters(view?.filters || emptyFilters());
+    setFilters(view?.filters || emptyFilters(id));
     setGrouping(layout);
     setSelected([]);
     setEditor(null);
@@ -212,6 +219,32 @@ export function useCollection() {
       }),
     [router],
   );
+  useEffect(() => {
+    if (!tracker?.complete || !['popularity', 'trending'].includes(sort) || state.quiesced) return;
+    const age = Date.now() / 1000 - (tracker.ranking_times?.[sort] || 0);
+    if (age > (sort === 'trending' ? 3600 : 86400))
+      rpc('start_job', { kind: 'rankings', mode: sort, tracker: trackerId })
+        .then(refresh)
+        .catch((e) => setError(e.message));
+  }, [trackerId, tracker?.complete, sort]);
+  useEffect(() => {
+    if (
+      !state?.trackers.length ||
+      !state.refresh_hours ||
+      state.refresh_mode === 'background' ||
+      state.quiesced
+    )
+      return;
+    let cancelled = false;
+    rpc('wake')
+      .then(({ mode }) => {
+        if (!cancelled) setState((s: any) => ({ ...s, refresh_mode: mode }));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [!!state?.trackers.length, state?.refresh_hours]);
   const startJob = (kind: string) => act(() => rpc('start_job', { kind, tracker: trackerId }));
 
   function changeGrouping(next: SceneGrouping) {
@@ -260,6 +293,8 @@ export function useCollection() {
     tracker,
     trackerId,
     selectTracker,
+    recent,
+    exploring,
     wishlist,
     activeView,
     viewId,

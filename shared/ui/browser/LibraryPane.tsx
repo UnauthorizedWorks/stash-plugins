@@ -15,6 +15,7 @@ function libraryTab(b: LibraryBrowser, tab: string, label: string) {
   return (
     <button
       type="button"
+      key={tab}
       aria-pressed={active}
       onClick={() => b.config.switchTab?.(tab)}
       {...(!tab ? b.drop('saved') : {})}
@@ -45,7 +46,14 @@ export function LibraryPane({
   const scope = c.groupTab || path.tab || 'saved';
   const trackers = tabs && scope === 'trackers';
   const groups = c.groups.filter((g) =>
-    c.groupTab ? g.id === c.groupTab : !tabs || (trackers ? g.trackers === path.trackerKind : !g.trackers),
+    c.groupTab
+      ? g.id === c.groupTab
+      : !tabs ||
+        (trackers
+          ? g.trackers === path.trackerKind
+          : g.standaloneTab
+            ? g.id === scope
+            : !g.trackers && scope === 'saved'),
   );
   const searchNoun = trackers ? groups[0]?.label.toLowerCase() || 'trackers' : listNoun + 's';
   const locationKey = libraryQuery(c.groupTab ? { ...path, tab: c.groupTab } : path);
@@ -108,6 +116,7 @@ export function LibraryPane({
         <div className="lb-tabs">
           {libraryTab(b, '', 'Views')}
           {libraryTab(b, 'trackers', 'Trackers')}
+          {c.groups.filter((g) => g.standaloneTab).map((g) => libraryTab(b, g.id, g.label))}
         </div>
       </div>
     )
@@ -189,7 +198,7 @@ export function LibraryPane({
       <div className="lb-toolbar">
         {header}
         {side && navigation}
-        {filters}
+        {!groups.some((g) => g.standaloneTab) && filters}
         {trackers && <TrackerTabs browser={b} side={side} />}
       </div>
       {first && (

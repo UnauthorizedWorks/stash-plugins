@@ -95,7 +95,7 @@ function interactiveApp({filters,facets=[],savedView,folders=[],startUrl,jobs=[]
   runInNewContext(source,ctx);
   const {CollectionHeader, SceneResults, SceneListControls, GroupedGrid, ViewDialogs, LibrarySidebar, LibraryDialogs,
     Breadcrumbs, ViewActions, LeaveDialog} = ctx.pluginTests;
-  for (const section of [CollectionHeader, SceneResults, SceneListControls, GroupedGrid, ViewDialogs, LibrarySidebar, LibraryDialogs,
+  for (const section of [CollectionHeader, SceneResults, SceneListControls, ctx.pluginTests.StatusToggles, GroupedGrid, ViewDialogs, LibrarySidebar, LibraryDialogs,
     Breadcrumbs, ViewActions, LeaveDialog]) sections.add(section);
   const isSceneCard=node=>node.type===ctx.pluginTests.SceneCard;
   function render(){cursor=0;effects.length=0;return app();}
@@ -270,6 +270,43 @@ test('sidebar wishlist opens a global browse without tracker-only actions',async
   assert.equal(app.calls.length,1);
   assert.equal(app.calls[0].args.tracker,'@wishlist');
   assert.equal(app.calls[0].args.include_facets,false);
+});
+
+test('Recent starts with missing released scenes and reviews source-qualified IDs',async()=>{
+  const app=interactiveApp();
+  const b=app.browser();
+  b.open(b.index.byId.get('@recent'));
+  const tree=app.render();
+  assert.ok(app.find(tree,n=>n.type==='h1'&&n.children[0]==='Recent'));
+  app.browseEffect();
+  assert.equal(app.calls[0].args.tracker,'@recent');
+  assert.equal(app.calls[0].args.filters.releases,'released');
+  assert.deepEqual(app.calls[0].args.filters.statuses,['unreviewed','wishlisted']);
+  assert.equal(app.calls[0].args.sort,'date');
+  const scene={id:'s',source:'source',available:false,preference:'unreviewed',local_ids:[],metadata:{},title:'Demo'};
+  app.calls[0].finish(null,{scenes:[scene],total:1,counters:{k:0,m:0,n:1}});
+  await flush();
+  app.cardControl('Wishlist').onClick();
+  await flush();
+  assert.deepEqual(app.calls[1].args.items,[{source:'source',id:'s'}]);
+  app.find(tree,n=>n.props?.['aria-label']==='Release window').props.onChange({target:{value:'upcoming'}});
+  app.find(tree,n=>n.props?.['aria-label']==='Sort scenes by').props.onChange({target:{value:'created'}});
+  app.render();app.browseEffect();
+  assert.equal(app.calls[2].args.filters.releases,'upcoming');
+  assert.equal(app.calls[2].args.sort,'created');
+});
+
+test('Explore is reachable without trackers and never browses a fake tracker',async()=>{
+  const app=interactiveApp({startUrl});
+  app.render();app.loadEffect();
+  app.calls[0].finish(null,{sources:[],trackers:[],views:[],jobs:[]});await flush();
+  const b=app.browser();
+  assert.deepEqual(Array.from(b.index.children.get('explore'),x=>x.name),['Latest','Trending','Trending Performers']);
+  b.config.switchTab('explore');
+  const explorer=app.find(app.render(),n=>n.type?.name==='Explorer');
+  assert.equal(explorer.props.collection.trackerId,'@latest');
+  app.browseEffect();
+  assert.equal(app.calls.length,1);
 });
 
 test('refreshing after a review keeps the existing scene grid visible',async()=>{
@@ -742,7 +779,7 @@ test('opening the main tab shows the saved collection without a setup prompt',as
   assert.equal(browser.home,'covers');
   assert.equal(browser.sidebar,'tree');
   assert.equal(browser.index.children.get('people')[0].name,'Example');
-  assert.deepEqual(Array.from(browser.index.children.get('saved'),x=>x.name),['Wishlisted','Completed',savedFixture.name]);
+  assert.deepEqual(Array.from(browser.index.children.get('saved'),x=>x.name),['Recent','Wishlisted','Completed',savedFixture.name]);
   assert.equal(app.find(ready,n=>n.children?.[0]==='+ Add your first tracker'),undefined);
   assert.deepEqual(app.calls.map(c=>c.args.op),['dashboard']);
 });

@@ -60,7 +60,7 @@ export const SceneCard = React.memo(function SceneCard({
   );
   return (
     <article className={`sc-card ${selected ? 'sc-selected' : ''}`} data-sc-anchor={anchor}>
-      {!scene.available && (
+      {setSelected && !scene.available && (
         <input
           type="checkbox"
           className="form-control card-check mousetrap sc-card-select"

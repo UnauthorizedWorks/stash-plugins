@@ -156,16 +156,17 @@ class CompletionistTests(unittest.TestCase):
             self.assertEqual(snapshot['ranks']['popularity']['b'],0)
             self.assertEqual(snapshot['ranks']['trending']['c'],0)
 
-    def test_initial_catalog_transitions_to_rankings_only_once(self):
+    def test_initial_catalog_does_not_scan_unused_rankings(self):
         from jobs import reconcile
         self.seed()
         job=self.s.new_job('full','tracker',SOURCE)
         with self.s.db:
             self.s.db.execute("UPDATE jobs SET status='running' WHERE id=?",(job['id'],))
             self.s.db.execute('UPDATE memberships SET seen=?',(job['id'],))
-        self.assertFalse(reconcile(self.s,self.stash,job,self.tracker,None,{'sorts':['POPULARITY']}))
+        self.assertTrue(reconcile(self.s,self.stash,job,self.tracker,None,{'sorts':['POPULARITY']}))
         updated=self.s.one('SELECT * FROM jobs WHERE id=?',(job['id'],))
-        self.assertEqual(updated['kind'],'rankings')
+        self.assertEqual(updated['kind'],'full')
+        self.assertEqual(updated['status'],'done')
         self.assertTrue(self.s.tracker('tracker')['complete'])
 
     def test_cancelled_ranking_request_cannot_publish(self):
@@ -792,7 +793,7 @@ class CompletionistTests(unittest.TestCase):
         tick(self.s,self.stash,job['id'],job['token'])
         self.assertEqual(download.call_count,25)
         self.assertEqual(pace.call_count,25)
-        self.assertTrue(all(call.args[1:] == ('images',0.25) for call in pace.call_args_list))
+        self.assertTrue(all(call.args[1:] == (SOURCE,None) for call in pace.call_args_list))
         row=self.s.one('SELECT processed,status FROM jobs WHERE id=?',(job['id'],))
         self.assertEqual(row,{'processed':25,'status':'queued'})
         self.assertEqual(len(self.stash.queued),1)

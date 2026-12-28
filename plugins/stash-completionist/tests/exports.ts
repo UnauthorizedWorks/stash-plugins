@@ -4,7 +4,7 @@ export { PickerGenders } from '@shared/filters/PickerGenders';
 export { completionEntries as entries } from '../ui/views/entries';
 export * from '../../../tests/browser';
 export { SceneCard } from '../ui/scenes/SceneCard';
-export { SceneListControls } from '../ui/scenes/SceneListControls';
+export { SceneListControls, StatusToggles } from '../ui/scenes/SceneListControls';
 export { SceneResults } from '../ui/scenes/SceneResults';
 export { GroupedGrid } from '../ui/scenes/GroupedGrid';
 export { CollectionHeader } from '../ui/views/CollectionHeader';

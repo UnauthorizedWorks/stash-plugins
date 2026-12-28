@@ -7,18 +7,25 @@ import sys
 import time
 import uuid
 from pathlib import Path
+import explore
+import profiles
+import refresh
+import scheduler
 from clients import Stash
 from jobs import schedule, tick
 from logos import studio_logos
 from store import Store, encode, endpoint, source_key, PREDICATES, restricts_groups, scene_grouping
 import whisparr_sync
 
+# Optional lifecycle hooks used by the shared worker.
+background_active = scheduler.active
+shutdown = scheduler.shutdown
 ROOT = Path(__file__).resolve().parent.parent
 
 
 def source_list(store, stash, refresh):
     if refresh:
-        # Only tracker setup needs current Stash settings. Keep older sources for cached scenes.
+        # Tracker setup and Explore need current settings. Keep older sources for cached scenes.
         sources = []
         for box in stash.boxes():
             url = endpoint(box['endpoint'])
@@ -35,6 +42,7 @@ def bootstrap(store, stash, refresh_sources=True, include_counts=True):
     capabilities = {s['id']: json.loads(s['capabilities'] or '{}').get('fields', [])
                     for s in store.rows('SELECT id,capabilities FROM sources')}
     for source in sources:
+        source['retry_at'] = store.meta('pause:' + source['id'], 0)
         source['fields'] = capabilities.get(source['id'], [])
     # Read job state before computing counts. A job that finishes during this
     # read must still be observed completing by the UI.
@@ -52,7 +60,10 @@ def bootstrap(store, stash, refresh_sources=True, include_counts=True):
             tracker['counters'] = totals[tracker['id']] = store.counters(tracker['id'])
         key = 'rankings:' + tracker['id']
         snapshot = store.meta('summary:' + key) or store.meta(key, {})
+        tracker['catalog_updated'] = store.meta('catalog:' + tracker['id'])
+        tracker['checked'] = store.meta('check:' + tracker['id'])
         tracker['rankings_updated'] = snapshot.get('updated')
+        tracker['ranking_times'] = snapshot.get('times', {})
         tracker['ranking_modes'] = list(snapshot.get('ranks', {}))
     views = store.rows('SELECT * FROM views ORDER BY name COLLATE NOCASE')
     folders = store.meta('view_folders', [])
@@ -82,6 +93,7 @@ def bootstrap(store, stash, refresh_sources=True, include_counts=True):
             view['counters'] = store.counters(view['tracker'], view['filters'], grouping) if filtered or total is None else total
     result = {'sources': sources, 'trackers': trackers, 'views': views, 'folders': folders,
               'jobs': jobs, 'library_synced': synced, 'library_scene_count': library_count,
+              'refresh_hours': store.meta('refresh_hours', 6), 'refresh_mode': scheduler.mode(),
               'quiesced': store.meta('quiesced', False), 'request_interval': store.meta('request_interval', 1)}
     result['filter_names'] = [[*key, value] for key, value in labels.items() if value]
     if include_counts:
@@ -118,6 +130,25 @@ def dispatch(store, stash, args):
     op = args.get('op', 'bootstrap')
     if op == 'tick':
         return tick(store, stash, args.get('job'), args.get('token'))
+    if op == 'wake':
+        return scheduler.wake(store, stash)
+    if op == 'limits':
+        interval = store.meta('request_interval', 1)
+        return [dict(id=s['id'],name=s['name'], retry_at=store.meta('pause:'+s['id'], 0),
+                     rate=min(20, 60 // interval, store.meta('limit:'+s['id'], 20)))
+                for s in source_list(store, stash, False)]
+    if op == 'matches':
+        return store.rows("""SELECT t.id,t.name FROM memberships m JOIN trackers t ON t.id=m.tracker
+                             WHERE m.source=? AND m.scene=? ORDER BY t.name COLLATE NOCASE""",
+                          (args['source'], args['id']))
+    if op in ('explore', 'track_remote', 'check_updates'):
+        if store.meta('quiesced', False):
+            raise ValueError('Plugin is prepared for removal')
+        if op == 'check_updates':
+            return refresh.check(store, stash)
+        if op == 'track_remote':
+            return profiles.track(store, stash, args)
+        return explore.browse(store, stash, args)
     if op == 'jobs':
         return job_status(store)
     if op in ('whisparr_settings', 'whisparr_test', 'whisparr_save', 'whisparr_disconnect'):
@@ -150,8 +181,15 @@ def dispatch(store, stash, args):
             raise ValueError('Remote ID is not mapped to this library entity')
         ident = str(uuid.uuid4())
         with store.db:
-            store.db.execute('INSERT INTO trackers(id,source,kind,remote_id,local_id,name,descendants) VALUES (?,?,?,?,?,?,?)', (ident, source['id'], kind, remote_id, entity['id'], entity['name'], int(bool(args.get('descendants', True)))))
-        job = store.new_job('full', ident, source['id'])
+            children = int(kind == 'performer' or bool(args.get('descendants', True)))
+            store.db.execute('BEGIN IMMEDIATE')
+            prior = store.one('SELECT id,local_id FROM trackers WHERE source=? AND remote_id=? AND kind=? AND descendants=?',
+                              (source['id'], remote_id, kind, children))
+            if prior and not prior['local_id']:
+                store.db.execute('UPDATE trackers SET local_id=? WHERE id=?', (entity['id'],prior['id']))
+                return {'id': prior['id']}
+            store.db.execute('INSERT INTO trackers(id,source,kind,remote_id,local_id,name,descendants) VALUES (?,?,?,?,?,?,?)', (ident, source['id'], kind, remote_id, entity['id'], entity['name'], children))
+            job = store.insert_job('full', ident, source['id'], {'size':100})
         schedule(store, stash, job)
         return {'id': ident}
     if op in ('browse', 'scenes'):
@@ -161,7 +199,7 @@ def dispatch(store, stash, args):
             studio_search=args.get('studio_search', ''), studio_only=args.get('studio_only'),
             coappearance_search=args.get('coappearance_search', ''), coappearance_only=args.get('coappearance_only'),
             coappearance_genders=args.get('coappearance_genders'), folds=args.get('folds'))
-        if op == 'browse' and args.get('include_facets') and args['tracker'] != '@wishlist':
+        if op == 'browse' and args.get('include_facets') and args['tracker'] not in ('@wishlist', '@recent'):
             result['facets'] = store.facets(args['tracker'])
         return result
     if op == 'facets':
@@ -170,10 +208,12 @@ def dispatch(store, stash, args):
         return {'count': store.match_count(args['tracker'], args.get('filters'))}
     if op == 'review_preview':
         return {'count': store.review_count(args['tracker'], args.get('filters'))}
-    if op in ('review', 'review_wishlist'):
+    if op in ('review', 'review_wishlist', 'review_explore'):
         preference = args['preference']
         additions = [] if preference == 'wishlisted' and (store.data / 'whisparr.json').exists() else None
-        if op == 'review_wishlist':
+        if op == 'review_explore':
+            changed = explore.review(store, args, additions)
+        elif op == 'review_wishlist':
             changed = store.review_items(args.get('items'), preference, additions)
         else:
             if args.get('ids') is None and not args.get('confirmed'):
@@ -293,7 +333,9 @@ def dispatch(store, stash, args):
                 locations.pop(row['id'], None)
             store.set_meta('view_locations', locations)
             store.db.execute('DELETE FROM trackers WHERE id=?', (args['id'],))
-            store.db.execute("DELETE FROM meta WHERE key IN ('rankings:' || ?, 'summary:rankings:' || ?)", (args['id'], args['id']))
+            store.db.execute("DELETE FROM meta WHERE key IN ('rankings:' || ?, 'summary:rankings:' || ?, 'catalog:' || ?, 'check:' || ?)", (args['id'],) * 4)
+        if not store.one('SELECT 1 FROM trackers'):
+            shutdown()
         return {'ok': True}
     if op == 'start_job':
         if store.meta('quiesced', False):
@@ -309,7 +351,32 @@ def dispatch(store, stash, args):
         if kind == 'thumbnails':
             with store.db:
                 store.db.execute("UPDATE scenes SET image_error=CASE WHEN thumbnail IS NOT NULL AND image_error IS NOT NULL THEN 'outdated' ELSE NULL END WHERE (source,id) IN (SELECT source,scene FROM memberships WHERE tracker=?)", (tracker['id'],))
-        job = store.new_job(kind, tracker['id'] if tracker else None, tracker['source'] if tracker else None)
+        if kind == 'new':
+            return refresh.check(store, stash, tracker=tracker['id'])
+        ident = tracker['id'] if tracker else None
+        mode = args.get('mode') if kind == 'rankings' else None
+        with store.db:
+            store.db.execute('BEGIN IMMEDIATE')
+            if kind == 'full' and ident in refresh.pending(store, tracker['source']):
+                raise ValueError('Finish or cancel the pending update first.')
+            active = store.one("SELECT id,extra FROM jobs WHERE kind=? AND tracker IS ? AND status IN ('queued','running')", (kind, ident))
+            if active:
+                if kind == 'rankings':
+                    requested = json.loads(active['extra'])
+                    if requested.get('mode') and requested['mode'] != mode:
+                        # Leave the in-flight worker's page checkpoint untouched.
+                        other = mode or ('popularity' if requested['mode'] == 'trending' else 'trending')
+                        store.set_meta('also:' + active['id'], other)
+                return {'id':active['id']}
+            if mode:
+                if mode not in ('trending','popularity'):
+                    raise ValueError('Invalid ranking')
+                snapshot = store.meta('summary:rankings:' + ident, {})
+                then = snapshot.get('times', {}).get(mode, 0)
+                if then > time.time() - (3600 if mode == 'trending' else 86400):
+                    return {'cached': True}
+            options = {'size':100} if kind == 'full' else ({'mode':mode} if mode else {})
+            job = store.insert_job(kind, ident, tracker['source'] if tracker else None, options)
         schedule(store, stash, job)
         return {'id': job['id']}
     if op == 'cancel_thumbnail_jobs':
@@ -328,7 +395,7 @@ def dispatch(store, stash, args):
         if action == 'resume' and store.meta('quiesced', False):
             raise ValueError('Plugin is prepared for removal')
         extra = json.loads(job['extra'])
-        if action == 'resume' and extra.get('retry_at', 0) > time.time():
+        if action == 'resume' and max(extra.get('retry_at', 0), store.meta('pause:'+(job['source'] or ''), 0)) > time.time():
             raise ValueError('Remote backoff is still active; resume after the displayed time')
         status = {'pause': 'paused', 'resume': 'queued', 'cancel': 'cancelled'}[action]
         token = str(uuid.uuid4())
@@ -344,7 +411,10 @@ def dispatch(store, stash, args):
                 progress = store.meta('activity:' + job['id'], {})
                 progress['progress_at'] = time.time()
                 store.set_meta('activity:' + job['id'], progress)
+            if action in ('cancel','pause'):
+                store.db.execute("UPDATE jobs SET extra=json_remove(extra,'$.deferred') WHERE id=?", (job['id'],))
             if action == 'cancel':
+                store.db.execute('DELETE FROM meta WHERE key=?', ('also:'+job['id'],))
                 store.db.execute('DELETE FROM sync_stage WHERE job=?', (job['id'],))
                 if job['kind'] == 'whisparr':
                     store.db.execute('DELETE FROM whisparr_queue')
@@ -352,25 +422,39 @@ def dispatch(store, stash, args):
             schedule(store, stash, {**job, 'token': token})
         return {'ok': True}
     if op == 'settings':
-        interval = float(args.get('request_interval', 1))
+        hours = args.get('refresh_hours', store.meta('refresh_hours', 6))
+        if hours not in refresh.INTERVALS:
+            raise ValueError('Choose a supported refresh interval')
+        interval = float(args.get('request_interval', store.meta('request_interval', 1)))
         if not 1 <= interval <= 60:
             raise ValueError('Request interval must be between 1 and 60 seconds')
         with store.db:
             store.set_meta('request_interval', interval)
+            store.set_meta('refresh_hours', hours)
+            if not hours:
+                store.db.execute("""UPDATE jobs SET status='cancelled',token=? WHERE kind='updates'
+                    AND status NOT IN ('cancelled','done') AND json_extract(extra,'$.auto')""", (str(uuid.uuid4()),))
+        if not hours:
+            shutdown()
+        elif 'refresh_hours' in args:
+            scheduler.wake(store, stash)
         return {'ok': True}
     if op == 'cleanup_preview':
-        return store.one('SELECT COUNT(*) scenes,COALESCE(SUM(thumbnail IS NOT NULL),0) thumbnails FROM scenes s WHERE NOT EXISTS(SELECT 1 FROM memberships m WHERE m.source=s.source AND m.scene=s.id)')
+        return store.one('SELECT COUNT(*) scenes,COALESCE(SUM(thumbnail IS NOT NULL),0) thumbnails FROM scenes s WHERE preference=\'unreviewed\' AND NOT EXISTS(SELECT 1 FROM memberships m WHERE m.source=s.source AND m.scene=s.id)')
     if op in ('cleanup', 'clear_thumbnails', 'reset', 'quiesce'):
         if not args.get('confirmed'):
             raise ValueError('Explicit confirmation is required')
         if op == 'cleanup':
-            orphaned = store.rows('SELECT thumbnail FROM scenes s WHERE NOT EXISTS(SELECT 1 FROM memberships m WHERE m.source=s.source AND m.scene=s.id)')
+            orphaned = store.rows('SELECT thumbnail FROM scenes s WHERE preference=\'unreviewed\' AND NOT EXISTS(SELECT 1 FROM memberships m WHERE m.source=s.source AND m.scene=s.id)')
             with store.db:
-                store.db.execute('DELETE FROM scenes WHERE NOT EXISTS(SELECT 1 FROM memberships m WHERE m.source=scenes.source AND m.scene=scenes.id)')
+                store.db.execute('DELETE FROM browse_cache')
+                store.db.execute('DELETE FROM scenes WHERE preference=\'unreviewed\' AND NOT EXISTS(SELECT 1 FROM memberships m WHERE m.source=scenes.source AND m.scene=scenes.id)')
             for row in orphaned:
                 if row['thumbnail']:
                     (store.data / 'thumbnails' / row['thumbnail']).unlink(missing_ok=True)
             return {'removed': len(orphaned)}
+        if op in ('quiesce', 'reset'):
+            shutdown()
         if op == 'quiesce':
             with store.db:
                 store.set_meta('quiesced', True)
@@ -399,10 +483,10 @@ def run(fragment, root=ROOT):
     op = args.get('op', 'bootstrap')
     root = Path(root)
     # Late background requests must never create storage after reset/removal.
-    background = op in ('tick', 'studio_logos')
+    background = op in ('tick', 'studio_logos', 'wake')
     if background and not (root / 'data/completionist.sqlite3').exists():
         return {'skipped': True}
-    exclusive = op in ('reset', 'quiesce', 'clear_thumbnails', 'cleanup')
+    exclusive = op in ('reset', 'quiesce', 'clear_thumbnails', 'cleanup', 'settings')
     with (root / '.runtime.lock').open('a') as lifecycle:
         fcntl.flock(lifecycle, fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)
         if background and not (root / 'data/completionist.sqlite3').exists():

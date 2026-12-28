@@ -20,13 +20,13 @@ export const jobRunning = (j: CollectionJob) => j.status === 'queued' || j.statu
 export const jobFinished = (j: CollectionJob) => j.status === 'done' || j.status === 'cancelled';
 export const jobNames: Record<string, string> = {
   full: 'Refresh catalog',
+  updates: 'Check subscriptions',
   new: 'Check for new scenes',
   sync: 'Sync library',
   whisparr: 'Sync wishlist to Whisparr',
   thumbnails: 'Cache thumbnails',
   rankings: 'Refresh rankings',
 };
-// A full import can turn into a rankings pass under the same job ID.
 // Page-by-page progress should never invalidate the scene grid.
 export function resultsRevision(jobs: CollectionJob[]) {
   return jobs
@@ -73,7 +73,7 @@ export function useCollectionJobs(state: any, setState: any, busy: boolean, sett
           inFlight = false;
         }
       };
-      const timer = polling ? setInterval(check, 2000) : undefined;
+      const timer = polling || state?.refresh_hours ? setInterval(check, polling ? 2000 : 60000) : undefined;
       window.addEventListener?.('focus', check);
       document.addEventListener?.('visibilitychange', check);
       if (settings === 'activity' || settings === 'whisparr') check();

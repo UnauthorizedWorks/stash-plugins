@@ -1,0 +1,187 @@
+.sc-app .lb-tabs button {
+  padding-inline: 6px;
+}
+.sc-pagination,
+.sc-page-buttons {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.sc-pagination {
+  gap: 10px;
+  margin-left: auto;
+}
+.sc-main > .sc-pagination {
+  justify-content: center;
+  margin: 14px;
+}
+.sc-pagination .form-control {
+  max-width: 70px;
+  font-size: 13px;
+  height: 32px;
+}
+.sc-page-buttons .btn {
+  padding: 4px 7px;
+  min-width: 28px;
+  background: var(--uw-raised);
+  color: var(--uw-text);
+  border-color: var(--uw-line);
+}
+.sc-page-buttons .btn:hover {
+  background: var(--uw-hover);
+}
+.sc-page-buttons .sc-current-page {
+  background: var(--uw-selected);
+  border-color: var(--uw-selected-line);
+  color: var(--uw-accent);
+}
+.sc-refresh {
+  position: relative;
+}
+.sc-refresh-panel {
+  background: var(--uw-panel);
+  border: 1px solid var(--uw-line);
+  border-radius: 8px;
+  padding: 5px;
+  box-shadow: 0 6px 22px #0005;
+  position: absolute;
+  right: 0;
+  top: calc(100% + 5px);
+  z-index: 30;
+  width: min(230px, 80vw);
+  font-size: 13px;
+}
+.sc-refresh-panel button,
+.sc-performer-list details button {
+  display: block;
+  color: var(--uw-text);
+  background: none;
+  border: 0;
+  text-align: left;
+  width: 100%;
+  border-radius: 5px;
+  padding: 8px 10px;
+}
+.sc-refresh-panel button:hover,
+.sc-performer-list details button:hover,
+.sc-performer-list summary:hover {
+  background: var(--uw-hover);
+}
+.sc-refresh-panel label,
+.sc-refresh-panel small {
+  display: block;
+  padding: 8px 10px;
+  margin: 0;
+  border-top: 1px solid var(--uw-line);
+  color: var(--uw-muted);
+}
+.sc-refresh-panel select {
+  width: 100%;
+  margin-top: 5px;
+}
+.sc-explore-header .sc-header-actions > select {
+  width: auto;
+  max-width: min(200px, 70vw);
+}
+.sc-track,
+.sc-create-local {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.sc-create-local {
+  margin: 0;
+  cursor: pointer;
+}
+.sc-track .sc-create-local {
+  margin-bottom: 14px;
+}
+.sc-loading {
+  padding: 8px 16px;
+  color: var(--uw-muted);
+}
+.sc-performer-list {
+  padding: 0 16px;
+  margin: 0 auto;
+  max-width: 980px;
+}
+.sc-performer-list li {
+  list-style: none;
+  display: grid;
+  grid-template-columns: 3em minmax(0, 1fr) minmax(43%, 8.6rem);
+  align-items: center;
+  padding: 8px 0;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--uw-line);
+}
+.sc-position {
+  text-align: center;
+  color: var(--uw-muted);
+  font-variant-numeric: tabular-nums;
+}
+.sc-catalog-link {
+  color: var(--uw-accent);
+  background: none;
+  border: 0;
+  text-align: left;
+  font: inherit;
+  font-weight: 600;
+  padding: 4px;
+}
+.sc-performer-list .sc-catalog-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.sc-portrait {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  background: var(--uw-raised);
+  color: var(--uw-muted);
+}
+.sc-app .sc-recent > .form-control {
+  flex: 0 1 155px;
+}
+.sc-app .sc-recent .sc-sort-control {
+  margin-left: 0;
+  flex-basis: 186px;
+}
+.sc-catalog-link:hover {
+  text-decoration: underline;
+}
+.sc-performer-list summary {
+  padding: 6px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.sc-performer-list details button {
+  font-size: 13px;
+}
+@container sc-content (max-width:600px) {
+  .sc-performer-list .sc-catalog-link {
+    gap: 6px;
+  }
+  .sc-portrait {
+    width: 30px;
+    height: 30px;
+  }
+  .sc-refresh .btn span {
+    display: none;
+  }
+  .sc-performer-list {
+    padding: 0 6px;
+    font-size: 13px;
+  }
+  .sc-performer-list li {
+    grid-template-columns: 2em minmax(0, 1fr) 9em;
+  }
+}

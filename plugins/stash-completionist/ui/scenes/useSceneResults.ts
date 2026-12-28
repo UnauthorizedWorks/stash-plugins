@@ -42,6 +42,9 @@ export function useSceneResults(
   const [sceneError, setSceneError] = useState('');
   const [sceneAttempt, setSceneAttempt] = useState(0);
   const [direction, setDirection] = useState('desc');
+  useEffect(() => {
+    if (collection.recent) setDirection('desc');
+  }, [collection.recent]);
   const [loadMore, setLoadMore] = useState<() => void>(null);
   const displayed = useRef('');
   const displayedFolds = useRef(folds.spec);
@@ -61,8 +64,8 @@ export function useSceneResults(
     function browseScenes() {
       const seq = ++request.current;
       setLoadMore(null);
-      if (!state || !trackerId || settings) {
-        if (!trackerId && displayed.current) {
+      if (!state || !trackerId || settings || collection.exploring) {
+        if ((!trackerId || collection.exploring) && displayed.current) {
           displayed.current = '';
           setResult(empty);
           clearLocalCards();

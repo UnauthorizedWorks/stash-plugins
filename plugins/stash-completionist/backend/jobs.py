@@ -1,5 +1,4 @@
 """One bounded unit of work per Stash task, with durable continuation tokens."""
-import email.utils
 import fcntl
 import json
 import os
@@ -9,8 +8,10 @@ import urllib.request
 import urllib.error
 import uuid
 from datetime import datetime, timedelta, timezone
-from clients import Box, HTTPFailure
-from store import encode, endpoint, source_key
+from clients import HTTPFailure
+from remote import box_for, configuration, pace, capabilities as schema, retry_seconds
+from refresh import updates
+from store import encode, source_key
 
 
 def schedule(store, stash, job):
@@ -21,23 +22,6 @@ def schedule(store, stash, job):
     except Exception as exc:
         with store.db:
             store.db.execute("UPDATE jobs SET status='error',error=?,touched=? WHERE id=? AND token=?", ('Could not queue next batch: ' + str(exc), time.time(), job['id'], job['token']))
-
-
-def pace(store, key, interval=1):
-    last = store.meta('rate:' + key, 0)
-    delay = last + interval - time.time()
-    if delay > 0:
-        time.sleep(min(delay, interval))
-    with store.db:
-        store.set_meta('rate:' + key, time.time())
-
-
-def box_for(store, stash, source):
-    row = store.one('SELECT * FROM sources WHERE id=?', (source,))
-    for box in stash.boxes():
-        if endpoint(box['endpoint']) == row['endpoint']:
-            return Box(box)
-    raise ValueError('Source is no longer configured in Stash')
 
 
 def checkpoint(store, job, **updates):
@@ -76,19 +60,16 @@ def catalog(store, stash, job):
     row = store.one('SELECT capabilities FROM sources WHERE id=?', (job['source'],))
     if not row['capabilities']:
         activity(store, job, 'Checking source capabilities')
-        pace(store, job['source'])
-        capabilities = box.capabilities()
-        with store.db:
-            store.db.execute('UPDATE sources SET capabilities=? WHERE id=?', (encode(capabilities), job['source']))
+        schema(store, job['source'], box)
         return False
     capabilities = json.loads(row['capabilities'])
     extra = json.loads(job['extra'])
     if extra.get('phase') == 'reconcile':
         return reconcile(store, stash, job, tracker, box, capabilities)
-    activity(store, job, 'Waiting for request pacing')
-    pace(store, job['source'], store.meta('request_interval', 1))
     activity(store, job, f"Requesting catalog page {job['page']}")
-    result = box.page(tracker, job['page'], capabilities)
+    # Do not change the page boundaries of a pre-upgrade import in progress.
+    size = extra.get('size', 25)
+    result = box.page(tracker, job['page'], {**capabilities, 'page_size':size})
     activity(store, job, 'Saving catalog metadata')
     scenes = result['scenes']
     total = result['count']
@@ -100,10 +81,10 @@ def catalog(store, stash, job):
             raise RuntimeError('Catalog keeps changing; retry the full refresh later')
         with store.db:
             store.db.execute('UPDATE memberships SET seen=NULL WHERE tracker=?', (tracker['id'],))
-            checkpoint(store, job, page=1, processed=0, total=total, extra=encode({'restarts': restarts}))
+            checkpoint(store, job, page=1, processed=0, total=total, extra=encode({'restarts': restarts, 'size':size}))
         return False
     maximum = max([s.get('updated') or s.get('created') or '' for s in scenes] + [job['watermark'] or '', tracker['watermark'] or ''])
-    stop = not scenes or job['page'] * 25 >= total
+    stop = not scenes or job['page'] * size >= total
     if job['kind'] == 'new' and tracker['watermark'] and 'UPDATED_AT' in capabilities['sorts']:
         try:
             threshold = datetime.fromisoformat(tracker['watermark'].replace('Z', '+00:00')) - timedelta(minutes=5)
@@ -149,7 +130,6 @@ def reconcile(store, stash, job, tracker, box, capabilities):
     removed = 'removed:' + job['id']
     candidates = store.rows('SELECT scene FROM memberships WHERE tracker=? AND (seen IS NULL OR seen NOT IN (?,?)) LIMIT 25', (tracker['id'], job['id'], removed))
     if candidates:
-        pace(store, job['source'], store.meta('request_interval', 1))
         scenes = box.by_ids([r['scene'] for r in candidates], capabilities)
         lookup = {s['id']: s for s in scenes if s}
         with store.db:
@@ -165,11 +145,9 @@ def reconcile(store, stash, job, tracker, box, capabilities):
         return False
     with store.db:
         store.db.execute('DELETE FROM memberships WHERE tracker=? AND seen=?', (tracker['id'], removed))
-        store.db.execute('UPDATE trackers SET complete=1,watermark=?,refreshed=? WHERE id=?', (job['watermark'], time.time(), tracker['id']))
+        store.db.execute('UPDATE trackers SET complete=1,watermark=?,refreshed=? WHERE id=?', (job['watermark'], job['started'], tracker['id']))
+        store.set_meta('catalog:' + tracker['id'], time.time())
         processed = store.one('SELECT COUNT(*) n FROM memberships WHERE tracker=?', (tracker['id'],))['n']
-        if not tracker['complete'] and any(m in capabilities['sorts'] for m in ('POPULARITY','TRENDING')):
-            checkpoint(store, job, kind='rankings', page=1,processed=0,total=0,extra=encode({}),error=None)
-            return False
         checkpoint(store, job, status='done', processed=processed, error=None)
     return True
 
@@ -178,40 +156,50 @@ def rankings(store, stash, job):
     tracker = store.tracker(job['tracker'])
     box = box_for(store, stash, job['source'])
     extra = json.loads(job['extra'])
-    if 'modes' not in extra:
-        pace(store, job['source'], store.meta('request_interval', 1))
-        caps = box.capabilities()
-        modes = [m for m in ('POPULARITY','TRENDING') if m in caps['sorts']]
+    if not extra.get('modes'):
+        caps = schema(store, job['source'], box)
+        modes = [m for m in ('POPULARITY','TRENDING') if m in caps['sorts'] and (not extra.get('mode') or m.lower() == extra['mode'])]
         with store.db:
-            checkpoint(store, job, extra=encode({'modes':modes,'index':0,'ranks':{},'caps':caps}))
+            checkpoint(store, job, extra=encode({**extra,'modes':modes,'index':0,'ranks':{},'caps':caps,'size':100}))
             store.db.execute('UPDATE sources SET capabilities=? WHERE id=?', (encode(caps),job['source']))
         if not modes:
             raise ValueError('This source does not support popularity or trending sorting')
         return False
     mode = extra['modes'][extra['index']]
     activity(store, job, f"Requesting {mode.lower()} ranking page {job['page']}")
-    pace(store, job['source'], store.meta('request_interval', 1))
-    result = box.page(tracker, job['page'], extra['caps'], ranking=mode)
+    size = extra.get('size', 25)
+    result = box.page(tracker, job['page'], {**extra['caps'], 'page_size':size}, ranking=mode)
     count = result['count']
     if job['page'] > 1 and count != extra.get('count'):
         raise ValueError('Catalog size changed during ranking refresh; cancel and refresh rankings again')
     ranks = extra['ranks'].setdefault(mode.lower(), {})
     for scene in result['scenes']:
         ranks.setdefault(scene['id'], -len(ranks))
-    done = not result['scenes'] or job['page']*25 >= count
+    done = not result['scenes'] or job['page']*size >= count
     if done and len(ranks) != count:
         raise ValueError('Ranking traversal was incomplete; cancel and refresh rankings again')
     extra['count'] = count
     with store.db:
+        store.db.execute('BEGIN IMMEDIATE')
         current = store.one('SELECT token,status FROM jobs WHERE id=?', (job['id'],))
         if not current or current['token'] != job['token'] or current['status'] != 'running':
             return True
+        other = store.meta('also:' + job['id'])
+        if other:
+            if other.upper() in extra['caps']['sorts'] and other.upper() not in extra['modes']:
+                extra['modes'].append(other.upper())
+            store.db.execute('DELETE FROM meta WHERE key=?', ('also:'+job['id'],))
         if done and extra['index']+1 == len(extra['modes']):
-            store.set_meta('rankings:'+tracker['id'], {'updated':time.time(),'ranks':extra['ranks']})
+            key = 'rankings:' + tracker['id']
+            old = store.meta(key, {})
+            now = time.time()
+            times = {**old.get('times', {}), **dict.fromkeys(extra['ranks'], now)}
+            store.set_meta(key, {'updated':now, 'times':times, 'ranks':{**old.get('ranks', {}), **extra['ranks']}})
             checkpoint(store, job, status='done', processed=job['processed']+len(result['scenes']),total=count*len(extra['modes']),extra=encode({}))
             return True
         if done:
             extra['index'] += 1
+            extra.pop('count', None)
         checkpoint(store, job, page=1 if done else job['page']+1,processed=job['processed']+len(result['scenes']),total=count*len(extra['modes']),extra=encode(extra))
     return False
 
@@ -296,15 +284,21 @@ def thumbnails(store, stash, job):
     remaining = rows[0]['remaining'] if rows else 0
     with store.db:
         checkpoint(store, job, total=job['processed'] + remaining)
+    limit = configuration(store, stash, job['source']).get('max_requests_per_minute') if rows else 0
+    started = time.monotonic()
     for index, row in enumerate(rows, 1):
+        if time.monotonic() - started > 8:
+            return False
         activity(store, job, 'Waiting for thumbnail pacing')
-        pace(store, 'images', 0.25)
         if not store.one("SELECT 1 FROM jobs WHERE id=? AND token=? AND status='running'", (job['id'], job['token'])):
             return True
         activity(store, job, f'Downloading thumbnail {index}/25 in this batch')
         relative, error = row['thumbnail'], None
         try:
-            relative = download_thumbnail(store, row)
+            with pace(store, row['source'], limit):
+                if not store.one("SELECT 1 FROM jobs WHERE id=? AND token=? AND status='running'", (job['id'], job['token'])):
+                    return True
+                relative = download_thumbnail(store, row)
         except Exception as exc:
             if isinstance(exc, HTTPFailure) and (exc.status in (0, 429) or exc.status >= 500):
                 raise
@@ -337,6 +331,10 @@ def tick(store, stash, ident, token):
                 checkpoint(store, job, status='paused', error='Another worker is finishing; resume shortly')
             return {'paused': True}
         extra = json.loads(job['extra'])
+        if extra.get('auto') and not store.meta('refresh_hours', 6):
+            with store.db:
+                checkpoint(store, job, status='cancelled')
+            return {'skipped': True}
         due = extra.get('retry_at', 0)
         if due > time.time():
             # Never occupy Stash's serial queue for a long Retry-After delay.
@@ -346,22 +344,21 @@ def tick(store, stash, ident, token):
         with store.db:
             checkpoint(store, job, status='running', error=None)
         try:
-            handler = {'full': catalog, 'new': catalog, 'sync': sync_library, 'thumbnails': thumbnails,
+            handler = {'updates': updates, 'full': catalog, 'new': catalog, 'sync': sync_library, 'thumbnails': thumbnails,
                        'rankings': rankings, 'whisparr': sync_wishlist}[job['kind']]
             done = handler(store, stash, job)
         except HTTPFailure as exc:
             retryable = exc.status in (0, 429) or exc.status >= 500
             attempts = extra.get('attempts', 0)+1
             delay = min(300, 2**min(attempts, 8)) + random.random()
-            if exc.retry_after:
-                try:
-                    delay = max(delay, float(exc.retry_after))
-                except ValueError:
-                    try:
-                        delay = max(delay, email.utils.parsedate_to_datetime(exc.retry_after).timestamp()-time.time())
-                    except (ValueError, TypeError):
-                        pass
+            delay = max(delay, retry_seconds(exc.retry_after))
             extra.update(attempts=attempts, retry_at=time.time()+delay)
+            if retryable and (attempts <= 2 or exc.status == 429 or extra.get('auto')):
+                extra['deferred'] = True
+                if extra.get('auto') and attempts > 2:
+                    # Space unattended retries out even when no Retry-After was provided.
+                    delay = max(delay, min(21600, 300 * 2**min(attempts-3, 7)))
+                    extra['retry_at'] = time.time() + delay
             retry_automatically = retryable and attempts <= 2 and delay <= 5
             with store.db:
                 checkpoint(store, job, status='queued' if retry_automatically else ('paused' if retryable else 'error'), error=str(exc) + ('; backoff until ' + datetime.fromtimestamp(extra['retry_at'], timezone.utc).isoformat() if retryable else ''), extra=encode(extra))
@@ -378,6 +375,7 @@ def tick(store, stash, ident, token):
         current = store.one('SELECT * FROM jobs WHERE id=?', (ident,))
         if not done and current and current['token'] == token and current['status'] == 'running':
             extra = json.loads(current['extra'])
+            extra.pop('deferred', None)
             extra.pop('attempts', None)
             extra.pop('retry_at', None)
             with store.db:

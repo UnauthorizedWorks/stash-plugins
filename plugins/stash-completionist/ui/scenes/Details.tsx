@@ -1,9 +1,31 @@
 import { GenderIcon } from '@shared/filters';
 import { Modal } from '../Modal';
 import { safeUrl, sceneDuration, thumbnailUrl } from './metadata';
-import { createElement } from '@shared/stash';
+import { rpc } from '../api';
+import { createElement, useEffect, useState } from '@shared/stash';
 
-export function Details({ scene, source, close }: any) {
+export function Details({ scene, source, close, showMatches, openCatalog }: any) {
+  const [matches, setMatches] = useState<any[]>([]);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (!showMatches) return;
+    const controller = new AbortController();
+    rpc('matches', { source: scene.source, id: scene.id }, controller.signal)
+      .then(setMatches)
+      .catch((e) => {
+        if (!controller.signal.aborted) setError(e.message);
+      });
+    return () => controller.abort();
+  }, [showMatches, scene.source, scene.id]);
+  function subject(kind: string, entity: any) {
+    return openCatalog ? (
+      <button className="sc-catalog-link" type="button" onClick={() => openCatalog(kind, entity)}>
+        {entity.name}
+      </button>
+    ) : (
+      entity.name
+    );
+  }
   const m = scene.metadata,
     thumb = thumbnailUrl(scene);
   let remote: string | undefined;
@@ -33,11 +55,18 @@ export function Details({ scene, source, close }: any) {
           {(m.performers || []).map((p: any) => (
             <span key={p.performer.id}>
               <GenderIcon gender={p.performer.gender} />
-              {p.performer.name}
+              {subject('performer', p.performer)}
             </span>
           ))}
         </div>
         <div className="sc-detail-facts">
+          {openCatalog && m.studio && subject('studio', m.studio)}
+          {!!matches.length && (
+            <span>
+              Tracked by <strong>{matches.map((t) => t.name).join(', ')}</strong>
+            </span>
+          )}
+          {error && <span role="alert">{error}</span>}
           {m.code && (
             <span>
               {'Studio code: '}

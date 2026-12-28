@@ -54,7 +54,7 @@ export function LibrarySection({
     />
   );
   const current = index.byId.get(folder);
-  const writable = !g.trackers && !current?.special;
+  const writable = !g.trackers && !g.standaloneTab && !current?.special;
   const activeLink = current?.special && rows.find(({ x, via }) => via === folder && x.active)?.x;
   const currentFolder = side && tree && !c.home ? null : b.here(g.id);
   const fixed = g.fixed && (
@@ -200,7 +200,7 @@ export function LibrarySection({
           }
         : {})}
     >
-      {!g.trackers && (
+      {!g.trackers && !g.standaloneTab && (
         <div className="lb-heading" {...b.drop(g.id)}>
           {!c.groupTab && !side && libraryIcon(g.glyph)}
           {!c.groupTab && (

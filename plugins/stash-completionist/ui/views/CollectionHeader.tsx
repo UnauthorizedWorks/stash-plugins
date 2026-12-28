@@ -1,3 +1,4 @@
+import { Refresh } from '../activity/Refresh';
 import { ViewActions } from '@shared/filters';
 import { Breadcrumbs, EditableTitle, LibraryButton } from '@shared/browser';
 import { createElement } from '@shared/stash';
@@ -20,9 +21,10 @@ export function CollectionHeader({
   const { title, browser, rename, setNaming, suggestedName, saveView } = views;
   const viewFolder = activeView && (path.saved === completedFolder ? completedFolder : activeView.folder);
   const source = state.sources.find((s: any) => s.id === tracker?.source)?.name;
-  const rankingAge = tracker?.rankings_updated
-    ? 'Rankings refreshed ' + date(tracker.rankings_updated)
-    : 'No cached rankings yet';
+  const ranked =
+    tracker?.ranking_times?.[sort] ??
+    (tracker?.ranking_modes?.includes(sort) ? tracker.rankings_updated : null);
+  const rankingAge = ranked ? 'Rankings refreshed ' + date(ranked) : 'No cached rankings yet';
 
   const actions = [
     ...(activeView
@@ -49,17 +51,6 @@ export function CollectionHeader({
         ]
       : []),
     { label: 'Rename…', run: () => setNaming({ mode: 'rename', name: title }), disabled: busy },
-    {
-      label: 'Check for new scenes',
-      run: () => startJob('new'),
-      disabled: busy || !tracker?.complete || state.quiesced,
-    },
-    {
-      label: 'Refresh rankings',
-      run: () => startJob('rankings'),
-      disabled: busy || !tracker?.complete || state.quiesced,
-    },
-    { label: 'Refresh catalog', run: () => startJob('full'), disabled: busy || state.quiesced },
     {
       label: 'Cache thumbnails for offline use',
       run: () => startJob('thumbnails'),
@@ -88,7 +79,14 @@ export function CollectionHeader({
           )}
         </h1>
         {tracker && (
-          <div className="sc-metadata" title={rankingAge + ', Library synced ' + date(state.library_synced)}>
+          <div
+            className="sc-metadata"
+            title={[
+              'Catalog refreshed ' + date(tracker.catalog_updated),
+              'Checked ' + date(tracker.checked),
+              'Library synced ' + date(state.library_synced),
+            ].join(' · ')}
+          >
             <span className={tracker.complete ? '' : 'sc-partial'}>
               {(!tracker.complete
                 ? 'Partial catalog'
@@ -111,6 +109,7 @@ export function CollectionHeader({
             {icon('sync')} Whisparr
           </button>
         )}
+        <Refresh collection={collection} />
         {tracker && (
           <ViewActions
             dirty={dirty}
