@@ -3,6 +3,7 @@ import { libraryIcon } from '@shared/browser';
 import { icon } from '../icons';
 import { rpc } from '../api';
 import type { Collection } from '../useCollection';
+import './refresh.css';
 
 export function Refresh({
   collection,
@@ -54,7 +55,7 @@ export function Refresh({
         if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false);
       }}
     >
-      <div className="btn-group">
+      <div className="sc-refresh-buttons" role="group" aria-label="Refresh controls">
         <button
           type="button"
           className="btn btn-secondary"
@@ -73,7 +74,7 @@ export function Refresh({
             (!page && (tracker ? !tracker.complete : !state.trackers.length))
           }
           onClick={() => {
-            close();
+            setOpen(false);
             if (page) page();
             else if (tracker) startJob('new');
             else act(() => rpc('check_updates'));
@@ -82,25 +83,25 @@ export function Refresh({
           {icon('sync')}
           <span>Refresh</span>
         </button>
-        <button
-          type="button"
-          ref={button}
-          className="btn btn-secondary sc-more-refresh"
-          aria-label="Refresh options"
-          title="Refresh options"
-          aria-expanded={open}
-          disabled={state.quiesced}
-          onClick={() => setOpen(!open)}
-        >
-          {libraryIcon('right', 14)}
-        </button>
+        {tracker && (
+          <button
+            type="button"
+            ref={button}
+            className="btn btn-secondary sc-more-refresh"
+            aria-label="Refresh options"
+            title="Refresh options"
+            aria-expanded={open}
+            disabled={state.quiesced}
+            onClick={() => setOpen(!open)}
+          >
+            {libraryIcon('down', 14)}
+          </button>
+        )}
       </div>
-      {open && (
+      {open && tracker && (
         <div className="sc-refresh-panel">
-          {tracker && action('Update popularity and trending', () => startJob('rankings'), !tracker.complete)}
-          {tracker && action('Rebuild full catalog', () => startJob('full'))}
-          {action('Automatic checks…', () => collection.setSettings('catalog'))}
-          {action('Library activity…', () => collection.setSettings('activity'))}
+          {action('Update popularity and trending', () => startJob('rankings'), !tracker.complete)}
+          {action('Rebuild full catalog', () => startJob('full'))}
         </div>
       )}
     </div>

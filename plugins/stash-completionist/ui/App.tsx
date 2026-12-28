@@ -127,6 +127,7 @@ export function App() {
           <Settings
             replay={() => setTour(true)}
             collection={collection}
+            genders={views.genders}
             expand={browser.expand}
             jobs={jobs}
             syncing={syncing}

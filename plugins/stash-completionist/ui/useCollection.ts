@@ -38,6 +38,7 @@ export function useCollection() {
     'counts',
     'percent',
   ]);
+  const [trendingGenders, setTrendingGenders] = useBrowserSetting('trendingGenders', '');
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [loadingScenes, setLoadingScenes] = useState(false);
   const [leaveTarget, setLeaveTarget] = useState(null as any);
@@ -276,6 +277,8 @@ export function useCollection() {
     setSettings,
     counterFormat,
     setCounterFormat,
+    trendingGenders,
+    setTrendingGenders,
     revision,
     refresh,
     act,

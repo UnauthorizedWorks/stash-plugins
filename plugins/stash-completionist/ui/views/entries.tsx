@@ -8,6 +8,7 @@ import {
   uniqueSubjects,
 } from '@shared/browser';
 import { isExplore, recentTitle } from './navigation';
+import { trackerArt } from './trackerArt';
 import { icon } from '../icons';
 import { percentage } from '../Ratio';
 import { compactCompletion, completionCount, count } from '../scenes/CompletionBar';
@@ -37,9 +38,9 @@ export function completionEntries(state: any, trackerId: string, viewId: string)
   }));
   function add(item: any, t: any, view: boolean) {
     const subjects: ArtSubject[] = [];
-    if (t?.local_id && !item.filters?.[t.kind + '_exclude']?.includes(t.remote_id))
-      subjects.push({ id: String(t.local_id), kind: t.kind, name: t.name });
     const endpoint = endpoints.get(t?.source);
+    const cover = t && trackerArt(t, endpoint);
+    if (cover && !item.filters?.[t.kind + '_exclude']?.includes(t.remote_id)) subjects.push(cover);
     const search = [t?.name, item.filters?.search, ruleSummary(catalogFields, item.filters?.rules || [])];
     for (const kind of ['performer', 'studio', 'tag'] as const) {
       for (const id of item.filters?.[kind + '_exclude'] || [])

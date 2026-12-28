@@ -50,8 +50,8 @@ export function Performers({
   explore: ReturnType<typeof useExplore>;
   genders: string[];
 }) {
-  const { data, openCatalog, location, change } = explore;
-  const { search = '', genders: selected = [] } = location;
+  const { data, openCatalog, location, change, selectedGenders: selected } = explore;
+  const { search = '' } = location;
   const people: Person[] = data.people;
   const term = search.trim().toLocaleLowerCase();
   const matches = people
@@ -79,7 +79,7 @@ export function Performers({
           labelPrefix="Performer"
           genders={[...genders, ...people.map((p) => p.gender)]}
           selected={selected}
-          onChange={(genders) => change({ genders, top: 0 })}
+          onChange={explore.filterGenders}
         />
         <strong className="sc-scene-count" role="status">
           {matches.length} {matches.length === 1 ? 'performer' : 'performers'}

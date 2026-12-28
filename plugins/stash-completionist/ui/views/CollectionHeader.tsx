@@ -6,6 +6,7 @@ import { date } from '../activity/time';
 import { icon } from '../icons';
 import type { Collection } from '../useCollection';
 import { completedFolder, collectionGroups } from './entries';
+import { TrackerLinks } from './TrackerLinks';
 import type { Views } from './useViews';
 
 export function CollectionHeader({
@@ -20,7 +21,7 @@ export function CollectionHeader({
   const { state, activeView, path, tracker, trackerId, busy, dirty, sort, revertView } = collection;
   const { title, browser, rename, setNaming, suggestedName, saveView } = views;
   const viewFolder = activeView && (path.saved === completedFolder ? completedFolder : activeView.folder);
-  const source = state.sources.find((s: any) => s.id === tracker?.source)?.name;
+  const source = state.sources.find((s: any) => s.id === tracker?.source);
   const ranked =
     tracker?.ranking_times?.[sort] ??
     (tracker?.ranking_modes?.includes(sort) ? tracker.rankings_updated : null);
@@ -73,11 +74,6 @@ export function CollectionHeader({
             title
           )}
         </h1>
-        {!state.library_synced && (
-          <div className="sc-metadata">
-            <span>Ownership unknown until library sync</span>
-          </div>
-        )}
         {tracker && (
           <div
             className="sc-metadata"
@@ -88,11 +84,11 @@ export function CollectionHeader({
             ].join(' · ')}
           >
             <span className={tracker.complete ? '' : 'sc-partial'}>
-              {(!tracker.complete
+              {!tracker.complete
                 ? 'Partial catalog'
                 : tracker.refreshed
                   ? 'Updated ' + date(tracker.refreshed)
-                  : 'Catalog imported') + (source ? ' from ' + source : '')}
+                  : 'Catalog imported'}
             </span>
             {['popularity', 'trending'].includes(sort) && <span>{rankingAge}</span>}
           </div>
@@ -120,6 +116,7 @@ export function CollectionHeader({
           />
         )}
       </div>
+      {tracker && <TrackerLinks tracker={tracker} source={source} />}
     </header>
   );
 }

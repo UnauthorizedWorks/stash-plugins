@@ -5,6 +5,16 @@ export const safeUrl = (url: string) => {
     return undefined;
   }
 };
+export function remoteUrl(endpoint: string | undefined, kind: 'performer' | 'studio' | 'scene', id: string) {
+  if (!id || !endpoint || !safeUrl(endpoint)) return;
+  const url = new URL(endpoint);
+  const base = url.pathname.replace(/\/graphql\/?$/, '').replace(/\/$/, '');
+  url.pathname = `${base}/${kind}s/${encodeURIComponent(id)}`;
+  url.search = '';
+  url.hash = '';
+  return url.href;
+}
+
 export const thumbnailUrl = (scene: any) =>
   scene.thumbnail
     ? `/plugin/stash-completionist/assets/thumbnails/${scene.thumbnail}`

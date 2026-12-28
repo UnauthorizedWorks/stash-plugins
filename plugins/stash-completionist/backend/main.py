@@ -111,7 +111,7 @@ def job_status(store):
                          ORDER BY status IN ('done','cancelled'), touched DESC, id LIMIT 100''')
     for job in rows:
         activity = json.loads(job.pop('value') or '{}')
-        if job['kind'] == 'whisparr':
+        if job['kind'] in ('whisparr', 'sync'):
             job['summary'] = activity.get('summary')
         job['activity'] = activity.get('message') if job['status'] == 'running' else {'queued':'Waiting for Stash task queue', 'paused':'Paused', 'done':'Complete', 'cancelled':'Cancelled', 'error':'Needs attention'}.get(job['status'])
         rate = activity.get('seconds_per_item')

@@ -239,7 +239,7 @@ test('job polling ignores progress, retries a failed read and refreshes on ranki
 test('sync suggestion checks the local Stash count and respects dismissal and unfinished syncs',async()=>{
   const suggestion=app=>app.find(app.render(),n=>n.props?.className==='sc-sync-suggestion');
   const first=interactiveApp();
-  assert.ok(suggestion(first));
+  assert.ok(first.find(suggestion(first), n => n.children?.includes('Sync your library to see which scenes you already have.')));
   first.find(suggestion(first),n=>n.children?.[0]==='Sync now').props.onClick();
   assert.equal(first.calls[0].args.op,'start_job');
   assert.equal(first.calls[0].args.kind,'sync');
@@ -259,6 +259,70 @@ test('sync suggestion checks the local Stash count and respects dismissal and un
   }
 });
 
+test('Explore uses the same first-sync prompt as the tracker and hides it after sync', () => {
+  for (const synced of [null, 1]) {
+    const app = interactiveApp({synced});
+    const b = app.browser();
+    b.open(b.index.byId.get('@latest'));
+    const tree = app.render();
+    assert.ok(app.find(tree, n => n.type?.name === 'Explorer'));
+    const prompt = app.find(tree, n => n.props?.className === 'sc-sync-suggestion');
+    assert.equal(!!prompt, !synced);
+    if (prompt) assert.ok(app.find(prompt, n => n.children?.includes('Sync now')));
+  }
+});
+
+test('Refresh offers only tracker actions and hides the dropdown for combined lists', () => {
+  const app = interactiveApp();
+  function refresh() {
+    const node = app.find(app.render(), n => n.type?.name === 'Refresh');
+    return node.type(node.props);
+  }
+  const options = () => app.find(refresh(), n => n.props?.['aria-label'] === 'Refresh options');
+  options().props.onClick();
+  const panel = app.find(refresh(), n => n.props?.className === 'sc-refresh-panel');
+  assert.deepEqual(panel.children.map(n => n.children[0]), [
+    'Update popularity and trending', 'Rebuild full catalog',
+  ]);
+  app.openWishlist();
+  assert.equal(options(), undefined);
+  assert.ok(app.find(refresh(), n => n.props?.['aria-label'] === 'Refresh'));
+});
+
+test('tracker links use native Stash IDs and only link local profiles when matched', () => {
+  const app = interactiveApp();
+  const node = app.find(app.render(), n => n.type?.name === 'TrackerLinks');
+  const source = { name:'Example', endpoint:'https://test.example/catalog/graphql/' };
+  for (const kind of ['performer', 'studio']) {
+    const tracker = { name:'Example artist', kind, remote_id:'fictional', local_id:'42' };
+    const links = node.type({tracker, source});
+    const pill = app.find(links, n => n.props?.className === 'stash-id-pill');
+    assert.equal(pill.props['data-endpoint'], 'Example');
+    const remote = app.find(pill,n=>n.type==='a');
+    assert.equal(remote.props.href, 'https://test.example/catalog/'+kind+'s/fictional');
+    assert.equal(remote.props.rel, 'noopener noreferrer');
+    assert.equal(remote.children[0], 'fictional');
+    const localLink = n => n.children?.includes('Open in Stash');
+    assert.equal(app.find(links, localLink).props.href, '/'+kind+'s/42');
+    assert.equal(app.find(node.type({tracker:{...tracker, local_id:''},source}), localLink), undefined);
+  }
+});
+
+test('Display remembers multiple default trending genders and allows returning to all', () => {
+  const memory = new Map();
+  const localStorage = { getItem: k => memory.get(k), setItem: (k,v) => memory.set(k,v) };
+  function display() {
+    const app = interactiveApp({localStorage});
+    app.find(app.render(), n => n.props?.['aria-label'] === 'Completionist settings').props.onClick();
+    app.find(settingsPane(app), n => n.children?.includes('Display')).props.onClick();
+    return app.find(settingsPane(app), n => n.props?.labelPrefix === 'Default performer').props;
+  }
+  assert.deepEqual([...display().selected], []);
+  display().onChange(['FEMALE','NON_BINARY']);
+  assert.deepEqual([...display().selected], ['FEMALE','NON_BINARY']);
+  display().onChange([]);
+  assert.deepEqual([...display().selected], []);
+});
 
 test('a later Stash edit suggests syncing even when the scene count stays the same',async()=>{
   const app=interactiveApp({synced:3,sceneCount:40,latest:'2026-01-01T12:00:00Z'});

@@ -64,7 +64,6 @@ export function Explorer({
               </span>
             )}
             {data && <span>{'Updated ' + date(data.fetched)}</span>}
-            {!collection.state.library_synced && <span>Ownership unknown</span>}
           </div>
         </div>
         <div className="sc-header-actions">

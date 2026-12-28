@@ -13,6 +13,7 @@ type Location = {
   subject?: Subject;
   appearances?: { id: string; name: string };
   genders?: string[];
+  genderDefault?: string;
   search?: string;
   descendants: boolean;
   statuses: string[];
@@ -207,6 +208,14 @@ export function useExplore(collection: Collection, main: React.RefObject<HTMLEle
   }
   return {
     location,
+    // Keep an explicit filter when returning from a filmography, unless the
+    // user has since changed the default in Settings.
+    selectedGenders:
+      location.genders && location.genderDefault === collection.trendingGenders
+        ? location.genders
+        : collection.trendingGenders.split(',').filter(Boolean),
+    filterGenders: (genders: string[]) =>
+      change({ genders, genderDefault: collection.trendingGenders, top: 0 }),
     change,
     sources,
     source,

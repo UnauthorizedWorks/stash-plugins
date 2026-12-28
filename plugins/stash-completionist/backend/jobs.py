@@ -9,6 +9,7 @@ import urllib.error
 import uuid
 from datetime import datetime, timedelta, timezone
 from clients import HTTPFailure
+from profiles import missing_links
 from remote import box_for, configuration, pace, capabilities as schema, retry_seconds
 from refresh import updates
 from store import encode, source_key
@@ -216,13 +217,24 @@ def sync_library(store, stash, job):
             store.db.execute('DELETE FROM sync_stage WHERE job=?', (job['id'],))
             checkpoint(store, job, page=1, processed=0, extra=encode({'restarts':restarts}))
         return False
+    expected = max(0, min(500, result['count'] - (job['page'] - 1) * 500))
+    if len(result['scenes']) != expected:
+        raise RuntimeError('Incomplete Stash library page. Retry sync after scans finish.')
+    complete = job['page'] * 500 >= result['count']
+    links, warning = [], ''
+    if complete:
+        # Keep local GraphQL reads outside the write transaction. A failed
+        # profile lookup must not discard a complete scene snapshot.
+        activity(store, job, 'Matching trackers to Stash profiles')
+        try:
+            links = missing_links(store, stash)
+        except (RuntimeError, ValueError, KeyError, TypeError):
+            warning = 'Scenes synced. Could not check tracker profiles. Sync again to retry.'
     with store.db:
+        store.db.execute('BEGIN IMMEDIATE')
         current = store.one('SELECT token,status FROM jobs WHERE id=?', (job['id'],))
-        if current['token'] != job['token'] or current['status'] != 'running':
+        if not current or current['token'] != job['token'] or current['status'] != 'running':
             return True
-        expected = max(0, min(500, result['count'] - (job['page'] - 1) * 500))
-        if len(result['scenes']) != expected:
-            raise RuntimeError('Incomplete Stash library page. Retry sync after scans finish.')
         for scene in result['scenes']:
             if scene.get('updated_at'):
                 extra['latest'] = max(extra.get('latest', ''), scene['updated_at'])
@@ -230,9 +242,11 @@ def sync_library(store, stash, job):
                 continue
             for sid in scene['stash_ids']:
                 store.db.execute('INSERT OR IGNORE INTO sync_stage VALUES (?,?,?,?)', (job['id'], source_key(sid['endpoint']), sid['stash_id'], scene['id']))
-        complete = job['page']*500 >= result['count'] or not result['scenes']
         checkpoint(store, job, page=job['page']+1, processed=job['processed']+len(result['scenes']), total=result['count'], extra=encode(extra))
         if complete:
+            store.db.executemany("UPDATE trackers SET local_id=? WHERE id=? AND local_id=''", links)
+            if warning:
+                store.set_meta('activity:' + job['id'], {'summary': warning})
             store.db.execute('DELETE FROM availability')
             store.db.execute('INSERT INTO availability SELECT source,scene,local_id FROM sync_stage WHERE job=?', (job['id'],))
             store.db.execute('DELETE FROM sync_stage WHERE job=?', (job['id'],))

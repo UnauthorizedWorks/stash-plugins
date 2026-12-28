@@ -37,45 +37,6 @@
   border-color: var(--uw-selected-line);
   color: var(--uw-accent);
 }
-.sc-refresh {
-  position: relative;
-}
-.sc-refresh-panel {
-  background: var(--uw-panel);
-  border: 1px solid var(--uw-line);
-  border-radius: 8px;
-  padding: 5px;
-  box-shadow: 0 6px 22px #0005;
-  position: absolute;
-  right: 0;
-  top: calc(100% + 5px);
-  z-index: 30;
-  width: min(230px, 80vw);
-  font-size: 13px;
-}
-.sc-refresh-panel button {
-  display: block;
-  color: var(--uw-text);
-  background: none;
-  border: 0;
-  text-align: left;
-  width: 100%;
-  border-radius: 5px;
-  padding: 8px 10px;
-}
-.sc-refresh-panel button:hover {
-  background: var(--uw-hover);
-}
-.sc-app .sc-refresh .sc-more-refresh {
-  padding: 5px;
-  border-left: 1px solid var(--uw-line);
-}
-.sc-more-refresh svg {
-  transform: rotate(90deg);
-}
-.sc-refresh-panel button:disabled {
-  opacity: 0.55;
-}
 .sc-explore-header .sc-header-actions > select {
   width: auto;
   max-width: min(200px, 70vw);
@@ -109,11 +70,6 @@
 }
 .sc-catalog-link:hover {
   text-decoration: underline;
-}
-@container sc-content (max-width:600px) {
-  .sc-refresh .btn span {
-    display: none;
-  }
 }
 
 .sc-feeds {

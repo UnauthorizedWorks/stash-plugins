@@ -1,12 +1,12 @@
 """Subscribe from a previously browsed scene, optionally create a local record."""
 
+from collections import defaultdict
 from hashlib import sha256
 import json
 import time
 import threading
 import uuid
 
-from jobs import schedule
 from remote import box_for, capabilities
 from store import encode, endpoint
 
@@ -65,19 +65,52 @@ def subject(store, args):
     raise ValueError('Reload the original page to track this profile.')
 
 
-def exact(stash, kind, url, ident):
-    query = """query($ids:[String!]!){matches:find%ss(filter:{per_page:100},
+def local_matches(stash, kind, ids):
+    """Stash filters by remote ID. Verify the endpoint separately for every match."""
+    query = """query($ids:[String!]!,$page:Int!){matches:find%ss(filter:{page:$page,per_page:100,sort:"id",direction:ASC},
         %s_filter:{stash_ids_endpoint:{modifier:EQUALS,stash_ids:$ids}}){
         count rows:%ss{id stash_ids{endpoint stash_id}}}}""" % (kind.title(), kind, kind)
-    matches = stash.gql(query, {'ids': [ident]})['matches']
-    linked = [
-        item['id']
-        for item in matches['rows']
-        if any(sid['stash_id'] == ident and endpoint(sid['endpoint']) == url for sid in item['stash_ids'])
-    ]
-    if len(linked) > 1 or matches['count'] > len(matches['rows']):
+    matches = defaultdict(set)
+    page = 1
+    while True:
+        result = stash.gql(query, {'ids': ids, 'page': page})['matches']
+        rows = result['rows']
+        if len(rows) != min(100, result['count'] - (page - 1) * 100):
+            raise ValueError('Incomplete Stash profile lookup.')
+        for item in rows:
+            for sid in item['stash_ids']:
+                if sid['stash_id'] in ids:
+                    matches[endpoint(sid['endpoint']), sid['stash_id']].add(item['id'])
+        if page * 100 >= result['count']:
+            return matches
+        page += 1
+
+
+def exact(stash, kind, url, ident):
+    linked = local_matches(stash, kind, [ident])[url, ident]
+    if len(linked) > 1:
         raise ValueError('Multiple possible links. Review the Stash records first.')
-    return linked[0] if linked else None
+    return next(iter(linked), None)
+
+
+def missing_links(store, stash):
+    """Resolve unlinked trackers in local batches, including both studio scopes."""
+    updates = []
+    for kind in FIELDS:
+        pending = defaultdict(list)
+        for row in store.rows("""SELECT t.id,t.remote_id,s.endpoint FROM trackers t
+                                JOIN sources s ON s.id=t.source WHERE t.kind=? AND t.local_id=''""", (kind,)):
+            pending[row['remote_id']].append(row)
+        ids = list(pending)
+        for start in range(0, len(ids), 60):
+            batch = ids[start:start + 60]
+            matches = local_matches(stash, kind, batch)
+            for remote in batch:
+                for row in pending[remote]:
+                    linked = matches[row['endpoint'], remote]
+                    if len(linked) == 1:
+                        updates.append((next(iter(linked)), row['id']))
+    return updates
 
 
 def profile_input(kind, profile, url):
@@ -120,11 +153,11 @@ def profile_input(kind, profile, url):
     return {k: v for k, v in values.items() if v is not None and v != ''}
 
 
-def create_local(store, stash, tracker):
+def link_local(store, stash, tracker, create):
     source, kind, ident = tracker['source'], tracker['kind'], tracker['remote_id']
     url = store.one('SELECT endpoint FROM sources WHERE id=?', (source,))['endpoint']
     linked = exact(stash, kind, url, ident)
-    if linked:
+    if linked or not create:
         return linked, ''
     box = box_for(store, stash, source, interactive=True)
     fields = capabilities(store, source, box)['profile'][kind]
@@ -172,6 +205,8 @@ def create_local(store, stash, tracker):
 
 
 def track(store, stash, args):
+    from jobs import schedule
+
     source, name = subject(store, args)
     kind, remote = args['kind'], args['id']
     children = int(kind == 'performer' or bool(args.get('descendants')))
@@ -193,13 +228,14 @@ def track(store, stash, args):
         schedule(store, stash, job)
     tracker = store.tracker(ident)
     warning = ''
-    if args.get('create') is True and not tracker['local_id']:
+    if not tracker['local_id']:
         try:
-            linked, warning = create_local(store, stash, tracker)
-            with store.db:
-                store.db.execute(
-                    'UPDATE trackers SET local_id=? WHERE id=? AND local_id=?', (linked, ident, '')
-                )
+            linked, warning = link_local(store, stash, tracker, args.get('create') is True)
+            if linked:
+                with store.db:
+                    store.db.execute(
+                        "UPDATE trackers SET local_id=? WHERE id=? AND local_id=''", (linked, ident)
+                    )
         except Exception as exc:
             warning = 'Tracker saved. ' + str(exc)[:300]
     return {'id': ident, 'warning': warning}

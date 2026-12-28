@@ -47,6 +47,7 @@ class Discovery(unittest.TestCase):
         self.db = self.store.db
         self.stash = Mock()
         self.stash.enqueue.return_value = 'queued'
+        self.stash.gql.return_value = dict(matches=dict(count=0, rows=[]))
         self.stash.boxes.return_value = [{'name': 'Example', 'endpoint': URL}]
         self.call('sources')
         self.box = Mock()
@@ -225,11 +226,87 @@ class Discovery(unittest.TestCase):
         self.assertEqual(self.store.tracker(added['id'])['local_id'], '')
         self.assertEqual(self.store.tracker(added['id'])['name'], 'Artist')
 
+    def test_remote_choice_links_only_an_exact_existing_profile_without_creating(self):
+        page = self.call('explore', source=SOURCE, mode='latest')
+        self.stash.gql.return_value = dict(matches=dict(count=2, rows=[
+            dict(id='4', stash_ids=[dict(endpoint='https://elsewhere.test/graphql', stash_id='p')]),
+            dict(id='5', stash_ids=[dict(endpoint=URL + '/', stash_id='p')]),
+        ]))
+        result = self.call('track_remote', cache=page['cache'], id='p', kind='performer', create=False)
+        self.assertEqual(self.store.tracker(result['id'])['local_id'], '5')
+        self.assertEqual(result['warning'], '')
+        self.stash.gql.assert_called_once()
+        self.assertNotIn('mutation', self.stash.gql.call_args.args[0])
+        self.box.gql.assert_not_called()
+
+    def test_library_sync_repairs_missing_profile_links_in_local_batches(self):
+        for key in ('p', 'q', 'r'):
+            self.tracker(key)
+        self.tracker('studio', 'studio')
+        self.stash.library_page.return_value = dict(count=0, scenes=[])
+        def match(local, remote, url=URL):
+            return dict(id=local, stash_ids=[dict(endpoint=url, stash_id=remote)])
+        def profiles(query, args):
+            if 'findStudios' in query:
+                rows = [match('7', 'studio')]
+            else:
+                self.assertEqual(set(args['ids']), {'p', 'q', 'r'})
+                rows = [match('1', 'p'), match('2', 'q'), match('3', 'q'),
+                        match('4', 'r', 'https://other.test/graphql')]
+            return dict(matches=dict(count=len(rows), rows=rows))
+        self.stash.gql.side_effect = profiles
+        job = self.store.new_job('sync')
+        tick(self.store, self.stash, job['id'], job['token'])
+        self.assertEqual(self.stash.gql.call_count, 2)
+        self.assertEqual({t['id']:t['local_id'] for t in self.call('dashboard')['trackers']},
+                         {'p':'1', 'q':'', 'r':'', 'studio':'7'})
+        self.box.gql.assert_not_called()
+
+    def test_profile_sync_limits_batches_and_checks_later_pages_for_ambiguity(self):
+        for i in range(61):
+            self.tracker('artist-' + str(i))
+        self.stash.library_page.return_value = dict(count=0, scenes=[])
+        def lookup(query, args):
+            ids = args['ids']
+            rows = [dict(id=i, stash_ids=[dict(endpoint=URL, stash_id=i)]) for i in ids]
+            if len(ids) == 60:
+                rows.extend(dict(id='other-' + str(i), stash_ids=[
+                    dict(endpoint='https://other.example/graphql', stash_id=ids[0])
+                ]) for i in range(40))
+                rows.append(dict(id='duplicate', stash_ids=[dict(endpoint=URL, stash_id=ids[0])]))
+            offset = 100 * (args['page'] - 1)
+            return dict(matches=dict(count=len(rows), rows=rows[offset:offset+100]))
+        self.stash.gql.side_effect = lookup
+        job = self.store.new_job('sync')
+        tick(self.store, self.stash, job['id'], job['token'])
+        calls = [call.args[1] for call in self.stash.gql.call_args_list]
+        self.assertEqual([(len(args['ids']), args['page']) for args in calls], [(60,1),(60,2),(1,1)])
+        self.assertEqual(self.store.rows("SELECT id FROM trackers WHERE local_id=''"),
+                         [{'id':calls[0]['ids'][0]}])
+
+    def test_failed_or_ambiguous_lookup_keeps_tracker_and_scene_sync(self):
+        page = self.call('explore', source=SOURCE, mode='latest')
+        self.stash.gql.return_value = dict(matches=dict(count=2, rows=[
+            dict(id=i, stash_ids=[dict(endpoint=URL, stash_id='p')]) for i in ('1', '2')
+        ]))
+        result = self.call('track_remote', cache=page['cache'], id='p', kind='performer', create=True)
+        self.assertIn('Multiple possible links', result['warning'])
+        self.stash.gql.side_effect = HTTPFailure(503)
+        self.stash.library_page.return_value = dict(count=0, scenes=[])
+        job = self.store.new_job('sync')
+        tick(self.store, self.stash, job['id'], job['token'])
+        self.assertTrue(self.store.meta('library_synced'))
+        self.assertFalse(self.store.tracker(result['id'])['local_id'])
+        status = next(j for j in self.call('jobs') if j['id']==job['id'])
+        self.assertIn('Could not check tracker profiles', status['summary'])
+        self.box.gql.assert_not_called()
+
     def test_remote_only_tracking_and_rechecking_after_uncertain_creation(self):
         page = self.call('explore', source=SOURCE, mode='latest')
         args = dict(cache=page['cache'], id='p', kind='performer')
         ident = self.call('track_remote', **args)['id']
-        self.stash.gql.assert_not_called()
+        self.stash.gql.assert_called_once()
+        self.assertNotIn('mutation', self.stash.gql.call_args.args[0])
         self.assertFalse(self.store.tracker(ident)['local_id'])
         self.box.gql.return_value = {
             'entity': dict(id='p', name='Demo p', birth_date='1994', aliases=['Demo P', 'Alias', 'alias'])

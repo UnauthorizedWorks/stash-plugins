@@ -3,6 +3,7 @@ import { createElement, useEffect, useRef } from '@shared/stash';
 import { Activity } from '../activity/Activity';
 import type { CollectionJob } from '../activity/jobs';
 import type { Collection } from '../useCollection';
+import { CoappearanceGenders } from '../scenes/CoappearanceGenders';
 import { settingsSections, type SettingsSection } from '../views/navigation';
 import { DataSettings } from './DataSettings';
 import { CatalogSettings } from './CatalogSettings';
@@ -10,13 +11,14 @@ import { WhisparrSettings } from './WhisparrSettings';
 
 type Props = {
   collection: Collection;
+  genders: string[];
   expand: React.ReactNode;
   jobs: CollectionJob[];
   syncing: boolean;
   replay: () => void;
 };
 
-export function Settings({ collection, expand, jobs, syncing, replay }: Props) {
+export function Settings({ collection, genders, expand, jobs, syncing, replay }: Props) {
   const { settings, setSettings, historyInitialized, state, refresh } = collection;
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -75,17 +77,32 @@ export function Settings({ collection, expand, jobs, syncing, replay }: Props) {
         </div>
         {settings === 'data' && <DataSettings collection={collection} />}
         {settings === 'display' && (
-          <section className="sc-settings-group" aria-labelledby="sc-progress-format">
-            <h2 id="sc-progress-format">Progress counters</h2>
-            <label className="sc-setting-check">
-              <input
-                type="checkbox"
-                checked={collection.counterFormat === 'percent'}
-                onChange={(e) => collection.setCounterFormat(e.target.checked ? 'percent' : 'counts')}
+          <div>
+            <section className="sc-settings-group" aria-labelledby="sc-progress-format">
+              <h2 id="sc-progress-format">Progress counters</h2>
+              <label className="sc-setting-check">
+                <input
+                  type="checkbox"
+                  checked={collection.counterFormat === 'percent'}
+                  onChange={(e) => collection.setCounterFormat(e.target.checked ? 'percent' : 'counts')}
+                />
+                Show percentages by default
+              </label>
+            </section>
+            <section className="sc-settings-group" aria-labelledby="sc-trending-performers">
+              <div>
+                <h2 id="sc-trending-performers">Trending Performers</h2>
+                <p>Default gender filter in this browser</p>
+              </div>
+              <CoappearanceGenders
+                labelPrefix="Default performer"
+                emptyLabel="All genders"
+                genders={genders}
+                selected={collection.trendingGenders.split(',').filter(Boolean)}
+                onChange={(values) => collection.setTrendingGenders(values.join(','))}
               />
-              Show percentages by default
-            </label>
-          </section>
+            </section>
+          </div>
         )}
         {settings === 'activity' && <Activity collection={collection} jobs={jobs} syncing={syncing} />}
       </div>

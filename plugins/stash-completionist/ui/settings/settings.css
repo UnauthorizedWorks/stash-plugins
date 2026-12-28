@@ -13,6 +13,9 @@
 .sc-settings .sc-heading h1 {
   outline: none;
 }
+.sc-settings .sc-group-genders > .vf-btn {
+  max-width: 100%;
+}
 .sc-settings-nav {
   display: flex;
   flex-wrap: wrap;

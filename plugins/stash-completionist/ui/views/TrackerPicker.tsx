@@ -2,24 +2,13 @@ import { createElement, useMemo } from '@shared/stash';
 import { libraryIcon } from '@shared/browser';
 import { LibraryArt } from '@shared/browser/LibraryArt';
 import { useOptionPicker } from '@shared/filters/useOptionPicker';
+import { trackerArt, type TrackerProfile } from './trackerArt';
 
-type Tracker = {
+type Tracker = TrackerProfile & {
   id: string;
-  kind: 'studio' | 'performer';
-  name: string;
   source: string;
-  local_id?: string;
   descendants: boolean;
 };
-
-function artwork(item: Tracker) {
-  const { kind, name, local_id } = item;
-  return local_id ? (
-    <LibraryArt small glyph={kind} subjects={[{ id: local_id, kind, name }]} />
-  ) : (
-    libraryIcon(kind, 19)
-  );
-}
 
 export function TrackerPicker({
   trackers,
@@ -28,10 +17,14 @@ export function TrackerPicker({
   onChange,
 }: {
   trackers: Tracker[];
-  sources: { id: string; name: string }[];
+  sources: { id: string; name: string; endpoint: string }[];
   selected?: Tracker;
   onChange: (id: string) => void;
 }) {
+  function artwork(item: Tracker) {
+    const subject = trackerArt(item, sources.find((s) => s.id === item.source)?.endpoint);
+    return subject ? <LibraryArt small glyph={item.kind} subjects={[subject]} /> : libraryIcon(item.kind, 19);
+  }
   const choices = useMemo(
     () =>
       trackers.map((item) => {

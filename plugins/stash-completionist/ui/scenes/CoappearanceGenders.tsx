@@ -5,12 +5,19 @@ import { createElement, useState } from '@shared/stash';
 
 type Props = {
   labelPrefix?: string;
+  emptyLabel?: string;
   genders: string[];
   selected: string[];
   onChange: (genders: string[]) => void;
 };
 
-export function CoappearanceGenders({ genders, selected, onChange, labelPrefix = 'Co-performer' }: Props) {
+export function CoappearanceGenders({
+  genders,
+  selected,
+  onChange,
+  labelPrefix = 'Co-performer',
+  emptyLabel = 'Gender',
+}: Props) {
   const [open, setOpen] = useState(false);
   const [anchor, menu] = useFilterDropdown('choices', open, () => setOpen(false));
   const options = [...new Set([...genders, ...selected])];
@@ -52,7 +59,7 @@ export function CoappearanceGenders({ genders, selected, onChange, labelPrefix =
         onClick={() => setOpen(!open)}
       >
         {single && <GenderIcon gender={single} />}
-        <span>{single ? label : selected.length ? selected.length + ' genders' : 'Gender'}</span>
+        <span>{single ? label : selected.length ? selected.length + ' genders' : emptyLabel}</span>
         {libraryIcon('down', 14)}
       </button>
       {open && (

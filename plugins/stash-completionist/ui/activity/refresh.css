@@ -1,0 +1,54 @@
+.sc-refresh {
+  position: relative;
+}
+.sc-refresh-panel {
+  background: var(--uw-panel);
+  border: 1px solid var(--uw-line);
+  border-radius: 8px;
+  padding: 5px;
+  box-shadow: 0 6px 22px #0005;
+  position: absolute;
+  right: 0;
+  top: calc(100% + 5px);
+  z-index: 30;
+  width: min(230px, 80vw);
+  font-size: 13px;
+}
+.sc-refresh-panel button {
+  display: block;
+  color: var(--uw-text);
+  background: none;
+  border: 0;
+  text-align: left;
+  width: 100%;
+  border-radius: 5px;
+  padding: 8px 10px;
+}
+.sc-refresh-panel button:hover {
+  background: var(--uw-hover);
+}
+.sc-refresh-panel button:disabled {
+  opacity: 0.55;
+}
+.sc-refresh-buttons {
+  display: inline-flex;
+  border-radius: 6px;
+  vertical-align: middle;
+}
+.sc-app .sc-header .sc-refresh-buttons > .btn:first-child:not(:only-child) {
+  border-radius: 6px 0 0 6px;
+  border-right: 0;
+}
+.sc-app .sc-header .sc-refresh-buttons > .btn.sc-more-refresh {
+  border-radius: 0 6px 6px 0;
+  padding-inline: 8px;
+  border-left-color: var(--uw-handle);
+}
+.sc-refresh-buttons .btn:focus-visible {
+  z-index: 1;
+}
+@container sc-content (max-width:600px) {
+  .sc-refresh .btn span {
+    display: none;
+  }
+}

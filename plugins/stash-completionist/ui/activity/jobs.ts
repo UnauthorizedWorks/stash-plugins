@@ -135,12 +135,12 @@ export function useSceneCount(synced?: number | null) {
 
 export function syncSuggestion(state: any, observed: ReturnType<typeof useSceneCount>, pending: boolean) {
   if (!state || state.quiesced || pending) return '';
-  if (!state.library_synced) return 'Sync with Stash to see which scenes you already have.';
+  if (!state.library_synced) return 'Sync your library to see which scenes you already have.';
   if (!observed) return '';
   const { count, latest } = observed;
   if (state.library_scene_count === count) {
     return latest && state.library_latest && latest !== state.library_latest
-      ? 'Scenes have changed in Stash. Sync to update ownership.'
+      ? 'Scenes have changed in Stash. Sync to update your collection.'
       : '';
   }
   if (state.library_scene_count == null) return 'Sync to update your local scene count.';

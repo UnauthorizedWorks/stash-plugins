@@ -278,3 +278,46 @@
 .sc-empty .btn {
   align-self: center;
 }
+.sc-header:has(.sc-tracker-links) {
+  row-gap: 4px;
+}
+.sc-tracker-links,
+.sc-tracker-links .detail-item.stash_ids {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  gap: 8px;
+  padding: 0;
+}
+.sc-tracker-links {
+  flex-basis: 100%;
+  font-size: 13px;
+  gap: 12px;
+}
+.sc-tracker-links .detail-item-title {
+  color: var(--uw-muted);
+  font-weight: 600;
+  flex: none;
+}
+.sc-tracker-links .detail-item-value,
+.sc-tracker-links ul {
+  min-width: 0;
+  margin: 0;
+}
+.sc-tracker-links .stash-id-pill > span {
+  max-width: min(160px, 40%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sc-tracker-links > a {
+  flex: none;
+  font-weight: 600;
+  font-size: 12px;
+}
+@container sc-content (max-width: 520px) {
+  .sc-tracker-links .detail-item-title {
+    display: none;
+  }
+}

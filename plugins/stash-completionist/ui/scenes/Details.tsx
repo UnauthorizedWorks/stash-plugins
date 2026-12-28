@@ -1,6 +1,6 @@
 import { GenderIcon } from '@shared/filters';
 import { Modal } from '../Modal';
-import { safeUrl, sceneDuration, thumbnailUrl } from './metadata';
+import { remoteUrl, safeUrl, sceneDuration, thumbnailUrl } from './metadata';
 import { rpc } from '../api';
 import { createElement, useEffect, useState } from '@shared/stash';
 
@@ -28,17 +28,7 @@ export function Details({ scene, source, close, showMatches, openCatalog }: any)
   }
   const m = scene.metadata,
     thumb = thumbnailUrl(scene);
-  let remote: string | undefined;
-  if (source?.endpoint && safeUrl(source.endpoint)) {
-    const url = new URL(source.endpoint);
-    url.pathname =
-      url.pathname.replace(/\/graphql\/?$/, '').replace(/\/$/, '') +
-      '/scenes/' +
-      encodeURIComponent(scene.id);
-    url.search = '';
-    url.hash = '';
-    remote = url.href;
-  }
+  const remote = remoteUrl(source?.endpoint, 'scene', scene.id);
   return (
     <Modal
       title={scene.title}
